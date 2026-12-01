@@ -2974,7 +2974,7 @@ export class AttendanceService {
         status: 'SUBMITTED',
         submittedAt: new Date(),
         rejectionReason: null,
-        ...(emp ? { submittedBy: { connect: { id_companyId: { id: emp.id, companyId } } } } : {}),
+        ...(emp ? { submittedById: emp.id } : {}),
       });
 
       await repos.dailyReports.addAuditLog(companyId, id, {
@@ -3007,7 +3007,7 @@ export class AttendanceService {
       const updated = await repos.dailyReports.update(companyId, id, {
         status: 'APPROVED',
         approvedAt: new Date(),
-        ...(emp ? { approvedBy: { connect: { id_companyId: { id: emp.id, companyId } } } } : {}),
+        ...(emp ? { approvedById: emp.id } : {}),
       });
 
       await repos.dailyReports.addAuditLog(companyId, id, {
@@ -3080,7 +3080,7 @@ export class AttendanceService {
       const updated = await repos.dailyReports.update(companyId, id, {
         status: 'LOCKED',
         lockedAt: new Date(),
-        ...(emp ? { lockedBy: { connect: { id_companyId: { id: emp.id, companyId } } } } : {}),
+        ...(emp ? { lockedById: emp.id } : {}),
       });
 
       await repos.dailyReports.addAuditLog(companyId, id, {

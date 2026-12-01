@@ -426,7 +426,7 @@ export interface AttendanceRepos {
     update(
       companyId: string,
       id: string,
-      data: Prisma.DailySiteReportUpdateInput,
+      data: Prisma.DailySiteReportUncheckedUpdateManyInput,
       expectedVersion?: number,
     ): Promise<DailySiteReport>;
     updateLabourSummary(
