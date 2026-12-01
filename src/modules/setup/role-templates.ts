@@ -1,10 +1,12 @@
 // Approved assignable tenant role templates — whitelist for grant/revoke.
 export const HO_ADMIN_ROLE_KEY = 'HO_ADMIN';
 // NOTE: OPERATION_CONFIGURE / OPERATION_EMPLOYEE_ASSIGN are intentionally
-// absent — those routes authorize at COMPANY scope, which a HEAD_OFFICE-scoped
-// grant can never cover. Operation configuration remains company-admin
-// authority. OPERATION_READ stays: it is also enforced at department scope
-// for operation-definition reads, which an HO-scoped grant does cover.
+// absent — operation management is delegated only to project/site-scoped
+// callers behind the "operationManage" company switch, and head-office
+// operation administration is never delegated. HO_ADMIN keeps catalog and
+// department read keys but never configures operations. OPERATION_READ stays:
+// it is also enforced at department scope for operation-definition reads,
+// which an HO-scoped grant does cover.
 export const HO_ADMIN_PERMISSIONS: readonly string[] = [
   'ORG_HEAD_OFFICE_READ',
   'ORG_HEAD_OFFICE_UPDATE',
@@ -147,6 +149,14 @@ export const PROJECT_DIRECTOR_PERMISSIONS: readonly string[] = [
   // Scoped read of member contact fields via the member-detail endpoint.
   'EMPLOYEE_CONTACT_READ',
   'OPERATION_READ',
+  // Scoped department/employee operation management — effective only when
+  // the company enables the "operationManage" delegation switch; enforced at
+  // the department's own project/site scope. Company/HO depts stay admin-only.
+  'OPERATION_CONFIGURE',
+  'OPERATION_EMPLOYEE_ASSIGN',
+  // Scoped employee invite — effective only when the company enables the
+  // "employeeInvite" delegation switch; in-boundary safety-dept members only.
+  'EMPLOYEE_INVITE',
   'FORM_READ',
   'COMPLIANCE_READ',
   'DOCUMENT_UPLOAD',
@@ -180,6 +190,14 @@ export const PROJECT_INCHARGE_PERMISSIONS: readonly string[] = [
   // Scoped read of member contact fields via the member-detail endpoint.
   'EMPLOYEE_CONTACT_READ',
   'OPERATION_READ',
+  // Scoped department/employee operation management — effective only when
+  // the company enables the "operationManage" delegation switch; enforced at
+  // the department's own project/site scope.
+  'OPERATION_CONFIGURE',
+  'OPERATION_EMPLOYEE_ASSIGN',
+  // Scoped employee invite — effective only when the company enables the
+  // "employeeInvite" delegation switch; in-boundary safety-dept members only.
+  'EMPLOYEE_INVITE',
   'FORM_READ',
   'DOCUMENT_UPLOAD',
   'DOCUMENT_READ',

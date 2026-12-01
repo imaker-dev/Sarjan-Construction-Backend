@@ -28,7 +28,7 @@ export interface DeptStore {
   auditLog: AuditRecord[];
   memberships: DepartmentMembership[];
   /** Departments that had the default operation set seeded at create. */
-  seededOperations: { departmentId: string; scopeType: string }[];
+  seededOperations: { departmentId: string; scopeType: string; category?: string }[];
 }
 
 export function emptyDeptStore(): DeptStore {
@@ -222,8 +222,8 @@ export function makeDepartmentRepos(store: DeptStore): DepartmentRepos {
         dept.version += 1;
         return { count: 1 };
       },
-      seedDefaultOperations: async (companyId, departmentId, scopeType) => {
-        store.seededOperations.push({ departmentId, scopeType });
+      seedDefaultOperations: async (companyId, departmentId, scopeType, category) => {
+        store.seededOperations.push({ departmentId, scopeType, category });
         return 0;
       },
     },

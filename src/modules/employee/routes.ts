@@ -819,7 +819,7 @@ export function employeeRoutes(
     if (accessService !== undefined) {
       app.post(
         '/employees/:id/invite',
-        { schema: { params: EmployeeParams, body: InviteBody }, ...perm('EMPLOYEE_INVITE') },
+        { schema: { params: EmployeeParams, body: InviteBody }, ...guarded() },
         async (req) => {
           const { loginId, loginIdType } = req.body as {
             loginId: string;
@@ -830,7 +830,7 @@ export function employeeRoutes(
             (typeof req.headers.origin === 'string' && req.headers.origin !== 'null'
               ? req.headers.origin
               : undefined);
-          return accessService.invite(
+          return accessService.scopedInvite(
             actorOf(req),
             companyIdOf(req),
             (req.params as { id: string }).id,
@@ -842,14 +842,14 @@ export function employeeRoutes(
       );
       app.post(
         '/employees/:id/invite/resend',
-        { schema: { params: EmployeeParams }, ...perm('EMPLOYEE_INVITE') },
+        { schema: { params: EmployeeParams }, ...guarded() },
         async (req) => {
           const frontendUrl =
             (req.headers['x-frontend-url'] as string | undefined) ??
             (typeof req.headers.origin === 'string' && req.headers.origin !== 'null'
               ? req.headers.origin
               : undefined);
-          return accessService.resend(
+          return accessService.scopedResend(
             actorOf(req),
             companyIdOf(req),
             (req.params as { id: string }).id,

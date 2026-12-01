@@ -8,6 +8,8 @@ import {
   OrgEntityNotFoundError,
   OrgValidationError,
 } from '../../../src/modules/organization/errors.js';
+import { AccessDeniedError } from '../../../src/modules/access-control/errors.js';
+import { ForbiddenError } from '../../../src/common/errors/app-error.js';
 
 const OWNER = { actorId: 'a1', actorType: 'USER' as const };
 
@@ -284,13 +286,19 @@ function makeFakePrisma() {
           endedAt?: Date | null;
         };
       }) =>
-        state.memberships.filter(
-          (m) =>
-            m.companyId === where.companyId &&
-            (where.employeeId === undefined || m.employeeId === where.employeeId) &&
-            (where.departmentId === undefined || where.departmentId.in.includes(m.departmentId)) &&
-            (where.endedAt === undefined || m.endedAt === where.endedAt),
-        ),
+        state.memberships
+          .filter(
+            (m) =>
+              m.companyId === where.companyId &&
+              (where.employeeId === undefined || m.employeeId === where.employeeId) &&
+              (where.departmentId === undefined ||
+                where.departmentId.in.includes(m.departmentId)) &&
+              (where.endedAt === undefined || m.endedAt === where.endedAt),
+          )
+          .map((m) => ({
+            ...m,
+            department: state.depts.find((d) => d.id === m.departmentId),
+          })),
     },
     operationCatalogueEntry: {
       findMany: async (
@@ -690,8 +698,30 @@ function makeFakePrisma() {
   return { state, prisma };
 }
 
-const svc = (p: unknown) =>
-  new OperationAssignmentService(p as never, { assertPermission: async () => undefined });
+interface TestAuthorizer {
+  assertPermission: (
+    pid: string,
+    key: string,
+    target: { scopeType: string; scopeId: string },
+  ) => Promise<void>;
+  hasPermission?: (
+    pid: string,
+    key: string,
+    target: { scopeType: string; scopeId: string },
+  ) => Promise<boolean>;
+  delegationEnabled?: (companyId: string, flag: string) => Promise<boolean>;
+  assertAnyScopePermission?: () => Promise<void>;
+}
+
+// Default simulates a company-wide caller — hasPermission true for every
+// target, delegation never needed. Pass overrides for scoped-caller tests.
+const svc = (p: unknown, authorizer: Partial<TestAuthorizer> = {}) =>
+  new OperationAssignmentService(p as never, {
+    assertPermission: async () => undefined,
+    hasPermission: async () => true,
+    delegationEnabled: async () => false,
+    ...authorizer,
+  });
 
 describe('OperationAssignmentService', () => {
   it('assigns an op enabled on an ACTIVE member dept', async () => {
@@ -1786,22 +1816,371 @@ describe('OperationAssignmentService', () => {
 });
 
 describe('role-template operation grants', () => {
-  it('non-COMPANY scope templates carry no company-scope-only operation permissions', () => {
-    // OPERATION_CONFIGURE / OPERATION_EMPLOYEE_ASSIGN routes authorize at
-    // COMPANY scope — grants on narrower-scope templates can never work and
-    // must not exist. OPERATION_READ stays: it is also enforced at the
-    // department's own scope for operation-definition reads.
+  it('only delegated project leadership carries operation management keys', () => {
+    // OPERATION_CONFIGURE / OPERATION_EMPLOYEE_ASSIGN are delegated only to
+    // PD/PI — project-scoped leadership whose effective boundary the service
+    // re-checks per-department behind the "operationManage" company switch.
+    // No other scoped template may carry them: an unauthorized-scope grant
+    // would be dead weight at best and a future-authz footgun at worst.
+    const delegated = new Set(['PROJECT_DIRECTOR', 'PROJECT_INCHARGE']);
     for (const t of TENANT_ROLE_TEMPLATES) {
       if (t.scopeShape === 'COMPANY') continue;
-      expect(t.permissions, t.key).not.toContain('OPERATION_CONFIGURE');
-      expect(t.permissions, t.key).not.toContain('OPERATION_EMPLOYEE_ASSIGN');
+      const shouldHave = delegated.has(t.key);
+      expect(t.permissions.includes('OPERATION_CONFIGURE'), `${t.key} OP_CONFIGURE`).toBe(
+        shouldHave,
+      );
+      expect(t.permissions.includes('OPERATION_EMPLOYEE_ASSIGN'), `${t.key} EMP_ASSIGN`).toBe(
+        shouldHave,
+      );
+      expect(t.permissions.includes('EMPLOYEE_INVITE'), `${t.key} INVITE`).toBe(shouldHave);
     }
+    // HO administration is never delegated operation management.
     expect(HO_ADMIN_PERMISSIONS).not.toContain('OPERATION_CONFIGURE');
     expect(HO_ADMIN_PERMISSIONS).not.toContain('OPERATION_EMPLOYEE_ASSIGN');
+    expect(HO_ADMIN_PERMISSIONS).not.toContain('EMPLOYEE_INVITE');
   });
   it('company-scoped templates keep operation assignment authority', () => {
     const deptHead = TENANT_ROLE_TEMPLATES.find((t) => t.key === 'DEPT_HEAD');
     expect(deptHead?.scopeShape).toBe('COMPANY');
     expect(deptHead?.permissions).toContain('OPERATION_EMPLOYEE_ASSIGN');
+  });
+});
+
+describe('scoped operation management (operationManage delegation)', () => {
+  const PI = { actorId: 'pi1', actorType: 'USER' as const };
+
+  interface Target {
+    scopeType: string;
+    scopeId: string;
+  }
+  // A caller holding the permission only at the listed non-COMPANY targets —
+  // project grants additionally cover SITE targets whose site row sits under
+  // the project (the real scope chain).
+  const scopedAuthz = (
+    state: ReturnType<typeof makeFakePrisma>['state'],
+    allowed: Target[],
+    flags: Record<string, boolean> = {},
+  ) => {
+    const covers = (t: Target) =>
+      allowed.some(
+        (a) =>
+          (a.scopeType === t.scopeType && a.scopeId === t.scopeId) ||
+          (a.scopeType === 'PROJECT' &&
+            t.scopeType === 'SITE' &&
+            state.sites.find((s) => s.id === t.scopeId)?.projectId === a.scopeId),
+      );
+    return {
+      assertPermission: async (_p: string, _k: string, t: Target) => {
+        if (!covers(t)) throw new AccessDeniedError();
+      },
+      hasPermission: async (_p: string, _k: string, t: Target) => covers(t),
+      delegationEnabled: async (_c: string, flag: string) => flags[flag] === true,
+      assertAnyScopePermission: async () => undefined,
+    };
+  };
+
+  // A site-scoped SAFETY department at s1 (in-boundary) and a sibling at s2
+  // (out-of-boundary), plus a catalogue op enabled on d-saf for member e1.
+  function seedSafety(state: ReturnType<typeof makeFakePrisma>['state']) {
+    state.sites.push(
+      { id: 's1', companyId: 'c1', projectId: 'proj-a' },
+      { id: 's2', companyId: 'c1', projectId: 'proj-b' },
+    );
+    state.depts.push(
+      {
+        id: 'd-saf',
+        companyId: 'c1',
+        status: 'ACTIVE',
+        scopeType: 'SITE',
+        code: 'SAF',
+        name: 'Safety',
+        projectId: null,
+        siteId: 's1',
+      },
+      {
+        id: 'd-saf2',
+        companyId: 'c1',
+        status: 'ACTIVE',
+        scopeType: 'SITE',
+        code: 'SAF2',
+        name: 'Safety Two',
+        projectId: null,
+        siteId: 's2',
+      },
+    );
+    state.catalogue.push(
+      {
+        key: 'SAFETY_HAZARD_REPORT',
+        domain: 'SAFETY',
+        name: 'Safety Hazard Report',
+        description: 'Report a site hazard',
+        sensitive: false,
+        appliesTo: [...ALL_SCOPES],
+        leadershipInheritable: true,
+      },
+      {
+        key: 'SAFETY_INCIDENT_REPORT',
+        domain: 'SAFETY',
+        name: 'Safety Incident Report',
+        description: 'Report a safety incident',
+        sensitive: false,
+        appliesTo: [...ALL_SCOPES],
+        leadershipInheritable: true,
+      },
+    );
+    state.deptOps.push({
+      id: 'do-saf',
+      companyId: 'c1',
+      departmentId: 'd-saf',
+      operationKey: 'SAFETY_HAZARD_REPORT',
+      status: 'ACTIVE',
+    });
+    state.memberships.push({
+      companyId: 'c1',
+      employeeId: 'e1',
+      departmentId: 'd-saf',
+      endedAt: null,
+    });
+  }
+
+  it('a scoped PI enables a department op inside their boundary when delegation is ON', async () => {
+    const { state, prisma } = makeFakePrisma();
+    seedSafety(state);
+    const authz = scopedAuthz(state, [{ scopeType: 'SITE', scopeId: 's1' }], {
+      operationManage: true,
+    });
+    const row = await svc(prisma, authz).enableDeptOperation(
+      PI,
+      'c1',
+      'd-saf',
+      'SAFETY_INCIDENT_REPORT',
+    );
+    expect(row?.status).toBe('ACTIVE');
+    expect(
+      state.deptOps.find(
+        (d) => d.departmentId === 'd-saf' && d.operationKey === 'SAFETY_INCIDENT_REPORT',
+      )?.status,
+    ).toBe('ACTIVE');
+    expect(state.audits).toHaveLength(1);
+  });
+
+  it('rejects a scoped dept-op mutation when the delegation switch is OFF', async () => {
+    const { state, prisma } = makeFakePrisma();
+    seedSafety(state);
+    const authz = scopedAuthz(state, [{ scopeType: 'SITE', scopeId: 's1' }], {
+      operationManage: false,
+    });
+    await expect(
+      svc(prisma, authz).enableDeptOperation(PI, 'c1', 'd-saf', 'SAFETY_INCIDENT_REPORT'),
+    ).rejects.toBeInstanceOf(ForbiddenError);
+    expect(state.audits).toHaveLength(0);
+  });
+
+  it('never delegates operation management for a COMPANY-scope department', async () => {
+    const { state, prisma } = makeFakePrisma();
+    seedSafety(state);
+    const authz = scopedAuthz(state, [{ scopeType: 'SITE', scopeId: 's1' }], {
+      operationManage: true,
+    });
+    await expect(
+      svc(prisma, authz).disableDeptOperation(PI, 'c1', 'd-fin', 'PETTY_CASH_REQUEST_APPROVE'),
+    ).rejects.toBeInstanceOf(ForbiddenError);
+  });
+
+  it('rejects a scoped dept-op mutation on a sibling site outside the boundary', async () => {
+    const { state, prisma } = makeFakePrisma();
+    seedSafety(state);
+    const authz = scopedAuthz(state, [{ scopeType: 'SITE', scopeId: 's1' }], {
+      operationManage: true,
+    });
+    await expect(
+      svc(prisma, authz).enableDeptOperation(PI, 'c1', 'd-saf2', 'SAFETY_INCIDENT_REPORT'),
+    ).rejects.toBeInstanceOf(AccessDeniedError);
+  });
+
+  it('a project-scoped PI covers site departments inside their project', async () => {
+    const { state, prisma } = makeFakePrisma();
+    seedSafety(state);
+    const authz = scopedAuthz(state, [{ scopeType: 'PROJECT', scopeId: 'proj-a' }], {
+      operationManage: true,
+    });
+    const row = await svc(prisma, authz).enableDeptOperation(
+      PI,
+      'c1',
+      'd-saf',
+      'SAFETY_INCIDENT_REPORT',
+    );
+    expect(row?.status).toBe('ACTIVE');
+  });
+
+  it('a scoped PI assigns an employee op backed by an in-boundary department', async () => {
+    const { state, prisma } = makeFakePrisma();
+    seedSafety(state);
+    const authz = scopedAuthz(state, [{ scopeType: 'SITE', scopeId: 's1' }], {
+      operationManage: true,
+    });
+    const row = await svc(prisma, authz).assignEmployeeOperation(
+      PI,
+      'c1',
+      'e1',
+      'SAFETY_HAZARD_REPORT',
+    );
+    expect(row?.operationKey).toBe('SAFETY_HAZARD_REPORT');
+    expect(state.empOps).toHaveLength(1);
+    expect(state.audits).toHaveLength(1);
+  });
+
+  it('rejects a scoped employee-op grant backed only by an out-of-boundary dept', async () => {
+    const { state, prisma } = makeFakePrisma();
+    seedSafety(state);
+    // Move e1's only safety membership to the sibling site's department.
+    const m = state.memberships.find((x) => x.departmentId === 'd-saf');
+    if (m !== undefined) m.departmentId = 'd-saf2';
+    state.deptOps.push({
+      id: 'do-saf2',
+      companyId: 'c1',
+      departmentId: 'd-saf2',
+      operationKey: 'SAFETY_HAZARD_REPORT',
+      status: 'ACTIVE',
+    });
+    const authz = scopedAuthz(state, [{ scopeType: 'SITE', scopeId: 's1' }], {
+      operationManage: true,
+    });
+    await expect(
+      svc(prisma, authz).assignEmployeeOperation(PI, 'c1', 'e1', 'SAFETY_HAZARD_REPORT'),
+    ).rejects.toBeInstanceOf(AccessDeniedError);
+    expect(state.empOps).toHaveLength(0);
+  });
+
+  it('rejects a scoped employee-op change when any backing dept is out-of-boundary', async () => {
+    const { state, prisma } = makeFakePrisma();
+    seedSafety(state);
+    // Same op enabled on the sibling dept too — a suppress override would
+    // also kill coverage the PI cannot see, so the whole mutation is denied.
+    state.memberships.push({
+      companyId: 'c1',
+      employeeId: 'e1',
+      departmentId: 'd-saf2',
+      endedAt: null,
+    });
+    state.deptOps.push({
+      id: 'do-saf2',
+      companyId: 'c1',
+      departmentId: 'd-saf2',
+      operationKey: 'SAFETY_HAZARD_REPORT',
+      status: 'ACTIVE',
+    });
+    const authz = scopedAuthz(state, [{ scopeType: 'SITE', scopeId: 's1' }], {
+      operationManage: true,
+    });
+    await expect(
+      svc(prisma, authz).revokeEmployeeOperation(PI, 'c1', 'e1', 'SAFETY_HAZARD_REPORT'),
+    ).rejects.toBeInstanceOf(AccessDeniedError);
+  });
+
+  it('rejects a scoped employee-op grant when the employee has no memberships', async () => {
+    const { state, prisma } = makeFakePrisma();
+    seedSafety(state);
+    state.memberships.length = 0;
+    const authz = scopedAuthz(state, [{ scopeType: 'SITE', scopeId: 's1' }], {
+      operationManage: true,
+    });
+    await expect(
+      svc(prisma, authz).assignEmployeeOperation(PI, 'c1', 'e1', 'SAFETY_HAZARD_REPORT'),
+    ).rejects.toBeInstanceOf(AccessDeniedError);
+  });
+
+  it('rejects a scoped employee-op mutation when the switch is OFF', async () => {
+    const { state, prisma } = makeFakePrisma();
+    seedSafety(state);
+    const authz = scopedAuthz(state, [{ scopeType: 'SITE', scopeId: 's1' }]);
+    await expect(
+      svc(prisma, authz).assignEmployeeOperation(PI, 'c1', 'e1', 'SAFETY_HAZARD_REPORT'),
+    ).rejects.toBeInstanceOf(ForbiddenError);
+  });
+
+  it('a scoped PI revokes an employee op backed only by in-boundary depts', async () => {
+    const { state, prisma } = makeFakePrisma();
+    seedSafety(state);
+    const authz = scopedAuthz(state, [{ scopeType: 'SITE', scopeId: 's1' }], {
+      operationManage: true,
+    });
+    const res = await svc(prisma, authz).revokeEmployeeOperation(
+      PI,
+      'c1',
+      'e1',
+      'SAFETY_HAZARD_REPORT',
+    );
+    expect(res.revoked).toBe(true);
+    // The suppress override persists — re-enabling the dept op does not
+    // silently restore this employee's revoked assignment.
+    expect(state.empOps.find((e) => e.operationKey === 'SAFETY_HAZARD_REPORT')?.status).toBe(
+      'INACTIVE',
+    );
+  });
+
+  it('a department re-enable restores inheritance but keeps employee suppress overrides', async () => {
+    const { state, prisma } = makeFakePrisma();
+    seedSafety(state);
+    // Company-wide caller path: suppress the employee's inherited grant,
+    // disable the dept op, re-enable it — the explicit override survives.
+    await svc(prisma).revokeEmployeeOperation(OWNER, 'c1', 'e1', 'SAFETY_HAZARD_REPORT');
+    await svc(prisma).disableDeptOperation(OWNER, 'c1', 'd-saf', 'SAFETY_HAZARD_REPORT');
+    expect(await svc(prisma).getEffectiveOperations('c1', 'e1')).not.toContain(
+      'SAFETY_HAZARD_REPORT',
+    );
+    await svc(prisma).enableDeptOperation(OWNER, 'c1', 'd-saf', 'SAFETY_HAZARD_REPORT');
+    expect(await svc(prisma).getEffectiveOperations('c1', 'e1')).not.toContain(
+      'SAFETY_HAZARD_REPORT',
+    );
+    // A member with no override inherits it again immediately.
+    state.employees.push({
+      id: 'e3',
+      companyId: 'c1',
+      status: 'ACTIVE',
+      principalId: null,
+      employeeCode: 'EMP-3',
+      displayName: 'Emp Three',
+    });
+    state.memberships.push({
+      companyId: 'c1',
+      employeeId: 'e3',
+      departmentId: 'd-saf',
+      endedAt: null,
+    });
+    expect(await svc(prisma).getEffectiveOperations('c1', 'e3')).toContain('SAFETY_HAZARD_REPORT');
+  });
+
+  it('a scoped caller reads employee ops only when a member dept is in-boundary', async () => {
+    const { state, prisma } = makeFakePrisma();
+    seedSafety(state);
+    const inBoundary = scopedAuthz(state, [{ scopeType: 'SITE', scopeId: 's1' }]);
+    await expect(
+      svc(prisma, inBoundary).listEmployeeOperations(PI, 'c1', 'e1'),
+    ).resolves.toBeDefined();
+    // Move the membership to the sibling dept — nothing in-boundary remains.
+    const m = state.memberships.find((x) => x.departmentId === 'd-saf');
+    if (m !== undefined) m.departmentId = 'd-saf2';
+    await expect(
+      svc(prisma, inBoundary).listEmployeeOperations(PI, 'c1', 'e1'),
+    ).rejects.toBeInstanceOf(AccessDeniedError);
+  });
+
+  it('a scoped caller reads the catalogue via the any-scope fallback', async () => {
+    const { state, prisma } = makeFakePrisma();
+    seedSafety(state);
+    const authz = scopedAuthz(state, [{ scopeType: 'SITE', scopeId: 's1' }]);
+    const rows = await svc(prisma, authz).listCatalogue(PI, 'c1');
+    expect(rows.some((r: { key: string }) => r.key === 'SAFETY_HAZARD_REPORT')).toBe(true);
+  });
+
+  it('a scoped caller reads a department op list only at the dept scope', async () => {
+    const { state, prisma } = makeFakePrisma();
+    seedSafety(state);
+    const authz = scopedAuthz(state, [{ scopeType: 'SITE', scopeId: 's1' }]);
+    await expect(svc(prisma, authz).listDeptOperations(PI, 'c1', 'd-saf')).resolves.toBeDefined();
+    await expect(svc(prisma, authz).listDeptOperations(PI, 'c1', 'd-saf2')).rejects.toBeInstanceOf(
+      AccessDeniedError,
+    );
   });
 });

@@ -8,6 +8,9 @@ import {
 } from '../setup/role-templates.js';
 import type { Authorizer } from '../department/service.js';
 import type { Prisma, PrismaClient } from '@prisma/client';
+import type { ScopeTarget } from '../access-control/service.js';
+import { AccessDeniedError } from '../access-control/errors.js';
+import { ForbiddenError } from '../../common/errors/app-error.js';
 
 const auditEntry = (
   actor: ActorContext,
@@ -23,6 +26,30 @@ type Tx = Prisma.TransactionClient;
 const CATALOGUE_READ = 'OPERATION_READ';
 const DEPT_ENABLE = 'OPERATION_CONFIGURE';
 const EMP_ASSIGN = 'OPERATION_EMPLOYEE_ASSIGN';
+const DEPT_READ = 'DEPARTMENT_READ';
+const EMP_READ = 'EMPLOYEE_READ';
+
+const companyTarget = (companyId: string): ScopeTarget => ({
+  companyId,
+  scopeType: 'COMPANY',
+  scopeId: companyId,
+});
+
+// A department's own columns ARE its scope target (mirrors DepartmentService).
+const deptScopeTarget = (dept: {
+  companyId: string;
+  scopeType: string;
+  projectId: string | null;
+  siteId: string | null;
+}): ScopeTarget => {
+  if (dept.scopeType === 'SITE' && dept.siteId !== null) {
+    return { companyId: dept.companyId, scopeType: 'SITE', scopeId: dept.siteId };
+  }
+  if (dept.scopeType === 'PROJECT' && dept.projectId !== null) {
+    return { companyId: dept.companyId, scopeType: 'PROJECT', scopeId: dept.projectId };
+  }
+  return { companyId: dept.companyId, scopeType: 'COMPANY', scopeId: dept.companyId };
+};
 
 export function makeAssignmentRepos(tx: Tx) {
   return {
@@ -157,22 +184,28 @@ export class OperationAssignmentService {
   }
 
   async listCatalogue(actor: ActorContext, companyId: string) {
-    await this.authorizer.assertPermission(actor.actorId, CATALOGUE_READ, {
-      companyId,
-      scopeType: 'COMPANY',
-      scopeId: companyId,
-    });
+    // Read-only catalogue: company-scope holders keep their path; scoped
+    // holders (PI/PD) may read it with OPERATION_READ at any scope — the
+    // catalogue is global non-secret metadata needed for dept-op screens.
+    try {
+      await this.authorizer.assertPermission(actor.actorId, CATALOGUE_READ, {
+        companyId,
+        scopeType: 'COMPANY',
+        scopeId: companyId,
+      });
+    } catch (err) {
+      if (this.authorizer.assertAnyScopePermission === undefined) throw err;
+      await this.authorizer.assertAnyScopePermission(actor.actorId, CATALOGUE_READ, companyId);
+    }
     return this.run((r) => r.catalogue.list());
   }
 
   async listDeptOperations(actor: ActorContext, companyId: string, departmentId: string) {
-    await this.authorizer.assertPermission(actor.actorId, 'DEPARTMENT_READ', {
-      companyId,
-      scopeType: 'COMPANY',
-      scopeId: companyId,
-    });
+    // Per-department scope read — a project/site-scoped DEPARTMENT_READ grant
+    // reads its own departments; company grants cover via the scope chain.
     return this.run(async (r) => {
-      await this.assertActiveDept(companyId, departmentId);
+      const dept = await this.assertActiveDept(companyId, departmentId);
+      await this.authorizer.assertPermission(actor.actorId, DEPT_READ, deptScopeTarget(dept));
       const rows = await r.deptOps.list(companyId, departmentId);
       return rows.map((row) => ({
         id: row.id,
@@ -194,13 +227,9 @@ export class OperationAssignmentService {
     departmentId: string,
     operationKey: string,
   ) {
-    await this.authorizer.assertPermission(actor.actorId, DEPT_ENABLE, {
-      companyId,
-      scopeType: 'COMPANY',
-      scopeId: companyId,
-    });
     return this.run(async (r) => {
       const dept = await this.assertActiveDept(companyId, departmentId);
+      await this.assertDeptOpGate(actor, dept);
       const op = await r.catalogue.find(operationKey);
       if (!op) throw new OrgEntityNotFoundError('OPERATION');
       this.assertScopeApplicability(op, dept.scopeType);
@@ -247,13 +276,9 @@ export class OperationAssignmentService {
     departmentId: string,
     operationKey: string,
   ) {
-    await this.authorizer.assertPermission(actor.actorId, DEPT_ENABLE, {
-      companyId,
-      scopeType: 'COMPANY',
-      scopeId: companyId,
-    });
     return this.run(async (r) => {
-      await this.assertActiveDept(companyId, departmentId);
+      const dept = await this.assertActiveDept(companyId, departmentId);
+      await this.assertDeptOpGate(actor, dept);
       const existing = await r.deptOps.findByKey(companyId, departmentId, operationKey);
       if (!existing) throw new OrgEntityNotFoundError('DEPARTMENT_OPERATION');
 
@@ -281,13 +306,9 @@ export class OperationAssignmentService {
     operationKey: string,
     targetStatus?: 'ACTIVE' | 'INACTIVE',
   ) {
-    await this.authorizer.assertPermission(actor.actorId, DEPT_ENABLE, {
-      companyId,
-      scopeType: 'COMPANY',
-      scopeId: companyId,
-    });
     return this.run(async (r) => {
       const dept = await this.assertActiveDept(companyId, departmentId);
+      await this.assertDeptOpGate(actor, dept);
       const op = await r.catalogue.find(operationKey);
       if (!op) throw new OrgEntityNotFoundError('OPERATION');
 
@@ -331,20 +352,27 @@ export class OperationAssignmentService {
   }
 
   async listEmployeeOperations(actor: ActorContext, companyId: string, employeeId: string) {
-    await this.authorizer.assertPermission(actor.actorId, 'EMPLOYEE_READ', {
-      companyId,
-      scopeType: 'COMPANY',
-      scopeId: companyId,
-    });
     return this.run(async (r) => {
       await this.assertActiveEmployee(companyId, employeeId);
 
-      // Find active department memberships for this employee
+      // Scoped read: company-wide EMPLOYEE_READ keeps its path; a scoped
+      // caller (PI/PD) may read when they hold EMPLOYEE_READ at the scope of
+      // at least one department the employee is an active member of.
       const memberships = await this.prisma.departmentMembership.findMany({
         where: { companyId, employeeId, endedAt: null },
-        select: { departmentId: true },
+        select: {
+          departmentId: true,
+          department: {
+            select: { scopeType: true, projectId: true, siteId: true, companyId: true },
+          },
+        },
       });
       const deptIds = memberships.map((m) => m.departmentId);
+      await this.assertEmployeeReadGate(
+        actor,
+        companyId,
+        memberships.map((m) => m.department),
+      );
 
       const [deptOperations, empOperations] = await Promise.all([
         deptIds.length === 0
@@ -486,15 +514,11 @@ export class OperationAssignmentService {
     employeeId: string,
     operationKey: string,
   ) {
-    await this.authorizer.assertPermission(actor.actorId, EMP_ASSIGN, {
-      companyId,
-      scopeType: 'COMPANY',
-      scopeId: companyId,
-    });
     return this.run(async (r) => {
       await this.assertActiveEmployee(companyId, employeeId);
       const op = await r.catalogue.find(operationKey);
       if (!op) throw new OrgEntityNotFoundError('OPERATION');
+      await this.assertEmpOpGate(actor, companyId, employeeId, op);
       await this.assertDirectGrantEligible(companyId, employeeId, op);
 
       try {
@@ -540,13 +564,11 @@ export class OperationAssignmentService {
     employeeId: string,
     operationKey: string,
   ) {
-    await this.authorizer.assertPermission(actor.actorId, EMP_ASSIGN, {
-      companyId,
-      scopeType: 'COMPANY',
-      scopeId: companyId,
-    });
     return this.run(async (r) => {
       await this.assertActiveEmployee(companyId, employeeId);
+      const op = await r.catalogue.find(operationKey);
+      if (!op) throw new OrgEntityNotFoundError('OPERATION');
+      await this.assertEmpOpGate(actor, companyId, employeeId, op);
 
       // Check if employee has this operation either via active department membership or direct grant
       const memberships = await this.prisma.departmentMembership.findMany({
@@ -603,15 +625,11 @@ export class OperationAssignmentService {
     operationKey: string,
     targetStatus?: 'ACTIVE' | 'INACTIVE',
   ) {
-    await this.authorizer.assertPermission(actor.actorId, EMP_ASSIGN, {
-      companyId,
-      scopeType: 'COMPANY',
-      scopeId: companyId,
-    });
     return this.run(async (r) => {
       await this.assertActiveEmployee(companyId, employeeId);
       const op = await r.catalogue.find(operationKey);
       if (!op) throw new OrgEntityNotFoundError('OPERATION');
+      await this.assertEmpOpGate(actor, companyId, employeeId, op);
 
       const memberships = await this.prisma.departmentMembership.findMany({
         where: { companyId, employeeId, endedAt: null },
@@ -1109,6 +1127,155 @@ export class OperationAssignmentService {
       throw new OrgValidationError('departmentId', 'department must be active');
     }
     return dept;
+  }
+
+  /**
+   * Department-operation mutation gate: company-wide OPERATION_CONFIGURE
+   * holders keep their existing path. Scoped holders (PI/PD) need the
+   * company "operationManage" delegation switch ON plus OPERATION_CONFIGURE
+   * at the department's own scope. Company/HO departments are never
+   * delegated (mirrors the membership mutation rule).
+   */
+  private async assertDeptOpGate(
+    actor: ActorContext,
+    dept: { companyId: string; scopeType: string; projectId: string | null; siteId: string | null },
+  ): Promise<void> {
+    const companyWide =
+      this.authorizer.hasPermission !== undefined &&
+      (await this.authorizer.hasPermission(
+        actor.actorId,
+        DEPT_ENABLE,
+        companyTarget(dept.companyId),
+      ));
+    if (companyWide) return;
+    if (dept.scopeType !== 'PROJECT' && dept.scopeType !== 'SITE') {
+      throw new ForbiddenError(
+        'DELEGATION_NEVER',
+        'company and head-office operation configuration is never delegated',
+      );
+    }
+    const delegated =
+      this.authorizer.delegationEnabled === undefined
+        ? false
+        : await this.authorizer.delegationEnabled(dept.companyId, 'operationManage');
+    if (!delegated) {
+      throw new ForbiddenError(
+        'DELEGATION_DISABLED',
+        'company has not enabled delegated operation management (operationManage)',
+      );
+    }
+    await this.authorizer.assertPermission(actor.actorId, DEPT_ENABLE, deptScopeTarget(dept));
+  }
+
+  /**
+   * Employee-operation read gate: company-wide EMPLOYEE_READ keeps its
+   * path; scoped callers must hold EMPLOYEE_READ at the scope of at least
+   * one department the employee is an active member of.
+   */
+  private async assertEmployeeReadGate(
+    actor: ActorContext,
+    companyId: string,
+    depts: {
+      scopeType: string;
+      projectId: string | null;
+      siteId: string | null;
+      companyId: string;
+    }[],
+  ): Promise<void> {
+    const companyWide =
+      this.authorizer.hasPermission !== undefined &&
+      (await this.authorizer.hasPermission(actor.actorId, EMP_READ, companyTarget(companyId)));
+    if (companyWide) return;
+    for (const dept of depts) {
+      if (await this.inBoundary(actor, dept, EMP_READ)) return;
+    }
+    throw new AccessDeniedError();
+  }
+
+  /**
+   * Employee-operation mutation gate: company-wide OPERATION_EMPLOYEE_ASSIGN
+   * keeps its path. Scoped holders need "operationManage" ON plus the
+   * operation's backing departments — the ACTIVE departments where the
+   * employee holds an open membership and the op is ACTIVE-enabled and
+   * scope-valid — ALL inside the caller's authorized boundary. Requiring
+   * every backing dept in-boundary prevents a scoped override from
+   * suppressing coverage the employee gets from out-of-boundary departments
+   * (a company dept or a sibling site).
+   */
+  private async assertEmpOpGate(
+    actor: ActorContext,
+    companyId: string,
+    employeeId: string,
+    op: { key: string; appliesTo: string[] },
+  ): Promise<void> {
+    const companyWide =
+      this.authorizer.hasPermission !== undefined &&
+      (await this.authorizer.hasPermission(actor.actorId, EMP_ASSIGN, companyTarget(companyId)));
+    if (companyWide) return;
+    const delegated =
+      this.authorizer.delegationEnabled === undefined
+        ? false
+        : await this.authorizer.delegationEnabled(companyId, 'operationManage');
+    if (!delegated) {
+      throw new ForbiddenError(
+        'DELEGATION_DISABLED',
+        'company has not enabled delegated operation management (operationManage)',
+      );
+    }
+    const memberships = await this.prisma.departmentMembership.findMany({
+      where: { companyId, employeeId, endedAt: null },
+      select: {
+        department: {
+          select: {
+            id: true,
+            status: true,
+            scopeType: true,
+            projectId: true,
+            siteId: true,
+            companyId: true,
+          },
+        },
+      },
+    });
+    const memberDepts = memberships.map((m) => m.department).filter((d) => d.status === 'ACTIVE');
+    if (memberDepts.length === 0) throw new AccessDeniedError();
+    const deptOps = await this.prisma.departmentOperation.findMany({
+      where: {
+        companyId,
+        departmentId: { in: memberDepts.map((d) => d.id) },
+        operationKey: op.key,
+        status: 'ACTIVE',
+      },
+      select: { departmentId: true },
+    });
+    const enabledDeptIds = new Set(deptOps.map((d) => d.departmentId));
+    const backingDepts = memberDepts.filter(
+      (d) => enabledDeptIds.has(d.id) && op.appliesTo.includes(d.scopeType),
+    );
+    if (backingDepts.length === 0) throw new AccessDeniedError();
+    for (const dept of backingDepts) {
+      if (!(await this.inBoundary(actor, dept, EMP_ASSIGN))) {
+        throw new AccessDeniedError();
+      }
+    }
+  }
+
+  /** Non-throwing boundary probe: does the actor hold `permission` at this
+   *  department's own scope target (project grants cover child sites). */
+  private async inBoundary(
+    actor: ActorContext,
+    dept: { scopeType: string; projectId: string | null; siteId: string | null; companyId: string },
+    permission: string,
+  ): Promise<boolean> {
+    if (this.authorizer.hasPermission === undefined) {
+      try {
+        await this.authorizer.assertPermission(actor.actorId, permission, deptScopeTarget(dept));
+        return true;
+      } catch {
+        return false;
+      }
+    }
+    return this.authorizer.hasPermission(actor.actorId, permission, deptScopeTarget(dept));
   }
 
   /** The op must be valid for the department's scope under catalogue metadata. */

@@ -10,8 +10,11 @@ import {
   PROJECT_LEADERSHIP_KEYS,
 } from '../setup/role-templates.js';
 import { AccessDeniedError } from '../access-control/errors.js';
+import type { ScopeTarget } from '../access-control/service.js';
 import { passwordService } from '../identity/password.js';
 import type { MailService } from '../mail/service.js';
+import type { Authorizer } from '../department/service.js';
+import { ForbiddenError } from '../../common/errors/app-error.js';
 import {
   buildClaimUrl,
   type ClaimDelivery,
@@ -51,6 +54,7 @@ export class EmployeeAccessService {
     private readonly appBaseUrl = 'http://localhost:3000',
     private readonly claimUrlOrigins: readonly string[] = [],
     private readonly requireHttpsOrigin = false,
+    private readonly authorizer?: Authorizer,
   ) {}
 
   /** Build the trusted claim URL — null when no configured origin exists. */
@@ -94,6 +98,116 @@ export class EmployeeAccessService {
     }
   }
 
+  /**
+   * Delegated invite for scoped callers (PI/PD). Company-wide EMPLOYEE_INVITE
+   * holders keep the plain invite path. Scoped holders need the company
+   * "employeeInvite" switch ON plus EMPLOYEE_INVITE at the scope of an ACTIVE
+   * SAFETY-category department where the employee holds an open membership —
+   * the literal Phase 1 boundary. The scoped path also grants the
+   * least-privilege EMPLOYEE role at COMPANY scope inside the same
+   * transaction so the claimed account can self-serve immediately; the
+   * caller cannot choose any other role.
+   */
+  async scopedInvite(
+    actor: ActorContext,
+    companyId: string,
+    employeeId: string,
+    loginId: string,
+    loginIdType = 'EMAIL',
+    frontendUrl?: string,
+  ) {
+    const grantEmployeeRole = !(await this.assertInviteGate(actor, companyId, employeeId));
+    return this.inviteInternal(
+      actor,
+      companyId,
+      employeeId,
+      loginId,
+      loginIdType,
+      frontendUrl,
+      grantEmployeeRole,
+    );
+  }
+
+  /** Delegated resend — same gate as scopedInvite, no role re-grant (a
+   *  deliberate admin revoke must not be silently undone). */
+  async scopedResend(
+    actor: ActorContext,
+    companyId: string,
+    employeeId: string,
+    frontendUrl?: string,
+  ) {
+    await this.assertInviteGate(actor, companyId, employeeId);
+    return this.resend(actor, companyId, employeeId, frontendUrl);
+  }
+
+  /**
+   * Invite gate: returns true for company-wide holders (plain invite, no
+   * auto-grant); otherwise validates flag + in-boundary safety membership
+   * and returns false so the caller auto-grants EMPLOYEE.
+   */
+  private async assertInviteGate(
+    actor: ActorContext,
+    companyId: string,
+    employeeId: string,
+  ): Promise<boolean> {
+    assertValidId(employeeId, 'employeeId');
+    if (this.authorizer === undefined) {
+      throw new AppError(500, 'AUTHORIZER_MISSING', 'scoped invite requires an authorizer');
+    }
+    const companyTarget: ScopeTarget = { companyId, scopeType: 'COMPANY', scopeId: companyId };
+    const companyWide =
+      this.authorizer.hasPermission !== undefined &&
+      (await this.authorizer.hasPermission(actor.actorId, 'EMPLOYEE_INVITE', companyTarget));
+    if (companyWide) return true;
+    const delegated =
+      this.authorizer.delegationEnabled === undefined
+        ? false
+        : await this.authorizer.delegationEnabled(companyId, 'employeeInvite');
+    if (!delegated) {
+      throw new ForbiddenError(
+        'DELEGATION_DISABLED',
+        'company has not enabled delegated employee invites (employeeInvite)',
+      );
+    }
+    const memberships = await this.prisma.departmentMembership.findMany({
+      where: {
+        companyId,
+        employeeId,
+        endedAt: null,
+        department: { is: { status: 'ACTIVE', category: 'SAFETY' } },
+      },
+      select: {
+        department: {
+          select: { scopeType: true, projectId: true, siteId: true, companyId: true },
+        },
+      },
+    });
+    for (const m of memberships) {
+      const d = m.department;
+      const target: ScopeTarget =
+        d.scopeType === 'SITE' && d.siteId !== null
+          ? { companyId: d.companyId, scopeType: 'SITE', scopeId: d.siteId }
+          : d.scopeType === 'PROJECT' && d.projectId !== null
+            ? { companyId: d.companyId, scopeType: 'PROJECT', scopeId: d.projectId }
+            : { companyId: d.companyId, scopeType: 'COMPANY', scopeId: d.companyId };
+      if (await this.inviteInBoundary(actor, target)) return false;
+    }
+    throw new AccessDeniedError();
+  }
+
+  private async inviteInBoundary(actor: ActorContext, target: ScopeTarget): Promise<boolean> {
+    if (this.authorizer === undefined) return false;
+    if (this.authorizer.hasPermission === undefined) {
+      try {
+        await this.authorizer.assertPermission(actor.actorId, 'EMPLOYEE_INVITE', target);
+        return true;
+      } catch {
+        return false;
+      }
+    }
+    return this.authorizer.hasPermission(actor.actorId, 'EMPLOYEE_INVITE', target);
+  }
+
   /** Invite a profile-only employee — suspended principal + one-time code. */
   async invite(
     actor: ActorContext,
@@ -102,6 +216,26 @@ export class EmployeeAccessService {
     loginId: string,
     loginIdType = 'EMAIL',
     frontendUrl?: string,
+  ) {
+    return this.inviteInternal(
+      actor,
+      companyId,
+      employeeId,
+      loginId,
+      loginIdType,
+      frontendUrl,
+      false,
+    );
+  }
+
+  private async inviteInternal(
+    actor: ActorContext,
+    companyId: string,
+    employeeId: string,
+    loginId: string,
+    loginIdType = 'EMAIL',
+    frontendUrl?: string,
+    grantEmployeeRole = false,
   ) {
     assertValidId(employeeId, 'employeeId');
     const email = loginId.toLowerCase().trim();
@@ -145,6 +279,60 @@ export class EmployeeAccessService {
           employeeId,
         },
       });
+      // Scoped-invite only: pre-grant the least-privilege EMPLOYEE role at
+      // COMPANY scope so the claimed account can self-serve. Inert while the
+      // principal is SUSPENDED; live once the one-time claim completes.
+      if (grantEmployeeRole) {
+        const tpl = findRoleTemplate('EMPLOYEE');
+        let role =
+          tpl === undefined
+            ? null
+            : await tx.role.findFirst({ where: { companyId, key: tpl.key, isSystem: true } });
+        if (!role && tpl !== undefined && typeof tx.role.create === 'function') {
+          role = await tx.role.create({
+            data: { companyId, key: tpl.key, name: tpl.name, isSystem: true },
+          });
+          for (const permKey of tpl.permissions) {
+            const perm = await tx.permission.upsert({
+              where: { key: permKey },
+              update: {},
+              create: { key: permKey, description: `${permKey} permission` },
+            });
+            await tx.rolePermission.createMany({
+              data: [{ roleId: role.id, permissionId: perm.id }],
+              skipDuplicates: true,
+            });
+          }
+        }
+        if (!role) {
+          throw new AppError(
+            409,
+            'ROLE_NOT_PROVISIONED',
+            'EMPLOYEE role template not provisioned for company',
+          );
+        }
+        const assignment = await tx.roleAssignment.create({
+          data: {
+            principalId: principal.id,
+            roleId: role.id,
+            companyId,
+            scopeType: 'COMPANY',
+            grantedByPrincipalId: actor.actorId,
+          },
+        });
+        await tx.auditLog.create({
+          data: auditEntry(actor, {
+            action: 'ROLE_ASSIGNMENT_GRANTED',
+            entityType: 'ROLE_ASSIGNMENT',
+            entityId: assignment.id,
+            companyId,
+            changedFields: {
+              roleKey: { before: null, after: 'EMPLOYEE' },
+              scopeType: { before: null, after: 'COMPANY' },
+            },
+          }) as never,
+        });
+      }
       await tx.auditLog.create({
         data: auditEntry(actor, {
           action: 'EMPLOYEE_INVITED',

@@ -39,6 +39,7 @@ const authHeaders = (app: {
 interface Harness {
   targets: ScopeTarget[];
   keys: string[];
+  delegationPatch?: Record<string, unknown>;
 }
 
 async function makeApp(opts: { allow?: boolean; delegationError?: Error } = {}) {
@@ -68,7 +69,8 @@ async function makeApp(opts: { allow?: boolean; delegationError?: Error } = {}) 
       deptManage: false,
       version: 3,
     }),
-    updatePolicy: async () => {
+    updatePolicy: async (_actor: unknown, _cid: string, patch: Record<string, unknown>) => {
+      calls.delegationPatch = patch;
       if (opts.delegationError !== undefined) throw opts.delegationError;
       return { siteCreate: true, siteUpdate: true, deptManage: false, version: 4 };
     },
@@ -179,6 +181,23 @@ describe('delegation policy routes', () => {
         deptManage: false,
         version: 4,
       });
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('PATCH accepts the operationManage and employeeInvite switches', async () => {
+    const { app, calls } = await makeApp();
+    try {
+      const res = await app.inject({
+        method: 'PATCH',
+        url: '/api/v1/org/company/delegations',
+        headers: authHeaders(app),
+        payload: { expectedVersion: 3, operationManage: true, employeeInvite: true },
+      });
+      expect(res.statusCode).toBe(200);
+      expect(calls.delegationPatch?.operationManage).toBe(true);
+      expect(calls.delegationPatch?.employeeInvite).toBe(true);
     } finally {
       await app.close();
     }

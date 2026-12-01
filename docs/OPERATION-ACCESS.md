@@ -61,14 +61,37 @@ coverage is the separate approved path for PD/PI.
 
 ## Authorization of configuration routes
 
-Department/employee operation routes authorize at `COMPANY` scope
-(`OPERATION_CONFIGURE`, `OPERATION_EMPLOYEE_ASSIGN`, `OPERATION_READ` for the
-catalogue). Only COMPANY-scoped role templates (e.g. `DEPT_HEAD`,
-`COMPANY_OWNER`) carry these grants; `HO_ADMIN`, `PROJECT_MANAGER`, and other
-narrower templates intentionally do not — a HEAD_OFFICE/PROJECT-scoped grant
-could never cover a COMPANY-scope check. `OPERATION_READ` remains on scoped
-templates because it is also enforced at department scope for
-operation-definition reads.
+Operation routes are authenticated + tenant-guarded; the service resolves the
+real scope target from the path resource and re-asserts authorization there —
+a client-supplied scope is never trusted.
+
+| Route family                                     | Authorization                                                                                                                                                                                                                                                                                                                                                                                                    |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /operations` (catalogue)                    | `OPERATION_READ` at `COMPANY` scope, else at **any** scope (read-only global metadata needed for dept-op screens).                                                                                                                                                                                                                                                                                               |
+| `GET /departments/:id/operations`                | `DEPARTMENT_READ` at the department's **own** scope target — a project/site-scoped grant reads its own departments; company grants cover via the scope chain.                                                                                                                                                                                                                                                    |
+| `POST/DELETE/PATCH /departments/:id/operations*` | Company-wide `OPERATION_CONFIGURE`, **or** the company `operationManage` delegation switch ON **plus** `OPERATION_CONFIGURE` at the department's own scope. Delegation applies only to `PROJECT`/`SITE` departments — company/head-office departments are never delegated (`403 DELEGATION_NEVER`; flag off → `403 DELEGATION_DISABLED`).                                                                        |
+| `GET /employees/:id/operations`                  | Company-wide `EMPLOYEE_READ`, or `EMPLOYEE_READ` at the scope of at least one department where the employee holds an open membership.                                                                                                                                                                                                                                                                            |
+| `POST/DELETE/PATCH /employees/:id/operations*`   | Company-wide `OPERATION_EMPLOYEE_ASSIGN`, **or** `operationManage` ON **plus** an in-boundary backing rule: the operation must be `ACTIVE`-enabled on an `ACTIVE` member department **and every such backing department must sit inside the caller's boundary**. An employee whose coverage comes (even partly) from an out-of-boundary department cannot have that op toggled by a scoped caller — fail closed. |
+
+`PROJECT_INCHARGE` / `PROJECT_DIRECTOR` templates carry `OPERATION_CONFIGURE`,
+`OPERATION_EMPLOYEE_ASSIGN`, and `EMPLOYEE_INVITE` — the keys alone grant
+nothing; every scoped path still requires the matching company delegation
+switch. `HO_ADMIN` and all other scoped templates carry none of them.
+
+## Disable / re-enable semantics
+
+- A department operation set `INACTIVE` stops being effective **immediately** —
+  effective ops are resolved live, never cached.
+- Re-enabling restores inherited coverage for all members **except** those with
+  a persisting `INACTIVE`/`REVOKED` employee override. An explicit per-employee
+  suppress is an auditable decision and is never silently undone by a
+  department-level re-enable.
+- Employees placed in a department receive all currently enabled,
+  scope-applicable operations **by derivation** (rule 1) — no assignment rows
+  are materialized on placement.
+- `SAFETY`-category departments seed only the safety operation set at creation
+  (`SAFETY` domain + `PROJECT_SAFETY_REPORT_VIEW`); other categories keep the
+  full non-sensitive inheritable set for their scope.
 
 ## Inspection endpoints
 

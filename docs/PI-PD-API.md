@@ -313,21 +313,24 @@ GET   /api/v1/org/company/delegations            # ORG_COMPANY_READ@COMPANY
 → 200 { "siteCreate": false, "siteUpdate": false, "deptManage": false,
         "placement": false, "employeeOnboard": false,
         "memberSuspend": false, "memberExit": false,
-        "scheduleManage": false, "leavePolicyManage": false, "version": 0 }
+        "scheduleManage": false, "leavePolicyManage": false,
+        "operationManage": false, "employeeInvite": false, "version": 0 }
 
 PATCH /api/v1/org/company/delegations            # ORG_COMPANY_UPDATE@COMPANY
 { "expectedVersion": 0,                          # ← from GET, optimistic lock
   "siteCreate": true, "siteUpdate": true, "deptManage": true,
   "placement": true, "employeeOnboard": true,
   "memberSuspend": true, "memberExit": true,
-  "leavePolicyManage": true }
+  "leavePolicyManage": true,
+  "operationManage": true, "employeeInvite": true }
 ```
 
 ```json
 → 200 { "siteCreate": true, "siteUpdate": true, "deptManage": true,
         "placement": true, "employeeOnboard": true,
         "memberSuspend": true, "memberExit": true,
-        "scheduleManage": false, "leavePolicyManage": true, "version": 1 }
+        "scheduleManage": false, "leavePolicyManage": true,
+        "operationManage": true, "employeeInvite": true, "version": 1 }
 ```
 
 > `scheduleManage` is the explicit opt-in that lets a scoped PI edit **their
@@ -342,6 +345,22 @@ PATCH /api/v1/org/company/delegations            # ORG_COMPANY_UPDATE@COMPANY
 > overrides, HO-department policies, leave types, balance allocations, or
 > holiday calendars — those stay `LEAVE_MANAGE`@COMPANY (Finance/Admin).
 > Off → the same calls fail `403 DELEGATION_DISABLED`.
+>
+> `operationManage` is the explicit opt-in that lets a scoped PI/PD enable,
+> disable, and assign operations on **their own project/site departments** —
+> the department's own scope target is checked every time. Company and
+> head-office departments are never delegated (`403 DELEGATION_NEVER`), and
+> an employee-operation change is allowed only when **every** department
+> backing that op for that employee sits inside the caller's boundary.
+> Off → `403 DELEGATION_DISABLED`.
+>
+> `employeeInvite` is the explicit opt-in that lets a scoped PI/PD invite an
+> employee to activate their own account — only when the employee holds an
+> open membership in an ACTIVE SAFETY-category department inside the
+> caller's boundary. The invite auto-grants exactly the `EMPLOYEE` role at
+> COMPANY scope (self-service only); the caller cannot pick any other role.
+> Resend uses the same gate and never re-grants the role.
+> Off → `403 DELEGATION_DISABLED`.
 
 Unknown keys → `422 UNKNOWN_FIELD`. All flags optional; omit what you don't want
 the PI/PD doing.
@@ -739,33 +758,82 @@ New `PROJECT`/`SITE`-scoped departments start with the **full reviewed
 inheritable set enabled** (~200 keys: site admin, work plans/tasks/milestones,
 workforce, attendance/leave, wallet/expense requests, procurement, quality,
 safety, materials, reports). `COMPANY`-scope departments stay manual.
+**Exception:** a `SAFETY`-category department seeds only the safety operation
+set (`SAFETY` domain + `PROJECT_SAFETY_REPORT_VIEW`) — it never inherits
+unrelated catalogue keys.
 
 ```bash
-# Browse the catalogue — returns every entry (OPERATION_READ)
+# Browse the catalogue — returns every entry (OPERATION_READ at COMPANY or any scope)
 GET /api/v1/operations
 → 200 { "items": [ { "key": "TASK_CREATE", "domain": "WORK_EXECUTION",
                      "name": "Task Create", "sensitive": false,
                      "leadershipInheritable": true,
                      "appliesTo": ["COMPANY","HEAD_OFFICE","PROJECT","SITE"] } ] }
 
-# See what's enabled on a department (DEPARTMENT_READ)
+# See what's enabled on a department (DEPARTMENT_READ at the dept's own scope)
 GET /api/v1/departments/$DEPT/operations
 → 200 { "items": [ { "operationKey": "SITE_ATTENDANCE_VIEW", "status": "ACTIVE" }, … ] }
 
-# Admin adjusts per department (OPERATION_DEPARTMENT_ASSIGN@COMPANY)
+# Dept enablement — admin at COMPANY, or PI/PD at the dept's scope when the
+# "operationManage" switch is ON. Never company/HO departments.
 POST   /api/v1/departments/$DEPT/operations   { "operationKey": "SITE_CLOSE" }
 DELETE /api/v1/departments/$DEPT/operations/SITE_LOG_CREATE
 
-# Admin sees an employee's effective ops incl. source tags (EMPLOYEE_READ@COMPANY)
+# An employee's effective ops incl. source tags — EMPLOYEE_READ at COMPANY or
+# at the scope of any dept the employee is an open member of.
 GET /api/v1/employees/$PI_EMP/operations
 → 200 [ { "operationKey": "TASK_CREATE", "source": "ROLE",
           "status": "ACTIVE", "operation": { "domain": "WORK_EXECUTION", … } },
         { "operationKey": "LABOUR_ATTENDANCE_MARK", "source": "DEPARTMENT", … } ]
 
-# Per-employee grant/subtract (OPERATION_EMPLOYEE_ASSIGN@COMPANY)
+# Per-employee grant/subtract — admin, or PI/PD via "operationManage" when
+# EVERY dept backing the op for that employee is inside their boundary.
 POST   /api/v1/employees/$PI_EMP/operations            { "operationKey": "…" }
 POST   /api/v1/employees/$PI_EMP/operations/SITE_AUDIT_VIEW/status  { "status": "INACTIVE" }
 ```
+
+### C.5a — Delegated operation management (`operationManage`)
+
+With the switch ON, a PI/PD holding `OPERATION_CONFIGURE` /
+`OPERATION_EMPLOYEE_ASSIGN` manages ops on departments **inside their
+project/site boundary only**:
+
+- The authorization target is the department's own scope, resolved
+  server-side — never taken from the request body.
+- `COMPANY`/`HEAD_OFFICE` departments: `403 DELEGATION_NEVER` for scoped
+  callers, always.
+- Switch OFF: `403 DELEGATION_DISABLED` — the permission key alone grants
+  nothing.
+- Employee-op changes require **all** departments backing that op for that
+  employee to be in-boundary — an employee whose coverage partly comes from
+  a sibling site or a company dept is read-only for the scoped caller.
+- Disabling a dept op takes effect immediately; re-enabling restores
+  inherited coverage **except** for members with explicit INACTIVE/REVOKED
+  overrides (the safe rule — see `docs/OPERATION-ACCESS.md`).
+
+### C.5b — Delegated employee invite (`employeeInvite`)
+
+With the switch ON, a PI/PD holding `EMPLOYEE_INVITE` can activate accounts
+for their boundary's safety workforce — no company-admin handoff:
+
+```bash
+POST /api/v1/employees/$EMP/invite          # same route; service applies the gate
+{ "loginId": "worker@site.test", "loginIdType": "EMAIL" }
+→ 200 { "claimCode": "…", "claimUrl": "…", "expiresAt": "…", "delivery": "EMAIL_SENT" }
+```
+
+- Eligible only when the employee is ACTIVE and holds an open membership in
+  an ACTIVE **SAFETY-category** department inside the caller's boundary.
+- The scoped path auto-grants exactly the `EMPLOYEE` role at COMPANY scope in
+  the same transaction — least-privilege self-service only; the caller
+  cannot choose any role. A missing `EMPLOYEE` role template fails the whole
+  invite (`409 ROLE_NOT_PROVISIONED`, nothing persisted).
+- Company-wide `EMPLOYEE_INVITE` holders keep the plain invite path — no
+  auto role grant (they grant roles explicitly via `/assignments`).
+- `POST /employees/:id/invite/resend` applies the same gate and never
+  re-grants the role — a deliberate admin revoke stands.
+- Claim itself is unchanged: `POST /auth/claim` consumes the one-time code.
+  Off → `403 DELEGATION_DISABLED`; wrong boundary → `403 ACCESS_DENIED`.
 
 Rules that bite:
 
@@ -791,6 +859,8 @@ Rules that bite:
 | `placement` (`EMPLOYEE_MEMBER_MANAGE`)                           | ✓ (switch)                                                        | ✓ (switch)                                        |
 | `employeeOnboard`                                                | ✓ (switch)                                                        | ✓ (switch)                                        |
 | `memberSuspend`/`memberExit` lifecycle                           | ✓ (switch)                                                        | ✓ (switch)                                        |
+| `operationManage` (`OPERATION_*` at dept scope)                  | ✓ (switch)                                                        | ✓ (switch)                                        |
+| `employeeInvite` (in-boundary safety members)                    | ✓ (switch)                                                        | ✓ (switch)                                        |
 | `ATTENDANCE_RECORD`/`ATTENDANCE_MANAGE`                          | ✓ scoped routes live — site punches/corrections at assigned sites | ✗ (has `ATTENDANCE_READ` only)                    |
 | `LEAVE_APPLY` on template                                        | ✓                                                                 | ✗ (own leave needs `EMPLOYEE`@COMPANY or similar) |
 | `LEAVE_APPROVE` (site-workforce requests)                        | ✓ review/return at assigned sites                                 | ✓ review/return at assigned sites                 |
@@ -824,6 +894,6 @@ Grant: same `POST /employees/:id/assignments` call, `"roleKey": "PROJECT_DIRECTO
 
 ## Still not possible (designed, not bugs)
 
-- Scoped worker **invite** — `/employees/:id/invite` is `EMPLOYEE_INVITE`@COMPANY only; PI/PD-scoped invite (`memberInvite` flag) is the pending Slice C milestone.
+- Scoped invite is limited to **SAFETY-category** department members by design — a generic PI invite for non-safety workforce is not exposed.
 - **Leave/attendance configuration** — leave types, EMPLOYEE/COMPANY-scope policies, allocations, holiday calendars, and attendance policies are `LEAVE_MANAGE`/`ATTENDANCE_MANAGE`@COMPANY (Finance/Administration). PI site-schedule edits exist only through the `scheduleManage` delegation flag; PI site-department leave-policy authoring exists only through the `leavePolicyManage` flag.
 - `/finance/*`, `/audit-logs` (company feed), `/platform/*`, company/HO/project lifecycle — admin-only by design.

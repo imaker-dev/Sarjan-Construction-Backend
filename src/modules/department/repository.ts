@@ -67,11 +67,15 @@ export interface DepartmentRepository {
   ): Promise<Department>;
   /** Enable the reviewed leadership-inheritable operation set on a new
    *  PROJECT/SITE department — PI/PD role coverage and member inheritance
-   *  both derive from these rows. Called inside the create transaction. */
+   *  both derive from these rows. Called inside the create transaction.
+   *  SAFETY-category departments seed only the safety operation set
+   *  (SAFETY domain + PROJECT_SAFETY_REPORT_VIEW); other categories keep
+   *  the full inheritable set. */
   seedDefaultOperations(
     companyId: string,
     departmentId: string,
     scopeType: ScopeType,
+    category: DepartmentCategory,
   ): Promise<number>;
   /** Clear headEmployeeId only when the given employee currently holds it —
    *  used when their membership in this department ends/transfers. */
@@ -131,7 +135,10 @@ export function makeDepartmentRepos(tx: Tx): DepartmentRepos {
           ? [
               ...(sf.siteIds.length > 0 ? [{ siteId: { in: sf.siteIds } }] : []),
               ...(sf.projectIds.length > 0
-                ? [{ projectId: { in: sf.projectIds } }, { site: { projectId: { in: sf.projectIds } } }]
+                ? [
+                    { projectId: { in: sf.projectIds } },
+                    { site: { projectId: { in: sf.projectIds } } },
+                  ]
                 : []),
               ...(sf.headOfficeIds.length > 0
                 ? [{ baseHeadOfficeId: { in: sf.headOfficeIds } }]
@@ -177,7 +184,7 @@ export function makeDepartmentRepos(tx: Tx): DepartmentRepos {
           where: { id, companyId, headEmployeeId: employeeId },
           data: { headEmployeeId: null, version: { increment: 1 } },
         }),
-      seedDefaultOperations: (companyId, departmentId, scopeType) =>
+      seedDefaultOperations: (companyId, departmentId, scopeType, category) =>
         tx.$executeRaw`
           INSERT INTO "DepartmentOperation" ("id", "companyId", "departmentId", "operationKey")
           SELECT gen_random_uuid(), ${companyId}::uuid, ${departmentId}::uuid, "key"
@@ -185,6 +192,11 @@ export function makeDepartmentRepos(tx: Tx): DepartmentRepos {
           WHERE "sensitive" = FALSE
             AND "leadershipInheritable" = TRUE
             AND ${scopeType}::"ScopeType" = ANY("appliesTo")
+            AND (
+              ${category}::"DepartmentCategory" <> 'SAFETY'
+              OR "domain" = 'SAFETY'
+              OR "key" = 'PROJECT_SAFETY_REPORT_VIEW'
+            )
           ON CONFLICT ("companyId", "departmentId", "operationKey") DO NOTHING`,
     },
     memberships: {

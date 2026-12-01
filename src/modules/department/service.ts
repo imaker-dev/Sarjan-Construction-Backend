@@ -9,6 +9,7 @@ import type { DepartmentRepos, DepartmentUnitOfWork } from './repository.js';
 import type { CreateDepartmentInput, UpdateDepartmentInput } from './types.js';
 import type { ReadableScopes, ScopeTarget } from '../access-control/service.js';
 import { AccessDeniedError } from '../access-control/errors.js';
+import type { DelegationFlag } from '../organization/delegation.js';
 
 import { ForbiddenError } from '../../common/errors/app-error.js';
 
@@ -29,16 +30,19 @@ export interface Authorizer {
    * Company-controlled delegation switches (all default OFF). Absent probe →
    * treated as OFF (fail closed).
    */
-  delegationEnabled?: (
-    companyId: string,
-    flag: 'siteCreate' | 'siteUpdate' | 'deptManage',
-  ) => Promise<boolean>;
+  delegationEnabled?: (companyId: string, flag: DelegationFlag) => Promise<boolean>;
   /** Resolves all readable scopes for auto-scoped list endpoints. */
   resolveReadableScopes?: (
     principalId: string,
     permissionKey: string,
     companyId: string,
   ) => Promise<ReadableScopes | null>;
+  /** Permission at ANY scope — self-service catalogue reads. */
+  assertAnyScopePermission?: (
+    principalId: string,
+    permissionKey: string,
+    companyId: string,
+  ) => Promise<void>;
 }
 
 export const DEPT_CONFIGURE = 'DEPARTMENT_CONFIGURE';
@@ -139,9 +143,15 @@ export class DepartmentService {
       // New PROJECT/SITE departments start with the reviewed
       // leadership-inheritable operation set enabled — PI/PD role coverage
       // and member inheritance both derive from these rows. Company and
-      // head-office departments keep explicit per-op opt-in.
+      // head-office departments keep explicit per-op opt-in. SAFETY-category
+      // departments seed only the safety operation set.
       if (department.scopeType === 'PROJECT' || department.scopeType === 'SITE') {
-        await departments.seedDefaultOperations(companyId, department.id, department.scopeType);
+        await departments.seedDefaultOperations(
+          companyId,
+          department.id,
+          department.scopeType,
+          department.category,
+        );
       }
       await audit.record(
         auditEntry(actor, {

@@ -1430,6 +1430,11 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   const opAssignment = new OperationAssignmentService(app.prisma, {
     assertPermission: (pid: string, key: string, target: ScopeTarget) =>
       accessControl.assertPermission(pid, key, target),
+    hasPermission: (pid: string, key: string, target: ScopeTarget) =>
+      accessControl.hasPermission(pid, key, target),
+    assertAnyScopePermission: (pid: string, key: string, cid: string) =>
+      accessControl.assertAnyScopePermission(pid, key, cid),
+    delegationEnabled: (companyId: string, flag) => delegationService.isEnabled(companyId, flag),
   });
 
   const platformResolver = async (): Promise<string | null> => {
@@ -1466,7 +1471,8 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     notificationRoutes({
       service: notificationService,
       gateway: notificationGateway,
-      verifyToken: (token) => app.jwt.verify<Record<string, unknown>>(token, { algorithms: ['HS256'] } as never),
+      verifyToken: (token) =>
+        app.jwt.verify<Record<string, unknown>>(token, { algorithms: ['HS256'] } as never),
     }),
     { prefix: '/api/v1' },
   );
@@ -1588,6 +1594,14 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
             .map((o) => o.trim())
             .filter((o) => o !== ''),
           nodeEnv === 'production',
+          {
+            assertPermission: (pid: string, key: string, target: ScopeTarget) =>
+              accessControl.assertPermission(pid, key, target),
+            hasPermission: (pid: string, key: string, target: ScopeTarget) =>
+              accessControl.hasPermission(pid, key, target),
+            delegationEnabled: (companyId: string, flag) =>
+              delegationService.isEnabled(companyId, flag),
+          },
         ),
       employeeDocumentService,
     ),

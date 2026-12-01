@@ -102,7 +102,9 @@ describe('createDepartment', () => {
     expect(dept.siteId).toBe('s1');
     expect(dept.projectId).toBeNull();
     // Field-scope departments get the default operation set at creation.
-    expect(store.seededOperations).toEqual([{ departmentId: dept.id, scopeType: 'SITE' }]);
+    expect(store.seededOperations).toEqual([
+      { departmentId: dept.id, scopeType: 'SITE', category: 'CUSTOM' },
+    ]);
   });
 
   it('seeds default operations on PROJECT departments, not COMPANY/HEAD_OFFICE', async () => {
@@ -118,8 +120,26 @@ describe('createDepartment', () => {
       code: 'hr',
       name: 'HR',
     });
-    expect(store.seededOperations).toEqual([{ departmentId: projDept.id, scopeType: 'PROJECT' }]);
+    expect(store.seededOperations).toEqual([
+      { departmentId: projDept.id, scopeType: 'PROJECT', category: 'CUSTOM' },
+    ]);
     expect(store.seededOperations.find((s) => s.departmentId === coDept.id)).toBeUndefined();
+  });
+
+  it('passes the SAFETY category through to default-operation seeding', async () => {
+    store.sites.push(fakeSite({ id: 's1', companyId: 'c1' }));
+    const dept = await service.createDepartment(actor, 'c1', {
+      scopeType: 'SITE',
+      scopeId: 's1',
+      code: 'saf',
+      name: 'Safety',
+      category: 'SAFETY',
+    });
+    // The repository filters the seeded set to the safety domain when the
+    // category is SAFETY — the service must hand the category through.
+    expect(store.seededOperations).toEqual([
+      { departmentId: dept.id, scopeType: 'SITE', category: 'SAFETY' },
+    ]);
   });
 
   it('rejects a head employee from another company', async () => {

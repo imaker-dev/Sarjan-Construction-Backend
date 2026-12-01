@@ -3150,6 +3150,14 @@ model CompanyDelegationPolicy {
   // for site-department employees and site labour). COMPANY-scope policies,
   // leave types, allocations, and balances stay company/Finance only.
   leavePolicyManage Boolean  @default(false)
+  // Scoped holders may enable/disable operations on departments inside their
+  // project/site boundary and manage employee-level operation subsets there.
+  // Company- and head-office-scope operation configuration is never delegated.
+  operationManage   Boolean  @default(false)
+  // Scoped holders may invite workforce whose active membership sits inside
+  // their project/site departments — mints a login plus the least-privilege
+  // EMPLOYEE@COMPANY role only. No other role may be granted by this path.
+  employeeInvite    Boolean  @default(false)
   version         Int      @default(0)
   createdAt       DateTime @default(now()) @db.Timestamptz
   updatedAt       DateTime @updatedAt @db.Timestamptz

@@ -20,7 +20,9 @@ export type DelegationFlag =
   | 'memberSuspend'
   | 'memberExit'
   | 'scheduleManage'
-  | 'leavePolicyManage';
+  | 'leavePolicyManage'
+  | 'operationManage'
+  | 'employeeInvite';
 
 export const DELEGATION_FLAGS: readonly DelegationFlag[] = [
   'siteCreate',
@@ -32,6 +34,8 @@ export const DELEGATION_FLAGS: readonly DelegationFlag[] = [
   'memberExit',
   'scheduleManage',
   'leavePolicyManage',
+  'operationManage',
+  'employeeInvite',
 ];
 
 export interface DelegationPolicyDto {
@@ -52,6 +56,11 @@ export interface DelegationPolicyDto {
    *  holder's project/site chain — company policies, leave types, and
    *  allocations stay Finance/Admin only. */
   leavePolicyManage: boolean;
+  /** Scoped department-operation enablement + employee operation subsets
+   *  inside the holder project/site boundary. */
+  operationManage: boolean;
+  /** Scoped invite of in-boundary workforce — EMPLOYEE@COMPANY role only. */
+  employeeInvite: boolean;
   version: number;
 }
 
@@ -66,6 +75,8 @@ export interface UpdateDelegationPolicyInput {
   memberExit?: boolean;
   scheduleManage?: boolean;
   leavePolicyManage?: boolean;
+  operationManage?: boolean;
+  employeeInvite?: boolean;
 }
 
 interface Authorizer {
@@ -102,6 +113,8 @@ export class DelegationService {
         memberExit: true,
         scheduleManage: true,
         leavePolicyManage: true,
+        operationManage: true,
+        employeeInvite: true,
       },
     });
     return row?.[flag] ?? false;
@@ -126,6 +139,8 @@ export class DelegationService {
           memberExit: false,
           scheduleManage: false,
           leavePolicyManage: false,
+          operationManage: false,
+          employeeInvite: false,
           version: 0,
         }
       : {
@@ -138,6 +153,8 @@ export class DelegationService {
           memberExit: row.memberExit,
           scheduleManage: row.scheduleManage,
           leavePolicyManage: row.leavePolicyManage,
+          operationManage: row.operationManage,
+          employeeInvite: row.employeeInvite,
           version: row.version,
         };
   }
@@ -179,6 +196,8 @@ export class DelegationService {
         memberExit: input.memberExit ?? existing?.memberExit ?? false,
         scheduleManage: input.scheduleManage ?? existing?.scheduleManage ?? false,
         leavePolicyManage: input.leavePolicyManage ?? existing?.leavePolicyManage ?? false,
+        operationManage: input.operationManage ?? existing?.operationManage ?? false,
+        employeeInvite: input.employeeInvite ?? existing?.employeeInvite ?? false,
       };
       const changed = (Object.keys(next) as DelegationFlag[]).filter(
         (k) => next[k] !== (existing?.[k] ?? false),
@@ -231,6 +250,8 @@ export class DelegationService {
         memberExit: row.memberExit,
         scheduleManage: row.scheduleManage,
         leavePolicyManage: row.leavePolicyManage,
+        operationManage: row.operationManage,
+        employeeInvite: row.employeeInvite,
         version: row.version,
       };
     });

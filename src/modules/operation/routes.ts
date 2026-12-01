@@ -36,16 +36,11 @@ const actorOf = (request: FastifyRequest): ActorContext => ({
 
 export function operationAssignmentRoutes(service: OperationAssignmentService) {
   return async function routes(app: FastifyInstance) {
-    const perm = (key: string) => ({
-      preHandler: [
-        app.authenticate,
-        app.tenantCompanyGuard,
-        app.requirePermission(key, (r) => ({
-          companyId: companyIdOf(r),
-          scopeType: 'COMPANY' as const,
-          scopeId: companyIdOf(r),
-        })),
-      ],
+    // Operation routes carry delegated scope-aware callers (PI/PD): the
+    // service resolves the real scope target from the path resource and
+    // re-asserts permission + delegation there, so no company-scope gate.
+    const guarded = () => ({
+      preHandler: [app.authenticate, app.tenantCompanyGuard],
     });
     const scopedPerm = (key: string, scope: (r: FastifyRequest) => ScopeTarget) => ({
       preHandler: [app.authenticate, app.tenantCompanyGuard, app.requirePermission(key, scope)],
@@ -62,17 +57,17 @@ export function operationAssignmentRoutes(service: OperationAssignmentService) {
     });
 
     // Global operation catalogue — admin reads the master list.
-    app.get('/operations', { ...perm('OPERATION_READ') }, async (req) =>
+    app.get('/operations', { ...guarded() }, async (req) =>
       service.listCatalogue(actorOf(req), companyIdOf(req)),
     );
 
     // Department enablement — which ops this dept can perform.
-    app.get('/departments/:id/operations', { ...perm('DEPARTMENT_READ') }, async (req) =>
+    app.get('/departments/:id/operations', { ...guarded() }, async (req) =>
       service.listDeptOperations(actorOf(req), companyIdOf(req), (req.params as { id: string }).id),
     );
     app.post(
       '/departments/:id/operations',
-      { schema: { body: OpKeyBody }, ...perm('OPERATION_CONFIGURE') },
+      { schema: { body: OpKeyBody }, ...guarded() },
       async (req) =>
         service.enableDeptOperation(
           actorOf(req),
@@ -81,17 +76,13 @@ export function operationAssignmentRoutes(service: OperationAssignmentService) {
           (req.body as { operationKey: string }).operationKey,
         ),
     );
-    app.delete(
-      '/departments/:id/operations/:operationKey',
-      { ...perm('OPERATION_CONFIGURE') },
-      async (req) => {
-        const { id, operationKey } = req.params as { id: string; operationKey: string };
-        return service.disableDeptOperation(actorOf(req), companyIdOf(req), id, operationKey);
-      },
-    );
+    app.delete('/departments/:id/operations/:operationKey', { ...guarded() }, async (req) => {
+      const { id, operationKey } = req.params as { id: string; operationKey: string };
+      return service.disableDeptOperation(actorOf(req), companyIdOf(req), id, operationKey);
+    });
     app.post(
       '/departments/:id/operations/:operationKey/status',
-      { schema: { body: StatusBody }, ...perm('OPERATION_CONFIGURE') },
+      { schema: { body: StatusBody }, ...guarded() },
       async (req) => {
         const { id, operationKey } = req.params as { id: string; operationKey: string };
         const { status } = req.body as { status: 'ACTIVE' | 'INACTIVE' };
@@ -102,7 +93,7 @@ export function operationAssignmentRoutes(service: OperationAssignmentService) {
     );
     app.patch(
       '/departments/:id/operations/:operationKey',
-      { schema: { body: PatchStatusBody }, ...perm('OPERATION_CONFIGURE') },
+      { schema: { body: PatchStatusBody }, ...guarded() },
       async (req) => {
         const { id, operationKey } = req.params as { id: string; operationKey: string };
         const body = (req.body ?? {}) as { status?: 'ACTIVE' | 'INACTIVE' };
@@ -117,7 +108,7 @@ export function operationAssignmentRoutes(service: OperationAssignmentService) {
     );
     app.patch(
       '/departments/:id/operations/:operationKey/status',
-      { schema: { body: PatchStatusBody }, ...perm('OPERATION_CONFIGURE') },
+      { schema: { body: PatchStatusBody }, ...guarded() },
       async (req) => {
         const { id, operationKey } = req.params as { id: string; operationKey: string };
         const body = (req.body ?? {}) as { status?: 'ACTIVE' | 'INACTIVE' };
@@ -132,7 +123,7 @@ export function operationAssignmentRoutes(service: OperationAssignmentService) {
     );
 
     // Employee assignment — subset of the employee's active-dept enabled ops.
-    app.get('/employees/:id/operations', { ...perm('EMPLOYEE_READ') }, async (req) =>
+    app.get('/employees/:id/operations', { ...guarded() }, async (req) =>
       service.listEmployeeOperations(
         actorOf(req),
         companyIdOf(req),
@@ -141,7 +132,7 @@ export function operationAssignmentRoutes(service: OperationAssignmentService) {
     );
     app.post(
       '/employees/:id/operations',
-      { schema: { body: OpKeyBody }, ...perm('OPERATION_EMPLOYEE_ASSIGN') },
+      { schema: { body: OpKeyBody }, ...guarded() },
       async (req) =>
         service.assignEmployeeOperation(
           actorOf(req),
@@ -150,17 +141,13 @@ export function operationAssignmentRoutes(service: OperationAssignmentService) {
           (req.body as { operationKey: string }).operationKey,
         ),
     );
-    app.delete(
-      '/employees/:id/operations/:operationKey',
-      { ...perm('OPERATION_EMPLOYEE_ASSIGN') },
-      async (req) => {
-        const { id, operationKey } = req.params as { id: string; operationKey: string };
-        return service.revokeEmployeeOperation(actorOf(req), companyIdOf(req), id, operationKey);
-      },
-    );
+    app.delete('/employees/:id/operations/:operationKey', { ...guarded() }, async (req) => {
+      const { id, operationKey } = req.params as { id: string; operationKey: string };
+      return service.revokeEmployeeOperation(actorOf(req), companyIdOf(req), id, operationKey);
+    });
     app.post(
       '/employees/:id/operations/:operationKey/status',
-      { schema: { body: StatusBody }, ...perm('OPERATION_EMPLOYEE_ASSIGN') },
+      { schema: { body: StatusBody }, ...guarded() },
       async (req) => {
         const { id, operationKey } = req.params as { id: string; operationKey: string };
         const { status } = req.body as { status: 'ACTIVE' | 'INACTIVE' };
@@ -171,7 +158,7 @@ export function operationAssignmentRoutes(service: OperationAssignmentService) {
     );
     app.patch(
       '/employees/:id/operations/:operationKey',
-      { schema: { body: PatchStatusBody }, ...perm('OPERATION_EMPLOYEE_ASSIGN') },
+      { schema: { body: PatchStatusBody }, ...guarded() },
       async (req) => {
         const { id, operationKey } = req.params as { id: string; operationKey: string };
         const body = (req.body ?? {}) as { status?: 'ACTIVE' | 'INACTIVE' };
@@ -186,7 +173,7 @@ export function operationAssignmentRoutes(service: OperationAssignmentService) {
     );
     app.patch(
       '/employees/:id/operations/:operationKey/status',
-      { schema: { body: PatchStatusBody }, ...perm('OPERATION_EMPLOYEE_ASSIGN') },
+      { schema: { body: PatchStatusBody }, ...guarded() },
       async (req) => {
         const { id, operationKey } = req.params as { id: string; operationKey: string };
         const body = (req.body ?? {}) as { status?: 'ACTIVE' | 'INACTIVE' };

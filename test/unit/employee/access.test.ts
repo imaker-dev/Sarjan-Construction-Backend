@@ -5,6 +5,7 @@ const first = <T>(a: T[]): T => {
   return v;
 };
 import { EmployeeAccessService } from '../../../src/modules/employee/access.js';
+import { AccessDeniedError } from '../../../src/modules/access-control/errors.js';
 
 interface FakeStore {
   employees: Record<string, unknown>[];
@@ -165,6 +166,34 @@ function fakePrisma(store: FakeStore) {
       },
     },
     departmentMembership: {
+      findMany: async ({ where }: Record<string, unknown>) => {
+        const w = where as {
+          companyId: string;
+          employeeId: string;
+          endedAt?: Date | null;
+          department?: { is?: { category?: string; status?: string } };
+        };
+        return store.memberships
+          .filter((m) => {
+            if (m.companyId !== w.companyId || m.employeeId !== w.employeeId) return false;
+            if (w.endedAt === null && m.endedAt !== null) return false;
+            const deptCond = w.department?.is;
+            if (deptCond !== undefined) {
+              const dept = store.departments.find((d) => d.id === m.departmentId);
+              if (deptCond.category !== undefined && dept?.category !== deptCond.category) {
+                return false;
+              }
+              if (deptCond.status !== undefined && dept?.status !== deptCond.status) {
+                return false;
+              }
+            }
+            return true;
+          })
+          .map((m) => ({
+            ...m,
+            department: store.departments.find((d) => d.id === m.departmentId),
+          }));
+      },
       findFirst: async ({ where }: Record<string, unknown>) => {
         const w = where as {
           companyId: string;
@@ -212,9 +241,22 @@ function fakePrisma(store: FakeStore) {
     $queryRaw: async () => [],
   };
   const prisma = {
-    $transaction: (fn: (t: typeof tx) => Promise<unknown>) => fn(tx),
+    // Snapshot/restore rollback — a throwing tx callback leaves the store
+    // untouched, matching real transaction semantics.
+    $transaction: async (fn: (t: typeof tx) => Promise<unknown>) => {
+      const snapshot = structuredClone(store);
+      try {
+        return await fn(tx);
+      } catch (err) {
+        for (const key of Object.keys(store) as (keyof FakeStore)[]) {
+          store[key] = snapshot[key];
+        }
+        throw err;
+      }
+    },
     employee: tx.employee,
     roleAssignment: tx.roleAssignment,
+    departmentMembership: tx.departmentMembership,
   };
   return prisma as never;
 }
@@ -833,5 +875,178 @@ describe('EmployeeAccessService.revoke', () => {
     expect(res.revoked).toBe(true);
     expect(first(s.roleAssignments).revokedAt).not.toBeNull();
     await expect(svc.revoke(ACTOR as never, COMPANY, 'a-1')).rejects.toBeInstanceOf(Error);
+  });
+});
+
+describe('EmployeeAccessService.scopedInvite', () => {
+  const PI = { actorId: 'pi-1', actorType: 'USER' as const };
+
+  // Caller holding the permission only at the listed scope targets.
+  const authzFor = (
+    allowed: { scopeType: string; scopeId: string }[],
+    flags: Record<string, boolean> = {},
+  ) => ({
+    assertPermission: async () => undefined,
+    hasPermission: async (_p: string, _k: string, t: { scopeType: string; scopeId: string }) =>
+      allowed.some((a) => a.scopeType === t.scopeType && a.scopeId === t.scopeId),
+    delegationEnabled: async (_c: string, f: string) => flags[f] === true,
+  });
+  const withAuthz = (store_: FakeStore, authz: ReturnType<typeof authzFor>) =>
+    new EmployeeAccessService(
+      fakePrisma(store_),
+      undefined,
+      undefined,
+      'http://localhost:3000',
+      [],
+      false,
+      authz,
+    );
+
+  const safetyMember = (
+    s: FakeStore,
+    dept: Record<string, unknown> = {},
+    seedEmployeeRole = true,
+  ) => {
+    s.departments.push({
+      id: 'd-saf',
+      companyId: COMPANY,
+      category: 'SAFETY',
+      status: 'ACTIVE',
+      scopeType: 'SITE',
+      siteId: 'st-1',
+      projectId: null,
+      ...dept,
+    });
+    s.memberships.push({
+      companyId: COMPANY,
+      employeeId: 'e-1',
+      departmentId: 'd-saf',
+      startedAt: new Date(0),
+      endedAt: null,
+    });
+    if (seedEmployeeRole) {
+      s.roles.push({ id: 'r-emp', companyId: COMPANY, key: 'EMPLOYEE', isSystem: true });
+    }
+  };
+
+  it('a scoped PI invites an in-boundary safety member and auto-grants EMPLOYEE', async () => {
+    const s = store();
+    safetyMember(s);
+    const svc = withAuthz(
+      s,
+      authzFor([{ scopeType: 'SITE', scopeId: 'st-1' }], { employeeInvite: true }),
+    );
+    const res = await svc.scopedInvite(PI, COMPANY, 'e-1', 'worker@co.test');
+    expect(res.claimCode).toBeTruthy();
+    const principal = first(s.principals);
+    expect(principal.status).toBe('SUSPENDED');
+    const grant = s.roleAssignments.find((a) => a.roleId === 'r-emp');
+    expect(grant).toBeDefined();
+    expect(grant?.scopeType).toBe('COMPANY');
+    expect(grant?.grantedByPrincipalId).toBe('pi-1');
+    const actions = s.auditLog.map((a) => a.action);
+    expect(actions).toContain('ROLE_ASSIGNMENT_GRANTED');
+    expect(actions).toContain('EMPLOYEE_INVITED');
+    const token = first(s.claimTokens);
+    expect(token.purpose).toBe('EMPLOYEE_INVITE');
+    expect(token.employeeId).toBe('e-1');
+  });
+
+  it('a company-wide inviter keeps the plain invite path (no auto role grant)', async () => {
+    const s = store();
+    const svc = withAuthz(
+      s,
+      authzFor([{ scopeType: 'COMPANY', scopeId: COMPANY }], { employeeInvite: false }),
+    );
+    await svc.scopedInvite(PI, COMPANY, 'e-1', 'worker@co.test');
+    expect(s.roleAssignments).toHaveLength(0);
+    expect(s.claimTokens).toHaveLength(1);
+  });
+
+  it('rejects a scoped invite when the delegation switch is OFF', async () => {
+    const s = store();
+    safetyMember(s);
+    const svc = withAuthz(s, authzFor([{ scopeType: 'SITE', scopeId: 'st-1' }]));
+    await expect(svc.scopedInvite(PI, COMPANY, 'e-1', 'w@co.test')).rejects.toMatchObject({
+      code: 'DELEGATION_DISABLED',
+    });
+    expect(s.principals).toHaveLength(0);
+  });
+
+  it('rejects a scoped invite for an employee outside the boundary', async () => {
+    const s = store();
+    safetyMember(s, { siteId: 'st-2' }); // dept at a sibling site
+    const svc = withAuthz(
+      s,
+      authzFor([{ scopeType: 'SITE', scopeId: 'st-1' }], { employeeInvite: true }),
+    );
+    await expect(svc.scopedInvite(PI, COMPANY, 'e-1', 'w@co.test')).rejects.toBeInstanceOf(
+      AccessDeniedError,
+    );
+    expect(s.principals).toHaveLength(0);
+  });
+
+  it('rejects a scoped invite for a member of a non-SAFETY department only', async () => {
+    const s = store();
+    safetyMember(s, { category: 'OPERATIONS' });
+    const svc = withAuthz(
+      s,
+      authzFor([{ scopeType: 'SITE', scopeId: 'st-1' }], { employeeInvite: true }),
+    );
+    await expect(svc.scopedInvite(PI, COMPANY, 'e-1', 'w@co.test')).rejects.toBeInstanceOf(
+      AccessDeniedError,
+    );
+  });
+
+  it('rejects a scoped invite for an employee with no safety membership', async () => {
+    const s = store();
+    const svc = withAuthz(
+      s,
+      authzFor([{ scopeType: 'SITE', scopeId: 'st-1' }], { employeeInvite: true }),
+    );
+    await expect(svc.scopedInvite(PI, COMPANY, 'e-1', 'w@co.test')).rejects.toBeInstanceOf(
+      AccessDeniedError,
+    );
+  });
+
+  it('fails closed when the EMPLOYEE role is not provisioned (no silent skip)', async () => {
+    const s = store();
+    safetyMember(s, {}, false); // no EMPLOYEE role row
+    const svc = withAuthz(
+      s,
+      authzFor([{ scopeType: 'SITE', scopeId: 'st-1' }], { employeeInvite: true }),
+    );
+    await expect(svc.scopedInvite(PI, COMPANY, 'e-1', 'w@co.test')).rejects.toMatchObject({
+      code: 'ROLE_NOT_PROVISIONED',
+    });
+    // The whole invite rolls back — no half-created account or token.
+    expect(s.principals).toHaveLength(0);
+    expect(s.claimTokens).toHaveLength(0);
+  });
+
+  it('a scoped PI resends an invite for an in-boundary safety member', async () => {
+    const s = store();
+    safetyMember(s);
+    s.principals.push({ id: 'pri-1', loginId: 'w@co.test', status: 'SUSPENDED' });
+    s.employees = [{ ...EMP, principalId: 'pri-1' }];
+    const svc = withAuthz(
+      s,
+      authzFor([{ scopeType: 'SITE', scopeId: 'st-1' }], { employeeInvite: true }),
+    );
+    const res = await svc.scopedResend(PI, COMPANY, 'e-1');
+    expect(res.claimCode).toBeTruthy();
+    // Resend never re-grants the role — a deliberate admin revoke stands.
+    expect(s.roleAssignments).toHaveLength(0);
+  });
+
+  it('rejects a scoped resend when the switch is OFF', async () => {
+    const s = store();
+    safetyMember(s);
+    s.principals.push({ id: 'pri-1', loginId: 'w@co.test', status: 'SUSPENDED' });
+    s.employees = [{ ...EMP, principalId: 'pri-1' }];
+    const svc = withAuthz(s, authzFor([{ scopeType: 'SITE', scopeId: 'st-1' }]));
+    await expect(svc.scopedResend(PI, COMPANY, 'e-1')).rejects.toMatchObject({
+      code: 'DELEGATION_DISABLED',
+    });
   });
 });
