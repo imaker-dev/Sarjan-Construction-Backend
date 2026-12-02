@@ -78,6 +78,9 @@ import { PrismaFinanceUnitOfWork } from './modules/finance/repository.js';
 import { walletRoutes } from './modules/wallet/routes.js';
 import { WalletService } from './modules/wallet/service.js';
 import { PrismaWalletUnitOfWork } from './modules/wallet/repository.js';
+import { safetyRoutes } from './modules/safety/routes.js';
+import { SafetyService } from './modules/safety/service.js';
+import { PrismaSafetyUnitOfWork } from './modules/safety/repository.js';
 import { walletFundingDecisionHook } from './modules/wallet/decision-hook.js';
 import { MailService } from './modules/mail/service.js';
 import { mailRoutes } from './modules/mail/routes.js';
@@ -1106,6 +1109,7 @@ export interface BuildAppOptions {
     approvalService?: ApprovalService;
     financeService?: FinanceService;
     walletService?: WalletService;
+    safetyService?: SafetyService;
     employeeDocumentService?: EmployeeDocumentService;
     documentService?: DocumentService;
     organizationService?: OrganizationService;
@@ -1716,6 +1720,12 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
       (companyId, employeeId) => opAssignment.getEffectiveOperations(companyId, employeeId),
     );
   await app.register(walletRoutes(walletService), { prefix: '/api/v1' });
+  const safetyService =
+    services.safetyService ??
+    new SafetyService(new PrismaSafetyUnitOfWork(app.prisma), (companyId, employeeId) =>
+      opAssignment.getEffectiveOperations(companyId, employeeId),
+    );
+  await app.register(safetyRoutes(safetyService), { prefix: '/api/v1' });
   await app.register(
     auditRoutes(
       services.auditService ??

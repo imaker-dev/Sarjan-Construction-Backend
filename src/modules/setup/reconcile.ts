@@ -69,6 +69,10 @@ export interface ReconcileTx {
     }): Promise<{ id: string }>;
   };
   permission: {
+    findMany?: (args: {
+      where: { key: { in: string[] } };
+      select: { id: true; key: true };
+    }) => Promise<{ id: string; key: string }[]>;
     upsert(args: {
       where: { key: string };
       update: Record<string, unknown>;
@@ -76,12 +80,98 @@ export interface ReconcileTx {
     }): Promise<{ id: string }>;
   };
   rolePermission: {
-    findUnique(args: {
+    findMany?: (args: {
+      where: { roleId: string };
+      select: { permissionId: true };
+    }) => Promise<{ permissionId: string }[]>;
+    findUnique?: (args: {
       where: { roleId_permissionId: { roleId: string; permissionId: string } };
-    }): Promise<unknown>;
+    }) => Promise<unknown>;
     create(args: { data: { roleId: string; permissionId: string } }): Promise<unknown>;
   };
   auditLog: { create(args: { data: Record<string, unknown> }): Promise<unknown> };
+}
+
+/** Resolve permission IDs for a set of keys once, creating only missing rows. */
+async function ensurePermissionIds(
+  tx: ReconcileTx,
+  keys: readonly string[],
+  cache: Map<string, string>,
+): Promise<Map<string, string>> {
+  const missing = [...new Set(keys)].filter((k) => !cache.has(k));
+  if (missing.length > 0) {
+    if (tx.permission.findMany !== undefined) {
+      const existing = await tx.permission.findMany({
+        where: { key: { in: missing } },
+        select: { id: true, key: true },
+      });
+      for (const row of existing) {
+        cache.set(row.key, row.id);
+      }
+    }
+    for (const key of missing) {
+      if (!cache.has(key)) {
+        const created = await tx.permission.upsert({
+          where: { key },
+          update: {},
+          create: { key },
+        });
+        cache.set(key, created.id);
+      }
+    }
+  }
+  return cache;
+}
+
+/** Grant missing permission keys to a role using a single rolePermission lookup when supported. */
+async function grantMissingRolePermissions(
+  tx: ReconcileTx,
+  roleId: string,
+  companyId: string,
+  keys: readonly string[],
+  permIds: Map<string, string>,
+  systemId: string,
+): Promise<number> {
+  const granted =
+    tx.rolePermission.findMany !== undefined
+      ? new Set(
+          (
+            await tx.rolePermission.findMany({
+              where: { roleId },
+              select: { permissionId: true },
+            })
+          ).map((r) => r.permissionId),
+        )
+      : null;
+  let changed = 0;
+  for (const key of keys) {
+    const permissionId = permIds.get(key);
+    if (permissionId === undefined) continue;
+    if (granted !== null) {
+      if (granted.has(permissionId)) continue;
+    } else if (tx.rolePermission.findUnique !== undefined) {
+      const existing = await tx.rolePermission.findUnique({
+        where: { roleId_permissionId: { roleId, permissionId } },
+      });
+      if (existing !== null) continue;
+    }
+    await tx.rolePermission.create({ data: { roleId, permissionId } });
+    granted?.add(permissionId);
+    changed += 1;
+    await tx.auditLog.create({
+      data: {
+        eventKey: randomUUID(),
+        actorId: systemId,
+        actorType: 'SYSTEM',
+        action: 'SYSTEM_PERMISSION_RECONCILED',
+        entityType: 'ROLE',
+        entityId: roleId,
+        companyId,
+        changedFields: { grantedPermission: { before: null, after: key } },
+      },
+    });
+  }
+  return changed;
 }
 
 export async function reconcileOwnerPermissions(tx: ReconcileTx): Promise<number> {
@@ -95,34 +185,18 @@ export async function reconcileOwnerPermissions(tx: ReconcileTx): Promise<number
     (await tx.company.findMany({ where: { isPlatform: false } })).map((c) => c.id),
   );
   const roles = await tx.role.findMany({ where: { key: 'COMPANY_OWNER', isSystem: true } });
+  const permIds = await ensurePermissionIds(tx, RECONCILE_KEYS, new Map());
   let changed = 0;
   for (const role of roles) {
     if (!tenants.has(role.companyId)) continue;
-    for (const key of RECONCILE_KEYS) {
-      const permission = await tx.permission.upsert({
-        where: { key },
-        update: {},
-        create: { key },
-      });
-      const existing = await tx.rolePermission.findUnique({
-        where: { roleId_permissionId: { roleId: role.id, permissionId: permission.id } },
-      });
-      if (existing !== null) continue;
-      await tx.rolePermission.create({ data: { roleId: role.id, permissionId: permission.id } });
-      changed += 1;
-      await tx.auditLog.create({
-        data: {
-          eventKey: randomUUID(),
-          actorId: system.id,
-          actorType: 'SYSTEM',
-          action: 'SYSTEM_PERMISSION_RECONCILED',
-          entityType: 'ROLE',
-          entityId: role.id,
-          companyId: role.companyId,
-          changedFields: { grantedPermission: { before: null, after: key } },
-        },
-      });
-    }
+    changed += await grantMissingRolePermissions(
+      tx,
+      role.id,
+      role.companyId,
+      RECONCILE_KEYS,
+      permIds,
+      system.id,
+    );
   }
   return changed;
 }
@@ -134,11 +208,15 @@ export async function reconcileHoAdminRoles(tx: ReconcileTx): Promise<number> {
   const system = await tx.principal.findFirst({ where: { id: SYSTEM_PRINCIPAL_ID } });
   if (system === null) throw new Error('SYSTEM bootstrap principal not found');
   const companies = await tx.company.findMany({ where: { isPlatform: false } });
+  const allTemplateKeys = TENANT_ROLE_TEMPLATES.filter((t) => t.key !== 'COMPANY_OWNER').flatMap(
+    (t) => t.permissions,
+  );
+  const permIds = await ensurePermissionIds(tx, allTemplateKeys, new Map());
   let changed = 0;
   for (const company of companies) {
     for (const tpl of TENANT_ROLE_TEMPLATES) {
       if (tpl.key === 'COMPANY_OWNER') continue;
-      changed += await provisionRoleTemplate(tx, company.id, tpl, system.id);
+      changed += await provisionRoleTemplate(tx, company.id, tpl, permIds, system.id);
     }
   }
   return changed;
@@ -148,6 +226,7 @@ async function provisionRoleTemplate(
   tx: ReconcileTx,
   companyId: string,
   tpl: { key: string; name: string; permissions: readonly string[] },
+  permIds: Map<string, string>,
   systemId: string,
 ): Promise<number> {
   let changed = 0;
@@ -172,31 +251,14 @@ async function provisionRoleTemplate(
     });
     changed += 1;
   }
-  for (const key of tpl.permissions) {
-    const permission = await tx.permission.upsert({
-      where: { key },
-      update: {},
-      create: { key },
-    });
-    const existing = await tx.rolePermission.findUnique({
-      where: { roleId_permissionId: { roleId: role.id, permissionId: permission.id } },
-    });
-    if (existing !== null) continue;
-    await tx.rolePermission.create({ data: { roleId: role.id, permissionId: permission.id } });
-    changed += 1;
-    await tx.auditLog.create({
-      data: {
-        eventKey: randomUUID(),
-        actorId: systemId,
-        actorType: 'SYSTEM',
-        action: 'SYSTEM_PERMISSION_RECONCILED',
-        entityType: 'ROLE',
-        entityId: role.id,
-        companyId,
-        changedFields: { grantedPermission: { before: null, after: key } },
-      },
-    });
-  }
+  changed += await grantMissingRolePermissions(
+    tx,
+    role.id,
+    companyId,
+    tpl.permissions,
+    permIds,
+    systemId,
+  );
   return changed;
 }
 

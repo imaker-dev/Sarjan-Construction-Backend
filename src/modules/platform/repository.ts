@@ -1,6 +1,6 @@
-import type { Company, Prisma, PrismaClient } from '@prisma/client';
+import { Prisma, type Company, type PrismaClient } from '@prisma/client';
 import type { DefaultLeaveTypeTemplate } from '../setup/leave-defaults.js';
-import { AppError } from '../../common/errors/app-error.js';
+import { AppError, ConflictError } from '../../common/errors/app-error.js';
 import type { AuditRepository } from '../organization/repository.js';
 import type { AuditRecord } from '../organization/types.js';
 
@@ -161,7 +161,16 @@ export function makePlatformRepos(tx: Tx): PlatformRepos {
       create: (data) => tx.headOffice.create({ data: data as never }),
     },
     principals: {
-      create: (data) => tx.principal.create({ data: data as never }),
+      create: async (data) => {
+        try {
+          return await tx.principal.create({ data: data as never });
+        } catch (err) {
+          if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+            throw new ConflictError('LOGIN_ID_EXISTS', 'An account with this loginId already exists');
+          }
+          throw err;
+        }
+      },
       update: (id, data) => tx.principal.update({ where: { id }, data }),
       activateIfSuspended: async (id, data) =>
         (await tx.principal.updateMany({ where: { id, status: 'SUSPENDED' }, data })).count === 1,

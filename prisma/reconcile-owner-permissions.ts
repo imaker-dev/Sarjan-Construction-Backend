@@ -25,12 +25,15 @@ const pool = new pg.Pool({ connectionString: DATABASE_URL });
 const prisma = new PrismaClient({ adapter: new PrismaPg(pool) });
 
 prisma
-  .$transaction(async (tx) => {
-    const a = await reconcileOwnerPermissions(tx);
-    const b = await reconcileHoAdminRoles(tx);
-    const c = await reconcileDefaultLeaveTypes(tx);
-    return a + b + c;
-  })
+  .$transaction(
+    async (tx) => {
+      const a = await reconcileOwnerPermissions(tx);
+      const b = await reconcileHoAdminRoles(tx);
+      const c = await reconcileDefaultLeaveTypes(tx);
+      return a + b + c;
+    },
+    { timeout: 60_000, maxWait: 10_000 },
+  )
   .then((changed) => {
     console.log(`reconcile complete — ${changed} grant(s) added`);
   })

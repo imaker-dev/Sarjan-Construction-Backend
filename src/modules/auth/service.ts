@@ -625,7 +625,11 @@ export class AuthService {
           departmentId: m.departmentId,
           departmentCode: m.department.code,
           departmentName: m.department.name,
-          category: (m.department as { category?: string }).category ?? null,
+          category: m.department.category ?? null,
+          categoryLabel: m.department.categoryLabel ?? null,
+          scopeType: m.department.scopeType ?? null,
+          projectId: m.department.projectId ?? null,
+          siteId: m.department.siteId ?? null,
           isPrimary: m.isPrimary,
           headOfficeId: m.department.baseHeadOfficeId ?? null,
           headOfficeName: m.department.baseHeadOffice?.name ?? null,
@@ -681,6 +685,39 @@ export class AuthService {
       permissions.includes('ORG_COMPANY_UPDATE') ||
       assignments.some((a) => a.scopeType === 'COMPANY' && a.roleKey !== 'EMPLOYEE');
 
+    const CATEGORY_LABELS: Record<string, string> = {
+      FINANCE: 'Finance',
+      ADMINISTRATION: 'Administration',
+      HR: 'HR',
+      PROCUREMENT: 'Procurement',
+      STORE: 'Store',
+      MACHINERY: 'Machinery',
+      SAFETY: 'Safety',
+      QUALITY: 'Quality',
+      SITE_ENGINEERING: 'Site Engineering',
+      KITCHEN: 'Kitchen',
+      OPERATIONS: 'Operations',
+    };
+
+    const primaryDept = departments.find((d) => d.isPrimary) ?? departments[0] ?? null;
+    const functionalCategory = primaryDept?.category ?? null;
+    const primaryRoleKey = roles[0] ?? null;
+    const functionalRoleKey =
+      primaryRoleKey !== null && primaryRoleKey !== 'EMPLOYEE'
+        ? primaryRoleKey
+        : (functionalCategory ?? primaryRoleKey);
+    const primaryAssignment = assignments[0] ?? null;
+    const categoryDisplayName =
+      primaryDept?.category === 'CUSTOM'
+        ? (primaryDept.categoryLabel ?? 'Custom')
+        : functionalCategory !== null
+          ? (CATEGORY_LABELS[functionalCategory] ?? functionalCategory)
+          : null;
+    const roleName =
+      primaryAssignment !== null && primaryAssignment.roleKey !== 'EMPLOYEE'
+        ? primaryAssignment.roleName
+        : (emp?.designation ?? categoryDisplayName ?? primaryAssignment?.roleName ?? null);
+
     const response: UserProfileResponse = {
       id: full.id,
       loginId: full.loginId ?? '',
@@ -702,7 +739,22 @@ export class AuthService {
             isPlatform: company.isPlatform,
           }
         : null,
-      role: roles[0] ?? null,
+      role: primaryRoleKey,
+      roleName,
+      functionalCategory,
+      functionalRoleKey,
+      primaryDepartment: primaryDept
+        ? {
+            departmentId: primaryDept.departmentId,
+            departmentCode: primaryDept.departmentCode,
+            departmentName: primaryDept.departmentName,
+            category: primaryDept.category ?? null,
+            categoryLabel: primaryDept.categoryLabel ?? null,
+            scopeType: primaryDept.scopeType ?? null,
+            projectId: primaryDept.projectId ?? null,
+            siteId: primaryDept.siteId ?? null,
+          }
+        : null,
       roles,
       permissions,
       isCompanyScoped,

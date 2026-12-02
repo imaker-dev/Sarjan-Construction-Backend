@@ -21,6 +21,19 @@ export interface UserProfileResponse {
     isPlatform: boolean;
   } | null;
   role: string | null;
+  roleName?: string | null;
+  functionalCategory?: string | null;
+  functionalRoleKey?: string | null;
+  primaryDepartment?: {
+    departmentId: string;
+    departmentCode: string;
+    departmentName: string;
+    category?: string | null;
+    categoryLabel?: string | null;
+    scopeType?: string | null;
+    projectId?: string | null;
+    siteId?: string | null;
+  } | null;
   roles: string[];
   permissions: string[];
   isCompanyScoped?: boolean;
@@ -45,6 +58,10 @@ export interface UserProfileResponse {
     departmentCode: string;
     departmentName: string;
     category?: string | null;
+    categoryLabel?: string | null;
+    scopeType?: string | null;
+    projectId?: string | null;
+    siteId?: string | null;
     isPrimary: boolean;
     headOfficeId?: string | null;
     headOfficeName?: string | null;

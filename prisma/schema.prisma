@@ -150,6 +150,11 @@ model Company {
   walletCashVouchers     WalletCashVoucher[]
   walletCashVoucherLines WalletCashVoucherLine[]
   walletReversalRequests WalletReversalRequest[]
+  safetyHazards          SafetyHazard[]
+  safetyIncidents        SafetyIncident[]
+  safetyInspections      SafetyInspection[]
+  safetyInspectionItems  SafetyInspectionItem[]
+  safetyCorrectiveActions SafetyCorrectiveAction[]
 }
 
 model HeadOffice {
@@ -265,6 +270,10 @@ model Project {
   projectDocuments   ProjectDocument[]
   approvals          ProjectApproval[]
   siteWorkforceExits SiteWorkforceExit[]
+  safetyHazards      SafetyHazard[]
+  safetyIncidents    SafetyIncident[]
+  safetyInspections  SafetyInspection[]
+  safetyCorrectiveActions SafetyCorrectiveAction[]
 
   @@unique([companyId, code])
   // Referenced by Site's composite FK (projectId, companyId).
@@ -341,6 +350,10 @@ model Site {
   walletTransfers        WalletTransfer[]
   walletCashVouchers     WalletCashVoucher[]
   walletReversalRequests WalletReversalRequest[]
+  safetyHazards          SafetyHazard[]
+  safetyIncidents        SafetyIncident[]
+  safetyInspections      SafetyInspection[]
+  safetyCorrectiveActions SafetyCorrectiveAction[]
 
   // Site codes are unique within a project (approved decision).
   @@unique([projectId, code])
@@ -3650,4 +3663,238 @@ model WalletReversalRequest {
   @@unique([companyId, requestedByPrincipalId, idempotencyKey])
   @@index([companyId, status, id])
   @@index([companyId, walletId, status])
+}
+
+// ---------------------------------------------------------------------------
+// Safety Module (Phase 2A) — Hazards, Incidents & Near-Miss, Inspections, CAPA
+// ---------------------------------------------------------------------------
+
+enum SafetySeverity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum SafetyHazardStatus {
+  OPEN
+  UNDER_REVIEW
+  MITIGATED
+  CLOSED
+}
+
+enum SafetyIncidentType {
+  INCIDENT
+  NEAR_MISS
+}
+
+enum SafetyIncidentStatus {
+  REPORTED
+  INVESTIGATING
+  UNDER_REVIEW
+  CLOSED
+}
+
+enum SafetyInspectionStatus {
+  DRAFT
+  IN_PROGRESS
+  SUBMITTED
+  REVIEWED
+  CLOSED
+}
+
+enum SafetyInspectionItemResult {
+  PASS
+  FAIL
+  NA
+}
+
+enum SafetyCapaStatus {
+  OPEN
+  ASSIGNED
+  IN_PROGRESS
+  PENDING_VERIFICATION
+  VERIFIED
+  CLOSED
+  ESCALATED
+}
+
+model SafetyHazard {
+  id                    String             @id @default(uuid()) @db.Uuid
+  companyId             String             @db.Uuid
+  projectId             String             @db.Uuid
+  siteId                String             @db.Uuid
+  title                 String             @db.VarChar(200)
+  description           String             @db.VarChar(2000)
+  location              String?            @db.VarChar(200)
+  category              String?            @db.VarChar(80)
+  severity              SafetySeverity     @default(MEDIUM)
+  status                SafetyHazardStatus @default(OPEN)
+  reportedByPrincipalId String             @db.Uuid
+  reportedByEmployeeId  String?            @db.Uuid
+  reviewedByPrincipalId String?            @db.Uuid
+  reviewedAt            DateTime?          @db.Timestamptz
+  reviewNotes           String?            @db.VarChar(1000)
+  closedByPrincipalId   String?            @db.Uuid
+  closedAt              DateTime?          @db.Timestamptz
+  closureNotes          String?            @db.VarChar(1000)
+  documentIds           String[]           @default([]) @db.Uuid
+  idempotencyKey        String             @db.VarChar(80)
+  version               Int                @default(0)
+  createdAt             DateTime           @default(now()) @db.Timestamptz
+  updatedAt             DateTime           @updatedAt @db.Timestamptz
+
+  company Company                  @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  project Project                  @relation(fields: [projectId, companyId], references: [id, companyId], onDelete: Restrict)
+  site    Site                     @relation(fields: [siteId, companyId], references: [id, companyId], onDelete: Restrict)
+  actions SafetyCorrectiveAction[]
+
+  @@unique([id, companyId])
+  @@unique([companyId, reportedByPrincipalId, idempotencyKey])
+  @@index([companyId, siteId, status, id])
+  @@index([companyId, projectId, status, id])
+}
+
+model SafetyIncident {
+  id                        String               @id @default(uuid()) @db.Uuid
+  companyId                 String               @db.Uuid
+  projectId                 String               @db.Uuid
+  siteId                    String               @db.Uuid
+  type                      SafetyIncidentType   @default(INCIDENT)
+  title                     String               @db.VarChar(200)
+  description               String               @db.VarChar(2000)
+  location                  String?              @db.VarChar(200)
+  occurredAt                DateTime             @db.Timestamptz
+  severity                  SafetySeverity       @default(MEDIUM)
+  injuredCount              Int                  @default(0)
+  status                    SafetyIncidentStatus @default(REPORTED)
+  reportedByPrincipalId     String               @db.Uuid
+  reportedByEmployeeId      String?              @db.Uuid
+  investigatedByPrincipalId String?              @db.Uuid
+  investigatedAt            DateTime?            @db.Timestamptz
+  rootCause                 String?              @db.VarChar(2000)
+  immediateAction           String?              @db.VarChar(1000)
+  reviewedByPrincipalId     String?              @db.Uuid
+  reviewedAt                DateTime?            @db.Timestamptz
+  reviewNotes               String?              @db.VarChar(1000)
+  closedByPrincipalId       String?              @db.Uuid
+  closedAt                  DateTime?            @db.Timestamptz
+  closureNotes              String?              @db.VarChar(1000)
+  documentIds               String[]             @default([]) @db.Uuid
+  idempotencyKey            String               @db.VarChar(80)
+  version                   Int                  @default(0)
+  createdAt                 DateTime             @default(now()) @db.Timestamptz
+  updatedAt                 DateTime             @updatedAt @db.Timestamptz
+
+  company Company                  @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  project Project                  @relation(fields: [projectId, companyId], references: [id, companyId], onDelete: Restrict)
+  site    Site                     @relation(fields: [siteId, companyId], references: [id, companyId], onDelete: Restrict)
+  actions SafetyCorrectiveAction[]
+
+  @@unique([id, companyId])
+  @@unique([companyId, reportedByPrincipalId, idempotencyKey])
+  @@index([companyId, siteId, status, id])
+  @@index([companyId, projectId, type, status])
+}
+
+model SafetyInspection {
+  id                   String                 @id @default(uuid()) @db.Uuid
+  companyId            String                 @db.Uuid
+  projectId            String                 @db.Uuid
+  siteId               String                 @db.Uuid
+  title                String                 @db.VarChar(200)
+  inspectionType       String                 @db.VarChar(80)
+  scheduledDate        String?                @db.VarChar(10)
+  conductedAt          DateTime?              @db.Timestamptz
+  status               SafetyInspectionStatus @default(DRAFT)
+  overallScore         Int?
+  summary              String?                @db.VarChar(2000)
+  createdByPrincipalId String                 @db.Uuid
+  conductedByPrincipalId String?              @db.Uuid
+  reviewedByPrincipalId String?               @db.Uuid
+  reviewedAt           DateTime?              @db.Timestamptz
+  reviewNotes          String?                @db.VarChar(1000)
+  closedByPrincipalId  String?                @db.Uuid
+  closedAt             DateTime?              @db.Timestamptz
+  documentIds          String[]               @default([]) @db.Uuid
+  idempotencyKey       String                 @db.VarChar(80)
+  version              Int                    @default(0)
+  createdAt            DateTime               @default(now()) @db.Timestamptz
+  updatedAt            DateTime               @updatedAt @db.Timestamptz
+
+  company Company                  @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  project Project                  @relation(fields: [projectId, companyId], references: [id, companyId], onDelete: Restrict)
+  site    Site                     @relation(fields: [siteId, companyId], references: [id, companyId], onDelete: Restrict)
+  items   SafetyInspectionItem[]
+  actions SafetyCorrectiveAction[]
+
+  @@unique([id, companyId])
+  @@unique([companyId, createdByPrincipalId, idempotencyKey])
+  @@index([companyId, siteId, status, id])
+  @@index([companyId, projectId, status, id])
+}
+
+model SafetyInspectionItem {
+  id           String                     @id @default(uuid()) @db.Uuid
+  companyId    String                     @db.Uuid
+  inspectionId String                     @db.Uuid
+  lineNo       Int
+  title        String                     @db.VarChar(200)
+  category     String?                    @db.VarChar(80)
+  result       SafetyInspectionItemResult @default(NA)
+  remarks      String?                    @db.VarChar(1000)
+  documentId   String?                    @db.Uuid
+
+  company    Company          @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  inspection SafetyInspection @relation(fields: [inspectionId, companyId], references: [id, companyId], onDelete: Cascade)
+
+  @@unique([inspectionId, lineNo])
+  @@unique([id, companyId])
+}
+
+model SafetyCorrectiveAction {
+  id                     String           @id @default(uuid()) @db.Uuid
+  companyId              String           @db.Uuid
+  projectId              String           @db.Uuid
+  siteId                 String           @db.Uuid
+  hazardId               String?          @db.Uuid
+  incidentId             String?          @db.Uuid
+  inspectionId           String?          @db.Uuid
+  title                  String           @db.VarChar(200)
+  description            String           @db.VarChar(2000)
+  priority               SafetySeverity   @default(MEDIUM)
+  status                 SafetyCapaStatus @default(OPEN)
+  dueDate                String?          @db.VarChar(10)
+  createdByPrincipalId   String           @db.Uuid
+  assignedToEmployeeId   String?          @db.Uuid
+  assignedByPrincipalId  String?          @db.Uuid
+  assignedAt             DateTime?        @db.Timestamptz
+  actionTaken            String?          @db.VarChar(2000)
+  completedAt            DateTime?        @db.Timestamptz
+  verifiedByPrincipalId  String?          @db.Uuid
+  verifiedAt             DateTime?        @db.Timestamptz
+  verificationNotes      String?          @db.VarChar(1000)
+  closedByPrincipalId    String?          @db.Uuid
+  closedAt               DateTime?        @db.Timestamptz
+  escalatedByPrincipalId String?          @db.Uuid
+  escalatedAt            DateTime?        @db.Timestamptz
+  escalationReason       String?          @db.VarChar(1000)
+  documentIds            String[]         @default([]) @db.Uuid
+  idempotencyKey         String           @db.VarChar(80)
+  version                Int              @default(0)
+  createdAt              DateTime         @default(now()) @db.Timestamptz
+  updatedAt              DateTime         @updatedAt @db.Timestamptz
+
+  company    Company           @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  project    Project           @relation(fields: [projectId, companyId], references: [id, companyId], onDelete: Restrict)
+  site       Site              @relation(fields: [siteId, companyId], references: [id, companyId], onDelete: Restrict)
+  hazard     SafetyHazard?     @relation(fields: [hazardId, companyId], references: [id, companyId], onDelete: Restrict)
+  incident   SafetyIncident?   @relation(fields: [incidentId, companyId], references: [id, companyId], onDelete: Restrict)
+  inspection SafetyInspection? @relation(fields: [inspectionId, companyId], references: [id, companyId], onDelete: Restrict)
+
+  @@unique([id, companyId])
+  @@unique([companyId, createdByPrincipalId, idempotencyKey])
+  @@index([companyId, siteId, status, id])
+  @@index([companyId, projectId, status, id])
+  @@index([companyId, assignedToEmployeeId, status])
 }
