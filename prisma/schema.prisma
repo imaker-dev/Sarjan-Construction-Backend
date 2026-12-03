@@ -75,86 +75,91 @@ model Company {
   createdAt          DateTime           @default(now())
   updatedAt          DateTime           @updatedAt
 
-  headOffices            HeadOffice[]
-  projects               Project[]
-  sites                  Site[]
-  auditLogs              AuditLog[]
-  employees              Employee[]
-  departmentMemberships  DepartmentMembership[]
-  siteWorkforceExits     SiteWorkforceExit[]
-  claimTokens            ClaimToken[]
-  roles                  Role[]
-  roleAssignments        RoleAssignment[]
-  departments            Department[]
-  operations             Operation[]
-  operationVersions      OperationVersion[]
-  forms                  Form[]
-  formVersions           FormVersion[]
-  workflows              Workflow[]
-  workflowVersions       WorkflowVersion[]
-  rules                  Rule[]
-  ruleVersions           RuleVersion[]
-  workflowInstances      WorkflowInstance[]
-  workflowTransitions    WorkflowTransition[]
-  approvalTasks          ApprovalTask[]
-  approvalDecisions      ApprovalDecision[]
-  formSubmissions        FormSubmission[]
-  submissionRevisions    SubmissionRevision[]
-  documents              Document[]
-  documentLinks          DocumentLink[]
-  outboxEvents           OutboxEvent[]
-  notifications          Notification[]
-  notificationEmails     NotificationEmailDelivery[]
-  complianceRecords      ComplianceRecord[]
-  departmentOperations   DepartmentOperation[]
-  employeeOperations     EmployeeOperation[]
-  attendancePolicies     AttendancePolicy[]
-  attendanceSessions     AttendanceSession[]
-  attendanceBreaks       AttendanceBreak[]
-  leavePolicies          LeavePolicy[]
-  leaveTypeDefs          LeaveTypeDef[]
-  leavePolicyVersions    LeavePolicyVersion[]
-  leaveBalances          LeaveBalance[]
-  leaveRequests          LeaveRequest[]
-  safetyTvtSessions      SafetyTvtSession[]
-  safetyTvtAttendees     SafetyTvtAttendee[]
-  holidayCalendars       HolidayCalendar[]
-  holidays               Holiday[]
-  workSchedules          WorkSchedule[]
-  holidayCategories      HolidayCategory[]
-  workScheduleRevisions  WorkScheduleRevision[]
-  workScheduleOverrides  WorkScheduleOverride[]
-  projectBudgets         ProjectBudget[]
-  budgetRevisions        BudgetRevision[]
-  budgetRevisionLines    BudgetRevisionLine[]
-  budgetReviewDecisions  BudgetReviewDecision[]
-  cashFlowForecasts      CashFlowForecast[]
-  cashFlowForecastLines  CashFlowForecastLine[]
-  dailySiteReports       DailySiteReport[]
-  delegationPolicy       CompanyDelegationPolicy?
-  dailySiteReportLabours DailySiteReportLabour[]
-  dailyReportAuditLogs   DailyReportAuditLog[]
-  employeeDocuments      EmployeeDocument[]
-  projectLandParcels     ProjectLandParcel[]
-  projectDocuments       ProjectDocument[]
-  siteDocuments          SiteDocument[]
-  projectApprovals       ProjectApproval[]
-  siteWallets            SiteWallet[]
-  walletFundingRequests  WalletFundingRequest[]
-  walletFundingAttempts  WalletFundingAttempt[]
-  walletTransfers        WalletTransfer[]
-  walletExpenses         WalletExpense[]
-  walletLedgerEntries    WalletLedgerEntry[]
-  walletAccountHeads     WalletAccountHead[]
-  walletVoucherCounter   WalletVoucherCounter?
-  walletCashVouchers     WalletCashVoucher[]
-  walletCashVoucherLines WalletCashVoucherLine[]
-  walletReversalRequests WalletReversalRequest[]
-  safetyHazards          SafetyHazard[]
-  safetyIncidents        SafetyIncident[]
-  safetyInspections      SafetyInspection[]
-  safetyInspectionItems  SafetyInspectionItem[]
+  headOffices             HeadOffice[]
+  projects                Project[]
+  sites                   Site[]
+  auditLogs               AuditLog[]
+  employees               Employee[]
+  departmentMemberships   DepartmentMembership[]
+  siteWorkforceExits      SiteWorkforceExit[]
+  claimTokens             ClaimToken[]
+  roles                   Role[]
+  roleAssignments         RoleAssignment[]
+  departments             Department[]
+  operations              Operation[]
+  operationVersions       OperationVersion[]
+  forms                   Form[]
+  formVersions            FormVersion[]
+  workflows               Workflow[]
+  workflowVersions        WorkflowVersion[]
+  rules                   Rule[]
+  ruleVersions            RuleVersion[]
+  workflowInstances       WorkflowInstance[]
+  workflowTransitions     WorkflowTransition[]
+  approvalTasks           ApprovalTask[]
+  approvalDecisions       ApprovalDecision[]
+  formSubmissions         FormSubmission[]
+  submissionRevisions     SubmissionRevision[]
+  documents               Document[]
+  documentLinks           DocumentLink[]
+  outboxEvents            OutboxEvent[]
+  notifications           Notification[]
+  notificationEmails      NotificationEmailDelivery[]
+  complianceRecords       ComplianceRecord[]
+  departmentOperations    DepartmentOperation[]
+  employeeOperations      EmployeeOperation[]
+  attendancePolicies      AttendancePolicy[]
+  attendanceSessions      AttendanceSession[]
+  attendanceBreaks        AttendanceBreak[]
+  leavePolicies           LeavePolicy[]
+  leaveTypeDefs           LeaveTypeDef[]
+  leavePolicyVersions     LeavePolicyVersion[]
+  leaveBalances           LeaveBalance[]
+  leaveRequests           LeaveRequest[]
+  safetyTvtSessions       SafetyTvtSession[]
+  safetyTvtAttendees      SafetyTvtAttendee[]
+  holidayCalendars        HolidayCalendar[]
+  holidays                Holiday[]
+  workSchedules           WorkSchedule[]
+  holidayCategories       HolidayCategory[]
+  workScheduleRevisions   WorkScheduleRevision[]
+  workScheduleOverrides   WorkScheduleOverride[]
+  projectBudgets          ProjectBudget[]
+  budgetRevisions         BudgetRevision[]
+  budgetRevisionLines     BudgetRevisionLine[]
+  budgetReviewDecisions   BudgetReviewDecision[]
+  cashFlowForecasts       CashFlowForecast[]
+  cashFlowForecastLines   CashFlowForecastLine[]
+  dailySiteReports        DailySiteReport[]
+  delegationPolicy        CompanyDelegationPolicy?
+  dailySiteReportLabours  DailySiteReportLabour[]
+  dailyReportAuditLogs    DailyReportAuditLog[]
+  employeeDocuments       EmployeeDocument[]
+  projectLandParcels      ProjectLandParcel[]
+  projectDocuments        ProjectDocument[]
+  siteDocuments           SiteDocument[]
+  projectApprovals        ProjectApproval[]
+  siteWallets             SiteWallet[]
+  walletFundingRequests   WalletFundingRequest[]
+  walletFundingAttempts   WalletFundingAttempt[]
+  walletTransfers         WalletTransfer[]
+  walletExpenses          WalletExpense[]
+  walletLedgerEntries     WalletLedgerEntry[]
+  walletAccountHeads      WalletAccountHead[]
+  walletVoucherCounter    WalletVoucherCounter?
+  walletCashVouchers      WalletCashVoucher[]
+  walletCashVoucherLines  WalletCashVoucherLine[]
+  walletReversalRequests  WalletReversalRequest[]
+  safetyHazards           SafetyHazard[]
+  safetyIncidents         SafetyIncident[]
+  safetyInspections       SafetyInspection[]
+  safetyInspectionItems   SafetyInspectionItem[]
   safetyCorrectiveActions SafetyCorrectiveAction[]
+  contractors             Contractor[]
+  labourEngagements       LabourEngagement[]
+  labourProfiles          LabourProfile[]
+  labourCards             LabourCard[]
+  labourCardCounter       LabourCardCounter?
 }
 
 model HeadOffice {
@@ -254,26 +259,27 @@ model Project {
   createdAt           DateTime      @default(now())
   updatedAt           DateTime      @updatedAt
 
-  company            Company             @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  headOffice         HeadOffice          @relation(fields: [headOfficeId, companyId], references: [id, companyId], onDelete: Restrict)
-  sites              Site[]
-  roleAssignments    RoleAssignment[]
-  departments        Department[]
-  documents          Document[]
-  attendancePolicies AttendancePolicy[]
-  leavePolicies      LeavePolicy[]
-  workSchedules      WorkSchedule[]
-  projectBudgets     ProjectBudget[]
-  cashFlowForecasts  CashFlowForecast[]
-  dailySiteReports   DailySiteReport[]
-  landParcels        ProjectLandParcel[]
-  projectDocuments   ProjectDocument[]
-  approvals          ProjectApproval[]
-  siteWorkforceExits SiteWorkforceExit[]
-  safetyHazards      SafetyHazard[]
-  safetyIncidents    SafetyIncident[]
-  safetyInspections  SafetyInspection[]
+  company                 Company                  @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  headOffice              HeadOffice               @relation(fields: [headOfficeId, companyId], references: [id, companyId], onDelete: Restrict)
+  sites                   Site[]
+  roleAssignments         RoleAssignment[]
+  departments             Department[]
+  documents               Document[]
+  attendancePolicies      AttendancePolicy[]
+  leavePolicies           LeavePolicy[]
+  workSchedules           WorkSchedule[]
+  projectBudgets          ProjectBudget[]
+  cashFlowForecasts       CashFlowForecast[]
+  dailySiteReports        DailySiteReport[]
+  landParcels             ProjectLandParcel[]
+  projectDocuments        ProjectDocument[]
+  approvals               ProjectApproval[]
+  siteWorkforceExits      SiteWorkforceExit[]
+  safetyHazards           SafetyHazard[]
+  safetyIncidents         SafetyIncident[]
+  safetyInspections       SafetyInspection[]
   safetyCorrectiveActions SafetyCorrectiveAction[]
+  labourEngagements       LabourEngagement[]
 
   @@unique([companyId, code])
   // Referenced by Site's composite FK (projectId, companyId).
@@ -331,29 +337,30 @@ model Site {
   createdAt          DateTime      @default(now())
   updatedAt          DateTime      @updatedAt
 
-  company                Company                 @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  project                Project                 @relation(fields: [projectId, companyId], references: [id, companyId], onDelete: Restrict)
-  landParcel             ProjectLandParcel?      @relation(fields: [landParcelId, companyId], references: [id, companyId], onDelete: Restrict)
-  roleAssignments        RoleAssignment[]
-  departments            Department[]
-  documents              Document[]
-  attendancePolicies     AttendancePolicy[]
-  leavePolicies          LeavePolicy[]
-  attendanceSessions     AttendanceSession[]
-  safetyTvtSessions      SafetyTvtSession[]
-  workSchedules          WorkSchedule[]
-  dailySiteReports       DailySiteReport[]
-  siteDocuments          SiteDocument[]
-  siteWorkforceExits     SiteWorkforceExit[]
-  siteWallet             SiteWallet?
-  walletFundingRequests  WalletFundingRequest[]
-  walletTransfers        WalletTransfer[]
-  walletCashVouchers     WalletCashVoucher[]
-  walletReversalRequests WalletReversalRequest[]
-  safetyHazards          SafetyHazard[]
-  safetyIncidents        SafetyIncident[]
-  safetyInspections      SafetyInspection[]
+  company                 Company                  @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  project                 Project                  @relation(fields: [projectId, companyId], references: [id, companyId], onDelete: Restrict)
+  landParcel              ProjectLandParcel?       @relation(fields: [landParcelId, companyId], references: [id, companyId], onDelete: Restrict)
+  roleAssignments         RoleAssignment[]
+  departments             Department[]
+  documents               Document[]
+  attendancePolicies      AttendancePolicy[]
+  leavePolicies           LeavePolicy[]
+  attendanceSessions      AttendanceSession[]
+  safetyTvtSessions       SafetyTvtSession[]
+  workSchedules           WorkSchedule[]
+  dailySiteReports        DailySiteReport[]
+  siteDocuments           SiteDocument[]
+  siteWorkforceExits      SiteWorkforceExit[]
+  siteWallet              SiteWallet?
+  walletFundingRequests   WalletFundingRequest[]
+  walletTransfers         WalletTransfer[]
+  walletCashVouchers      WalletCashVoucher[]
+  walletReversalRequests  WalletReversalRequest[]
+  safetyHazards           SafetyHazard[]
+  safetyIncidents         SafetyIncident[]
+  safetyInspections       SafetyInspection[]
   safetyCorrectiveActions SafetyCorrectiveAction[]
+  labourEngagements       LabourEngagement[]
 
   // Site codes are unique within a project (approved decision).
   @@unique([projectId, code])
@@ -608,7 +615,7 @@ model Principal {
   employees                 Employee[]
   sessions                  AuthSession[]
   roleAssignments           RoleAssignment[]
-  granted                   RoleAssignment[]        @relation("GrantedBy")
+  granted                   RoleAssignment[]            @relation("GrantedBy")
   publishedOps              OperationVersion[]
   formVersions              FormVersion[]
   workflowVersions          WorkflowVersion[]
@@ -620,30 +627,30 @@ model Principal {
   formSubmissions           FormSubmission[]
   submissionRevisions       SubmissionRevision[]
   claimTokens               ClaimToken[]
-  uploadedDocuments         Document[]              @relation("DocumentUploader")
-  reviewedDocuments         Document[]              @relation("DocumentReviewer")
-  linkedDocuments           DocumentLink[]          @relation("DocumentLinker")
-  unlinkedDocuments         DocumentLink[]          @relation("DocumentUnlinker")
+  uploadedDocuments         Document[]                  @relation("DocumentUploader")
+  reviewedDocuments         Document[]                  @relation("DocumentReviewer")
+  linkedDocuments           DocumentLink[]              @relation("DocumentLinker")
+  unlinkedDocuments         DocumentLink[]              @relation("DocumentUnlinker")
   notifications             Notification[]
   notificationEmails        NotificationEmailDelivery[]
-  submittedBudgetRevisions  BudgetRevision[]        @relation("BudgetRevisionSubmitter")
-  decidedBudgetRevisions    BudgetRevision[]        @relation("BudgetRevisionDecider")
-  workforceExitsRecorded    SiteWorkforceExit[]     @relation("SiteWorkforceExitActor")
+  submittedBudgetRevisions  BudgetRevision[]            @relation("BudgetRevisionSubmitter")
+  decidedBudgetRevisions    BudgetRevision[]            @relation("BudgetRevisionDecider")
+  workforceExitsRecorded    SiteWorkforceExit[]         @relation("SiteWorkforceExitActor")
   budgetReviewDecisions     BudgetReviewDecision[]
-  verifiedEmployeeDocuments EmployeeDocument[]      @relation("EmployeeDocVerifier")
-  attachedProjectDocuments  ProjectDocument[]       @relation("ProjectDocAttacher")
-  attachedSiteDocuments     SiteDocument[]          @relation("SiteDocAttacher")
-  walletFundingRequested    WalletFundingRequest[]  @relation("WalletFundingRequester")
-  walletFundingSubmitted    WalletFundingAttempt[]  @relation("WalletFundingSubmitter")
-  walletFundingDecided      WalletFundingAttempt[]  @relation("WalletFundingDecider")
-  walletTransfersRecorded   WalletTransfer[]        @relation("WalletTransferRecorder")
-  walletTransfersConfirmed  WalletTransfer[]        @relation("WalletTransferConfirmer")
-  walletExpensesCreated     WalletExpense[]         @relation("WalletExpenseCreator")
-  walletLedgerPosted        WalletLedgerEntry[]     @relation("WalletLedgerPoster")
-  walletVouchersPrepared    WalletCashVoucher[]     @relation("WalletVoucherPreparer")
-  walletVouchersChecked     WalletCashVoucher[]     @relation("WalletVoucherChecker")
-  walletReversalsRequested  WalletReversalRequest[] @relation("WalletReversalRequester")
-  walletReversalsDecided    WalletReversalRequest[] @relation("WalletReversalDecider")
+  verifiedEmployeeDocuments EmployeeDocument[]          @relation("EmployeeDocVerifier")
+  attachedProjectDocuments  ProjectDocument[]           @relation("ProjectDocAttacher")
+  attachedSiteDocuments     SiteDocument[]              @relation("SiteDocAttacher")
+  walletFundingRequested    WalletFundingRequest[]      @relation("WalletFundingRequester")
+  walletFundingSubmitted    WalletFundingAttempt[]      @relation("WalletFundingSubmitter")
+  walletFundingDecided      WalletFundingAttempt[]      @relation("WalletFundingDecider")
+  walletTransfersRecorded   WalletTransfer[]            @relation("WalletTransferRecorder")
+  walletTransfersConfirmed  WalletTransfer[]            @relation("WalletTransferConfirmer")
+  walletExpensesCreated     WalletExpense[]             @relation("WalletExpenseCreator")
+  walletLedgerPosted        WalletLedgerEntry[]         @relation("WalletLedgerPoster")
+  walletVouchersPrepared    WalletCashVoucher[]         @relation("WalletVoucherPreparer")
+  walletVouchersChecked     WalletCashVoucher[]         @relation("WalletVoucherChecker")
+  walletReversalsRequested  WalletReversalRequest[]     @relation("WalletReversalRequester")
+  walletReversalsDecided    WalletReversalRequest[]     @relation("WalletReversalDecider")
 }
 
 // Company-scoped workforce record. Login linkage is optional — most labourers
@@ -691,6 +698,11 @@ model Employee {
   walletVouchersPrepared WalletCashVoucher[]     @relation("WalletVoucherPreparerEmp")
   walletVouchersChecked  WalletCashVoucher[]     @relation("WalletVoucherCheckerEmp")
   walletReversalRequests WalletReversalRequest[] @relation("WalletReversalReqEmp")
+  labourEngagements      LabourEngagement[]      @relation("LabourEngagementEmployee")
+  labourSupervised       LabourEngagement[]      @relation("LabourSupervisor")
+  labourResponsible      LabourEngagement[]      @relation("LabourResponsiblePi")
+  labourProfile          LabourProfile?
+  labourCards            LabourCard[]
 
   // Employee code is unique within a company.
   @@unique([companyId, employeeCode])
@@ -1026,6 +1038,8 @@ model Department {
   // Project-model keeps @([companyId,code]); Department's per-scope
   // constraint lives in migration SQL (Prisma cannot express partials).
   // Referenced by Operation's composite FK (departmentId, companyId).
+  labourEngagements LabourEngagement[]
+
   @@unique([id, companyId])
   // Company department list: WHERE companyId = ? [AND status = ?] ORDER BY id.
   @@index([companyId, status, id])
@@ -1795,7 +1809,7 @@ enum EmailDeliveryStatus {
   SENDING // claimed/leased by a worker pass — lease expiry returns to PENDING
   SENT
   SKIPPED // never sendable — e.g. recipient has no verified email address
-  DEAD    // exhausted attempts
+  DEAD // exhausted attempts
 }
 
 /**
@@ -2254,27 +2268,27 @@ model AttendanceSession {
   // predate intraday schedules or where no schedule revision resolved.
   // policySnapshot carries the calc-relevant AttendancePolicy + resolved
   // intraday values as JSON (see attendance service buildPolicySnapshot).
-  scheduleRevisionId    String?   @db.Uuid
+  scheduleRevisionId    String?           @db.Uuid
   policySnapshot        Json?
-  scheduledStartAt      DateTime? @db.Timestamptz
-  scheduledEndAt        DateTime? @db.Timestamptz
+  scheduledStartAt      DateTime?         @db.Timestamptz
+  scheduledEndAt        DateTime?         @db.Timestamptz
   autoClockOutMode      AutoClockOutMode?
   autoClockOutGraceMins Int?
   // Who auto-closed the session: SCHEDULED_END | EOD_SETTLEMENT | STALE_SWEEP.
   // NULL = closed by an explicit punch-out or regularization.
-  autoClosedBy String? @db.VarChar(24)
+  autoClosedBy          String?           @db.VarChar(24)
 
   version   Int      @default(0)
   createdAt DateTime @default(now()) @db.Timestamptz
   updatedAt DateTime @updatedAt @db.Timestamptz
 
-  company    Company           @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  employee   Employee          @relation(fields: [employeeId, companyId], references: [id, companyId], onDelete: Restrict)
-  site       Site?             @relation(fields: [siteId, companyId], references: [id, companyId], onDelete: Restrict)
-  headOffice HeadOffice?       @relation(fields: [headOfficeId, companyId], references: [id, companyId], onDelete: Restrict)
-  policy     AttendancePolicy  @relation(fields: [policyId, companyId], references: [id, companyId], onDelete: Restrict)
+  company          Company               @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  employee         Employee              @relation(fields: [employeeId, companyId], references: [id, companyId], onDelete: Restrict)
+  site             Site?                 @relation(fields: [siteId, companyId], references: [id, companyId], onDelete: Restrict)
+  headOffice       HeadOffice?           @relation(fields: [headOfficeId, companyId], references: [id, companyId], onDelete: Restrict)
+  policy           AttendancePolicy      @relation(fields: [policyId, companyId], references: [id, companyId], onDelete: Restrict)
   scheduleRevision WorkScheduleRevision? @relation(fields: [scheduleRevisionId, companyId], references: [id, companyId], onDelete: Restrict)
-  breaks     AttendanceBreak[]
+  breaks           AttendanceBreak[]
 
   @@unique([id, companyId])
   @@index([companyId, businessDate])
@@ -2841,48 +2855,48 @@ model WorkSchedule {
 //     (and win over working sources). Covers N-on/M-off rosters and any
 //     fixed-length alternate-week pattern.
 model WorkScheduleRevision {
-  id                     String        @id @default(uuid()) @db.Uuid
-  scheduleId             String        @db.Uuid
-  companyId              String        @db.Uuid
+  id                     String            @id @default(uuid()) @db.Uuid
+  scheduleId             String            @db.Uuid
+  companyId              String            @db.Uuid
   revision               Int
-  effectiveFrom          DateTime      @db.Date
+  effectiveFrom          DateTime          @db.Date
   timezone               String
   workingWeekdays        Int[]
   offNthWeekdays         Json? // validated array shape, see comment above
-  rotationAnchor         DateTime?     @db.Date
+  rotationAnchor         DateTime?         @db.Date
   rotationLengthDays     Int?
   rotationWorkingOffsets Int[]
   rotationOffOffsets     Int[]
-  holidayCalendarId      String?       @db.Uuid
+  holidayCalendarId      String?           @db.Uuid
   // Intraday shift timing — minutes since local midnight in `timezone`.
   // scheduledEndMins < scheduledStartMins encodes an overnight shift.
   // All nullable: a revision without them is a day-pattern only and the
   // legacy AttendancePolicy thresholds govern exactly as before.
-  scheduledStartMins   Int?
-  scheduledEndMins     Int?
-  graceInMins          Int?
-  graceOutMins         Int?
+  scheduledStartMins     Int?
+  scheduledEndMins       Int?
+  graceInMins            Int?
+  graceOutMins           Int?
   // Break behavior. FIXED_WINDOW requires breakWindowStartMins/EndMins +
   // breakDurationMins; the duration is deducted without break punches.
   // DYNAMIC keeps punch-recorded breaks bounded by the optional window and
   // breakDurationMins as the per-day maximum deduction.
-  breakWindowMode      BreakWindowMode?
-  breakWindowStartMins Int?
-  breakWindowEndMins   Int?
-  breakDurationMins    Int?
+  breakWindowMode        BreakWindowMode?
+  breakWindowStartMins   Int?
+  breakWindowEndMins     Int?
+  breakDurationMins      Int?
   // Scheduled clock-out. AFTER_GRACE requires autoClockOutGraceMins > 0;
   // AT_SCHEDULED_END forbids it (grace must not delay the close).
-  autoClockOutMode      AutoClockOutMode?
-  autoClockOutGraceMins Int?
+  autoClockOutMode       AutoClockOutMode?
+  autoClockOutGraceMins  Int?
   // CANCELLED revisions are retained for audit but never applied.
-  status                 OrgNodeStatus @default(ACTIVE)
+  status                 OrgNodeStatus     @default(ACTIVE)
   note                   String?
-  createdByPrincipalId   String?       @db.Uuid
-  createdAt              DateTime      @default(now()) @db.Timestamptz
+  createdByPrincipalId   String?           @db.Uuid
+  createdAt              DateTime          @default(now()) @db.Timestamptz
 
-  company         Company          @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  schedule        WorkSchedule     @relation(fields: [scheduleId, companyId], references: [id, companyId], onDelete: Restrict)
-  holidayCalendar HolidayCalendar? @relation(fields: [holidayCalendarId, companyId], references: [id, companyId], onDelete: Restrict)
+  company         Company             @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  schedule        WorkSchedule        @relation(fields: [scheduleId, companyId], references: [id, companyId], onDelete: Restrict)
+  holidayCalendar HolidayCalendar?    @relation(fields: [holidayCalendarId, companyId], references: [id, companyId], onDelete: Restrict)
   sessions        AttendanceSession[]
 
   @@unique([id, companyId])
@@ -3131,33 +3145,33 @@ model CashFlowForecastLine {
 // nothing is delegated. Versioned for optimistic concurrency.
 // ---------------------------------------------------------------------------
 model CompanyDelegationPolicy {
-  id              String   @id @default(uuid()) @db.Uuid
-  companyId       String   @unique @db.Uuid
+  id                String   @id @default(uuid()) @db.Uuid
+  companyId         String   @unique @db.Uuid
   // PI/PD (or other scoped holders) may create sites under their projects.
-  siteCreate      Boolean  @default(false)
+  siteCreate        Boolean  @default(false)
   // Scoped holders may update site details/status under their projects.
-  siteUpdate      Boolean  @default(false)
+  siteUpdate        Boolean  @default(false)
   // Scoped holders may create/update/transition project- and site-scoped
   // departments. Company and Head Office departments are never delegated.
-  deptManage      Boolean  @default(false)
+  deptManage        Boolean  @default(false)
   // Scoped holders may place employees in project/site departments — add,
   // update, end, and transfer memberships inside their assigned scope only.
-  placement       Boolean  @default(false)
+  placement         Boolean  @default(false)
   // Scoped holders may onboard workforce profiles (no login, no invite) into
   // project/site departments inside their assigned scope only.
-  employeeOnboard Boolean  @default(false)
+  employeeOnboard   Boolean  @default(false)
   // Scoped holders may suspend and reinstate workforce at their assigned
   // projects/sites — ends in-scope memberships; never touches out-of-scope
   // rows, Employee.status, or Principal.status.
-  memberSuspend   Boolean  @default(false)
+  memberSuspend     Boolean  @default(false)
   // Scoped holders may permanently exit workforce at their assigned
   // projects/sites — a stronger, separately delegated authority.
-  memberExit      Boolean  @default(false)
+  memberExit        Boolean  @default(false)
   // Scoped holders may create/revise SITE- or PROJECT-scoped work schedules
   // (intraday shift times, break windows, auto clock-out). Schedule-policy
   // editing is a separate authority from attendance-record management and
   // stays company/Finance unless this flag is on.
-  scheduleManage  Boolean  @default(false)
+  scheduleManage    Boolean  @default(false)
   // Scoped holders may author DEPARTMENT- and EMPLOYEE-scoped leave policies
   // whose resolved target sits inside their project/site chain (entitlements
   // for site-department employees and site labour). COMPANY-scope policies,
@@ -3171,9 +3185,9 @@ model CompanyDelegationPolicy {
   // their project/site departments — mints a login plus the least-privilege
   // EMPLOYEE@COMPANY role only. No other role may be granted by this path.
   employeeInvite    Boolean  @default(false)
-  version         Int      @default(0)
-  createdAt       DateTime @default(now()) @db.Timestamptz
-  updatedAt       DateTime @updatedAt @db.Timestamptz
+  version           Int      @default(0)
+  createdAt         DateTime @default(now()) @db.Timestamptz
+  updatedAt         DateTime @updatedAt @db.Timestamptz
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
 }
@@ -3798,29 +3812,29 @@ model SafetyIncident {
 }
 
 model SafetyInspection {
-  id                   String                 @id @default(uuid()) @db.Uuid
-  companyId            String                 @db.Uuid
-  projectId            String                 @db.Uuid
-  siteId               String                 @db.Uuid
-  title                String                 @db.VarChar(200)
-  inspectionType       String                 @db.VarChar(80)
-  scheduledDate        String?                @db.VarChar(10)
-  conductedAt          DateTime?              @db.Timestamptz
-  status               SafetyInspectionStatus @default(DRAFT)
-  overallScore         Int?
-  summary              String?                @db.VarChar(2000)
-  createdByPrincipalId String                 @db.Uuid
-  conductedByPrincipalId String?              @db.Uuid
-  reviewedByPrincipalId String?               @db.Uuid
-  reviewedAt           DateTime?              @db.Timestamptz
-  reviewNotes          String?                @db.VarChar(1000)
-  closedByPrincipalId  String?                @db.Uuid
-  closedAt             DateTime?              @db.Timestamptz
-  documentIds          String[]               @default([]) @db.Uuid
-  idempotencyKey       String                 @db.VarChar(80)
-  version              Int                    @default(0)
-  createdAt            DateTime               @default(now()) @db.Timestamptz
-  updatedAt            DateTime               @updatedAt @db.Timestamptz
+  id                     String                 @id @default(uuid()) @db.Uuid
+  companyId              String                 @db.Uuid
+  projectId              String                 @db.Uuid
+  siteId                 String                 @db.Uuid
+  title                  String                 @db.VarChar(200)
+  inspectionType         String                 @db.VarChar(80)
+  scheduledDate          String?                @db.VarChar(10)
+  conductedAt            DateTime?              @db.Timestamptz
+  status                 SafetyInspectionStatus @default(DRAFT)
+  overallScore           Int?
+  summary                String?                @db.VarChar(2000)
+  createdByPrincipalId   String                 @db.Uuid
+  conductedByPrincipalId String?                @db.Uuid
+  reviewedByPrincipalId  String?                @db.Uuid
+  reviewedAt             DateTime?              @db.Timestamptz
+  reviewNotes            String?                @db.VarChar(1000)
+  closedByPrincipalId    String?                @db.Uuid
+  closedAt               DateTime?              @db.Timestamptz
+  documentIds            String[]               @default([]) @db.Uuid
+  idempotencyKey         String                 @db.VarChar(80)
+  version                Int                    @default(0)
+  createdAt              DateTime               @default(now()) @db.Timestamptz
+  updatedAt              DateTime               @updatedAt @db.Timestamptz
 
   company Company                  @relation(fields: [companyId], references: [id], onDelete: Restrict)
   project Project                  @relation(fields: [projectId, companyId], references: [id, companyId], onDelete: Restrict)
@@ -3897,4 +3911,192 @@ model SafetyCorrectiveAction {
   @@index([companyId, siteId, status, id])
   @@index([companyId, projectId, status, id])
   @@index([companyId, assignedToEmployeeId, status])
+}
+
+// ---------------------------------------------------------------------------
+// Labour Management (Safety slice) — company-wide worker identity via the
+// existing Employee model + time-bounded site engagements + card/QR state.
+// ---------------------------------------------------------------------------
+
+enum LabourEngagementSource {
+  INDIVIDUAL
+  CONTRACTOR
+  SUBCONTRACTOR
+}
+
+enum LabourEngagementStatus {
+  ACTIVE
+  ENDED
+}
+
+enum LabourSkillCategory {
+  SKILLED
+  UNSKILLED
+  ALL_ROUNDER
+}
+
+enum ContractorType {
+  CONTRACTOR
+  SUBCONTRACTOR
+}
+
+enum LabourCardStatus {
+  ACTIVE
+  REVOKED
+  REPLACED
+}
+
+enum LabourGender {
+  MALE
+  FEMALE
+  OTHER
+  PREFER_NOT_SAY
+}
+
+// Company-scoped contractor/subcontractor registry. Safety/site users only
+// link workers to ACTIVE rows — the registry itself is company-administered.
+// Compliance evidence (licences) stays on ComplianceRecord
+// (CONTRACTOR_ENLISTMENT / LABOUR_LICENCE); this entity is the party.
+model Contractor {
+  id                 String         @id @default(uuid()) @db.Uuid
+  companyId          String         @db.Uuid
+  code               String         @db.VarChar(40)
+  name               String         @db.VarChar(200)
+  type               ContractorType
+  // A SUBCONTRACTOR must link to a same-company CONTRACTOR; null on CONTRACTOR.
+  parentContractorId String?        @db.Uuid
+  workOrderRef       String?        @db.VarChar(120)
+  contactName        String?        @db.VarChar(150)
+  contactPhone       String?        @db.VarChar(20)
+  status             OrgNodeStatus  @default(ACTIVE)
+  version            Int            @default(0)
+  createdAt          DateTime       @default(now()) @db.Timestamptz
+  updatedAt          DateTime       @updatedAt @db.Timestamptz
+
+  company           Company            @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  parentContractor  Contractor?        @relation("ContractorHierarchy", fields: [parentContractorId, companyId], references: [id, companyId], onDelete: Restrict)
+  subcontractors    Contractor[]       @relation("ContractorHierarchy")
+  labourEngagements LabourEngagement[]
+
+  @@unique([companyId, code])
+  @@unique([id, companyId])
+  @@index([companyId, status, type])
+}
+
+// Time-bounded site engagement — the labour counterpart of an employment
+// period. One ACTIVE engagement per (employee, site) enforced by a partial
+// unique index in SQL. History is never rewritten: transfers and contractor
+// changes end one row and open another; Labour ID and Employee id are stable.
+model LabourEngagement {
+  id                      String                 @id @default(uuid()) @db.Uuid
+  companyId               String                 @db.Uuid
+  employeeId              String                 @db.Uuid
+  // Denormalized scope target — the site is loaded/validated at write time;
+  // projectId is copied from Site so record boundary checks need no join.
+  projectId               String                 @db.Uuid
+  siteId                  String                 @db.Uuid
+  departmentId            String?                @db.Uuid
+  source                  LabourEngagementSource
+  contractorId            String?                @db.Uuid
+  skillCategory           LabourSkillCategory    @default(UNSKILLED)
+  skillLevel              String?                @db.VarChar(50)
+  tradeCategory           String?                @db.VarChar(100)
+  jobRole                 String?                @db.VarChar(150)
+  supervisorEmployeeId    String?                @db.Uuid
+  workAssignmentNote      String?                @db.VarChar(500)
+  // Responsible PI derived from a PROJECT_INCHARGE role assignment covering
+  // the site — never client-supplied; null when no active PI assignment.
+  responsiblePiEmployeeId String?                @db.Uuid
+  joiningDate             DateTime               @db.Date
+  startedAt               DateTime               @default(now()) @db.Timestamptz
+  endedAt                 DateTime?              @db.Timestamptz
+  endReason               String?                @db.VarChar(40) // TRANSFER|CONTRACTOR_CHANGE|SITE_EXIT
+  status                  LabourEngagementStatus @default(ACTIVE)
+  // Minimal medical-fitness indicator only — reviewer-set, expiry-dated.
+  // Full medical records/reports are out of scope for this module.
+  fitnessStatus           String?                @db.VarChar(10) // FIT | UNFIT
+  fitnessUntil            DateTime?              @db.Date
+  version                 Int                    @default(0)
+  idempotencyKey          String?                @db.VarChar(80)
+  createdByPrincipalId    String?                @db.Uuid
+  createdAt               DateTime               @default(now()) @db.Timestamptz
+  updatedAt               DateTime               @updatedAt @db.Timestamptz
+
+  company       Company     @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  employee      Employee    @relation("LabourEngagementEmployee", fields: [employeeId, companyId], references: [id, companyId], onDelete: Restrict)
+  project       Project     @relation(fields: [projectId, companyId], references: [id, companyId], onDelete: Restrict)
+  site          Site        @relation(fields: [siteId, companyId], references: [id, companyId], onDelete: Restrict)
+  department    Department? @relation(fields: [departmentId, companyId], references: [id, companyId], onDelete: Restrict)
+  contractor    Contractor? @relation(fields: [contractorId, companyId], references: [id, companyId], onDelete: Restrict)
+  supervisor    Employee?   @relation("LabourSupervisor", fields: [supervisorEmployeeId, companyId], references: [id, companyId], onDelete: Restrict)
+  responsiblePi Employee?   @relation("LabourResponsiblePi", fields: [responsiblePiEmployeeId, companyId], references: [id, companyId], onDelete: Restrict)
+
+  @@unique([id, companyId])
+  @@unique([companyId, createdByPrincipalId, idempotencyKey])
+  @@index([companyId, employeeId, endedAt])
+  @@index([companyId, siteId, status, id])
+  @@index([companyId, projectId, status, id])
+  @@index([companyId, contractorId])
+}
+
+// Restricted personal details — 1:1 with Employee for labour-only fields.
+// Access requires the LABOUR_SENSITIVE_VIEW operation; never printed on the
+// card, never in scan/list/detail-lite responses, never in audit text.
+model LabourProfile {
+  id               String        @id @default(uuid()) @db.Uuid
+  companyId        String        @db.Uuid
+  employeeId       String        @db.Uuid
+  dateOfBirth      DateTime?     @db.Date
+  gender           LabourGender?
+  bloodGroup       String?       @db.VarChar(5)
+  currentAddress   String?       @db.VarChar(500)
+  permanentAddress String?       @db.VarChar(500)
+  version          Int           @default(0)
+  createdAt        DateTime      @default(now()) @db.Timestamptz
+  updatedAt        DateTime      @updatedAt @db.Timestamptz
+
+  company  Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  employee Employee @relation(fields: [employeeId, companyId], references: [id, companyId], onDelete: Restrict)
+
+  @@unique([employeeId, companyId])
+  @@unique([id, companyId])
+}
+
+// Per-company serial counter for printed Labour IDs.
+model LabourCardCounter {
+  companyId    String @id @db.Uuid
+  nextSerialNo BigInt @default(1)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+}
+
+// Labour card issuance + QR state. At most one ACTIVE card per employee
+// (partial unique index in SQL). qrValue is an opaque identifier, NOT an
+// authentication credential — scans require an authenticated, authorized
+// caller inside the site/project boundary. It is stored (never logged or
+// returned after issuance/PDF render) so a lost card's PDF can be reprinted
+// with the same QR; reissue rotates it.
+model LabourCard {
+  id                  String           @id @default(uuid()) @db.Uuid
+  companyId           String           @db.Uuid
+  employeeId          String           @db.Uuid
+  cardSerialNo        String           @db.VarChar(20)
+  qrValue             String           @db.VarChar(80)
+  status              LabourCardStatus @default(ACTIVE)
+  issuedByPrincipalId String?          @db.Uuid
+  issuedAt            DateTime         @default(now()) @db.Timestamptz
+  replacedByCardId    String?          @db.Uuid
+  revokedAt           DateTime?        @db.Timestamptz
+  revokeReason        String?          @db.VarChar(255)
+  version             Int              @default(0)
+  createdAt           DateTime         @default(now()) @db.Timestamptz
+  updatedAt           DateTime         @updatedAt @db.Timestamptz
+
+  company  Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  employee Employee @relation(fields: [employeeId, companyId], references: [id, companyId], onDelete: Restrict)
+
+  @@unique([companyId, cardSerialNo])
+  @@unique([id, companyId])
+  @@unique([qrValue])
+  @@index([companyId, employeeId, status])
 }

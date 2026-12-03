@@ -1,0 +1,491 @@
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { Type } from '@sinclair/typebox';
+import { UnauthorizedError } from '../../common/errors/app-error.js';
+import type { ActorContext } from '../organization/types.js';
+import type { LabourService } from './service.js';
+import type { CreateEngagementInput, RegisterLabourInput } from './service.js';
+import { renderLabourCardPdf } from './card-pdf.js';
+import type { LabourEngagementSource } from './types.js';
+
+const actorOf = (r: FastifyRequest): ActorContext => ({
+  actorId: (r.principal as { actorId: string }).actorId,
+  actorType: 'USER',
+});
+
+const companyIdOf = (r: FastifyRequest): string => {
+  const c = r.headers['x-company-id'];
+  if (typeof c !== 'string' || c.length === 0) {
+    throw new UnauthorizedError('COMPANY_REQUIRED', 'x-company-id header required');
+  }
+  return c;
+};
+
+const Uuid = Type.String({ format: 'uuid' });
+const IdemKey = Type.String({ minLength: 1, maxLength: 80 });
+const DateOnly = Type.String({ format: 'date' });
+const IdParams = Type.Object({ id: Uuid });
+const EngagementParams = Type.Object({ id: Uuid, eid: Uuid });
+
+const SourceSchema = Type.Union([
+  Type.Literal('INDIVIDUAL'),
+  Type.Literal('CONTRACTOR'),
+  Type.Literal('SUBCONTRACTOR'),
+]);
+const SkillCategorySchema = Type.Union([
+  Type.Literal('SKILLED'),
+  Type.Literal('UNSKILLED'),
+  Type.Literal('ALL_ROUNDER'),
+]);
+const ContractorTypeSchema = Type.Union([
+  Type.Literal('CONTRACTOR'),
+  Type.Literal('SUBCONTRACTOR'),
+]);
+const EngagementTypeSchema = Type.Union([
+  Type.Literal('DIRECT_EMPLOYEE'),
+  Type.Literal('CONTRACTOR_WORKER'),
+  Type.Literal('DAILY_WAGE'),
+  Type.Literal('APPRENTICE'),
+  Type.Literal('CONSULTANT'),
+  Type.Literal('OTHER'),
+]);
+const GenderSchema = Type.Union([
+  Type.Literal('MALE'),
+  Type.Literal('FEMALE'),
+  Type.Literal('OTHER'),
+  Type.Literal('PREFER_NOT_SAY'),
+]);
+
+const LabourProfileBody = Type.Object(
+  {
+    dateOfBirth: Type.Optional(DateOnly),
+    gender: Type.Optional(GenderSchema),
+    bloodGroup: Type.Optional(Type.String({ maxLength: 5 })),
+    currentAddress: Type.Optional(Type.String({ maxLength: 500 })),
+    permanentAddress: Type.Optional(Type.String({ maxLength: 500 })),
+  },
+  { additionalProperties: false },
+);
+
+// --------------------------------------------------------------- Contractors
+const CreateContractorBody = Type.Object(
+  {
+    code: Type.String({ minLength: 1, maxLength: 40 }),
+    name: Type.String({ minLength: 1, maxLength: 200 }),
+    type: ContractorTypeSchema,
+    parentContractorId: Type.Optional(Uuid),
+    workOrderRef: Type.Optional(Type.String({ maxLength: 120 })),
+    contactName: Type.Optional(Type.String({ maxLength: 150 })),
+    contactPhone: Type.Optional(Type.String({ maxLength: 20 })),
+  },
+  { additionalProperties: false },
+);
+
+const UpdateContractorBody = Type.Object(
+  {
+    name: Type.Optional(Type.String({ minLength: 1, maxLength: 200 })),
+    workOrderRef: Type.Optional(Type.Union([Type.String({ maxLength: 120 }), Type.Null()])),
+    contactName: Type.Optional(Type.Union([Type.String({ maxLength: 150 }), Type.Null()])),
+    contactPhone: Type.Optional(Type.Union([Type.String({ maxLength: 20 }), Type.Null()])),
+    status: Type.Optional(Type.Union([Type.Literal('ACTIVE'), Type.Literal('INACTIVE')])),
+    expectedVersion: Type.Integer({ minimum: 0 }),
+  },
+  { additionalProperties: false },
+);
+
+const ContractorListQuery = Type.Object({
+  status: Type.Optional(Type.Union([Type.Literal('ACTIVE'), Type.Literal('INACTIVE')])),
+  type: Type.Optional(ContractorTypeSchema),
+  cursor: Type.Optional(Uuid),
+  limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
+});
+
+// -------------------------------------------------------------------- Labour
+const RegisterLabourBody = Type.Object(
+  {
+    siteId: Uuid,
+    departmentId: Uuid,
+    source: SourceSchema,
+    contractorId: Type.Optional(Uuid),
+    employeeId: Type.Optional(Uuid),
+    displayName: Type.Optional(Type.String({ minLength: 1, maxLength: 150 })),
+    engagementType: Type.Optional(EngagementTypeSchema),
+    designation: Type.Optional(Type.String({ maxLength: 150 })),
+    skillCategory: Type.Optional(SkillCategorySchema),
+    skillLevel: Type.Optional(Type.String({ maxLength: 50 })),
+    tradeCategory: Type.Optional(Type.String({ maxLength: 100 })),
+    jobRole: Type.Optional(Type.String({ maxLength: 150 })),
+    joiningDate: DateOnly,
+    supervisorEmployeeId: Type.Optional(Uuid),
+    workAssignmentNote: Type.Optional(Type.String({ maxLength: 500 })),
+    contactPhone: Type.Optional(Type.String({ maxLength: 20 })),
+    contactEmail: Type.Optional(Type.String({ format: 'email', maxLength: 200 })),
+    emergencyContactName: Type.Optional(Type.String({ maxLength: 150 })),
+    emergencyContactPhone: Type.Optional(Type.String({ maxLength: 20 })),
+    profile: Type.Optional(LabourProfileBody),
+    idempotencyKey: IdemKey,
+  },
+  { additionalProperties: false },
+);
+
+const LabourListQuery = Type.Object({
+  siteId: Type.Optional(Uuid),
+  projectId: Type.Optional(Uuid),
+  status: Type.Optional(Type.Union([Type.Literal('ACTIVE'), Type.Literal('ENDED')])),
+  skillCategory: Type.Optional(SkillCategorySchema),
+  contractorId: Type.Optional(Uuid),
+  q: Type.Optional(Type.String({ maxLength: 120 })),
+  cursor: Type.Optional(Uuid),
+  limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
+});
+
+const LookupQuery = Type.Object(
+  {
+    displayName: Type.Optional(Type.String({ maxLength: 150 })),
+    contactPhone: Type.Optional(Type.String({ maxLength: 20 })),
+  },
+  { additionalProperties: false },
+);
+
+const PatchLabourBody = Type.Object(
+  {
+    displayName: Type.Optional(Type.String({ minLength: 1, maxLength: 150 })),
+    designation: Type.Optional(Type.Union([Type.String({ maxLength: 150 }), Type.Null()])),
+    tradeCategory: Type.Optional(Type.Union([Type.String({ maxLength: 100 }), Type.Null()])),
+    contactPhone: Type.Optional(Type.Union([Type.String({ maxLength: 20 }), Type.Null()])),
+    contactEmail: Type.Optional(
+      Type.Union([Type.String({ format: 'email', maxLength: 200 }), Type.Null()]),
+    ),
+    emergencyContactName: Type.Optional(Type.Union([Type.String({ maxLength: 150 }), Type.Null()])),
+    emergencyContactPhone: Type.Optional(Type.Union([Type.String({ maxLength: 20 }), Type.Null()])),
+    profile: Type.Optional(
+      Type.Object(
+        {
+          dateOfBirth: Type.Optional(Type.Union([DateOnly, Type.Null()])),
+          gender: Type.Optional(Type.Union([GenderSchema, Type.Null()])),
+          bloodGroup: Type.Optional(Type.Union([Type.String({ maxLength: 5 }), Type.Null()])),
+          currentAddress: Type.Optional(Type.Union([Type.String({ maxLength: 500 }), Type.Null()])),
+          permanentAddress: Type.Optional(
+            Type.Union([Type.String({ maxLength: 500 }), Type.Null()]),
+          ),
+        },
+        { additionalProperties: false },
+      ),
+    ),
+    expectedVersion: Type.Integer({ minimum: 0 }),
+  },
+  { additionalProperties: false },
+);
+
+const CreateEngagementBody = Type.Object(
+  {
+    siteId: Uuid,
+    departmentId: Uuid,
+    source: SourceSchema,
+    contractorId: Type.Optional(Uuid),
+    endCurrentEngagementId: Type.Optional(Uuid),
+    endReason: Type.Optional(
+      Type.Union([Type.Literal('TRANSFER'), Type.Literal('CONTRACTOR_CHANGE')]),
+    ),
+    skillCategory: Type.Optional(SkillCategorySchema),
+    skillLevel: Type.Optional(Type.String({ maxLength: 50 })),
+    tradeCategory: Type.Optional(Type.String({ maxLength: 100 })),
+    jobRole: Type.Optional(Type.String({ maxLength: 150 })),
+    joiningDate: DateOnly,
+    supervisorEmployeeId: Type.Optional(Uuid),
+    workAssignmentNote: Type.Optional(Type.String({ maxLength: 500 })),
+    idempotencyKey: IdemKey,
+  },
+  { additionalProperties: false },
+);
+
+const EndEngagementBody = Type.Object(
+  {
+    note: Type.Optional(Type.String({ maxLength: 500 })),
+    expectedVersion: Type.Integer({ minimum: 0 }),
+  },
+  { additionalProperties: false },
+);
+
+const IssueCardBody = Type.Object(
+  { reason: Type.Optional(Type.String({ maxLength: 255 })) },
+  { additionalProperties: false },
+);
+
+const RevokeCardBody = Type.Object(
+  {
+    reason: Type.String({ minLength: 1, maxLength: 255 }),
+    expectedVersion: Type.Integer({ minimum: 0 }),
+  },
+  { additionalProperties: false },
+);
+
+const CardPdfQuery = Type.Object(
+  {
+    includeContact: Type.Optional(Type.Boolean()),
+    includeAddress: Type.Optional(Type.Boolean()),
+  },
+  { additionalProperties: false },
+);
+
+const ScanBody = Type.Object(
+  { qrValue: Type.String({ minLength: 1, maxLength: 120 }) },
+  { additionalProperties: false },
+);
+
+const EngagementListQuery = Type.Object({
+  cursor: Type.Optional(Uuid),
+  limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
+});
+
+export function labourRoutes(service: LabourService) {
+  return async function routes(app: FastifyInstance) {
+    const guarded = { preHandler: [app.authenticate, app.tenantCompanyGuard] };
+
+    // --------------------------------------------------------- Contractors
+    app.post(
+      '/labour-contractors',
+      { schema: { tags: ['Labour'], body: CreateContractorBody }, ...guarded },
+      async (req, reply) => {
+        const res = await service.createContractor(
+          actorOf(req),
+          companyIdOf(req),
+          req.body as Parameters<LabourService['createContractor']>[2],
+        );
+        return reply.code(201).send(res);
+      },
+    );
+
+    app.get(
+      '/labour-contractors',
+      { schema: { tags: ['Labour'], querystring: ContractorListQuery }, ...guarded },
+      async (req) => {
+        const q = req.query as Record<string, unknown>;
+        return service.listContractors(actorOf(req), companyIdOf(req), {
+          ...(q.status !== undefined ? { status: q.status as string } : {}),
+          ...(q.type !== undefined ? { type: q.type as 'CONTRACTOR' | 'SUBCONTRACTOR' } : {}),
+          ...(q.cursor !== undefined ? { cursor: q.cursor as string } : {}),
+          limit: typeof q.limit === 'number' ? q.limit : 50,
+        });
+      },
+    );
+
+    app.get(
+      '/labour-contractors/:id',
+      { schema: { tags: ['Labour'], params: IdParams }, ...guarded },
+      async (req) =>
+        service.getContractor(actorOf(req), companyIdOf(req), (req.params as { id: string }).id),
+    );
+
+    app.patch(
+      '/labour-contractors/:id',
+      { schema: { tags: ['Labour'], params: IdParams, body: UpdateContractorBody }, ...guarded },
+      async (req) =>
+        service.updateContractor(
+          actorOf(req),
+          companyIdOf(req),
+          (req.params as { id: string }).id,
+          req.body as Parameters<LabourService['updateContractor']>[3],
+        ),
+    );
+
+    // ------------------------------------------------------------- Labour
+    app.get(
+      '/labours/lookup',
+      { schema: { tags: ['Labour'], querystring: LookupQuery }, ...guarded },
+      async (req) => {
+        const q = req.query as Record<string, unknown>;
+        return service.lookupWorkers(actorOf(req), companyIdOf(req), {
+          ...(q.displayName !== undefined ? { displayName: q.displayName as string } : {}),
+          ...(q.contactPhone !== undefined ? { contactPhone: q.contactPhone as string } : {}),
+        });
+      },
+    );
+
+    app.post(
+      '/labours',
+      { schema: { tags: ['Labour'], body: RegisterLabourBody }, ...guarded },
+      async (req, reply) => {
+        const res = await service.registerLabour(
+          actorOf(req),
+          companyIdOf(req),
+          req.body as RegisterLabourInput,
+        );
+        return reply.code(201).send(res);
+      },
+    );
+
+    app.get(
+      '/labours',
+      { schema: { tags: ['Labour'], querystring: LabourListQuery }, ...guarded },
+      async (req) => {
+        const q = req.query as Record<string, unknown>;
+        return service.listLabours(actorOf(req), companyIdOf(req), {
+          ...(q.siteId !== undefined ? { siteId: q.siteId as string } : {}),
+          ...(q.projectId !== undefined ? { projectId: q.projectId as string } : {}),
+          ...(q.status !== undefined ? { status: q.status as 'ACTIVE' | 'ENDED' } : {}),
+          ...(q.skillCategory !== undefined
+            ? { skillCategory: q.skillCategory as 'SKILLED' | 'UNSKILLED' | 'ALL_ROUNDER' }
+            : {}),
+          ...(q.contractorId !== undefined ? { contractorId: q.contractorId as string } : {}),
+          ...(q.q !== undefined ? { q: q.q as string } : {}),
+          ...(q.cursor !== undefined ? { cursor: q.cursor as string } : {}),
+          limit: typeof q.limit === 'number' ? q.limit : 50,
+        });
+      },
+    );
+
+    app.get(
+      '/labours/:id',
+      { schema: { tags: ['Labour'], params: IdParams }, ...guarded },
+      async (req) =>
+        service.getLabour(actorOf(req), companyIdOf(req), (req.params as { id: string }).id),
+    );
+
+    app.patch(
+      '/labours/:id',
+      { schema: { tags: ['Labour'], params: IdParams, body: PatchLabourBody }, ...guarded },
+      async (req) =>
+        service.patchLabour(
+          actorOf(req),
+          companyIdOf(req),
+          (req.params as { id: string }).id,
+          req.body as Parameters<LabourService['patchLabour']>[3],
+        ),
+    );
+
+    // --------------------------------------------------------- Engagements
+    app.get(
+      '/labours/:id/engagements',
+      {
+        schema: { tags: ['Labour'], params: IdParams, querystring: EngagementListQuery },
+        ...guarded,
+      },
+      async (req) => {
+        const q = req.query as Record<string, unknown>;
+        return service.listEngagements(
+          actorOf(req),
+          companyIdOf(req),
+          (req.params as { id: string }).id,
+          {
+            ...(q.cursor !== undefined ? { cursor: q.cursor as string } : {}),
+            limit: typeof q.limit === 'number' ? q.limit : 50,
+          },
+        );
+      },
+    );
+
+    app.post(
+      '/labours/:id/engagements',
+      {
+        schema: { tags: ['Labour'], params: IdParams, body: CreateEngagementBody },
+        ...guarded,
+      },
+      async (req, reply) => {
+        const res = await service.createEngagement(
+          actorOf(req),
+          companyIdOf(req),
+          (req.params as { id: string }).id,
+          req.body as CreateEngagementInput & { source: LabourEngagementSource },
+        );
+        return reply.code(201).send(res);
+      },
+    );
+
+    app.post(
+      '/labours/:id/engagements/:eid/end',
+      {
+        schema: { tags: ['Labour'], params: EngagementParams, body: EndEngagementBody },
+        ...guarded,
+      },
+      async (req) => {
+        const p = req.params as { id: string; eid: string };
+        return service.endEngagement(
+          actorOf(req),
+          companyIdOf(req),
+          p.id,
+          p.eid,
+          req.body as { note?: string; expectedVersion: number },
+        );
+      },
+    );
+
+    // ---------------------------------------------------------------- Cards
+    app.post(
+      '/labours/:id/card',
+      { schema: { tags: ['Labour'], params: IdParams, body: IssueCardBody }, ...guarded },
+      async (req, reply) => {
+        const res = await service.issueCard(
+          actorOf(req),
+          companyIdOf(req),
+          (req.params as { id: string }).id,
+          req.body as { reason?: string },
+        );
+        return reply.code(201).send(res);
+      },
+    );
+
+    app.get(
+      '/labours/:id/card',
+      { schema: { tags: ['Labour'], params: IdParams }, ...guarded },
+      async (req) =>
+        service.getCardState(actorOf(req), companyIdOf(req), (req.params as { id: string }).id),
+    );
+
+    app.post(
+      '/labours/:id/card/revoke',
+      { schema: { tags: ['Labour'], params: IdParams, body: RevokeCardBody }, ...guarded },
+      async (req) =>
+        service.revokeCard(
+          actorOf(req),
+          companyIdOf(req),
+          (req.params as { id: string }).id,
+          req.body as { reason: string; expectedVersion: number },
+        ),
+    );
+
+    app.get(
+      '/labours/:id/card.pdf',
+      { schema: { tags: ['Labour'], params: IdParams, querystring: CardPdfQuery }, ...guarded },
+      async (req, reply) => {
+        const q = req.query as Record<string, unknown>;
+        const data = await service.getCardPdfData(
+          actorOf(req),
+          companyIdOf(req),
+          (req.params as { id: string }).id,
+          {
+            ...(q.includeContact !== undefined
+              ? { includeContact: q.includeContact as boolean }
+              : {}),
+            ...(q.includeAddress !== undefined
+              ? { includeAddress: q.includeAddress as boolean }
+              : {}),
+          },
+        );
+        const pdf = await renderLabourCardPdf(data);
+        return reply
+          .header('content-type', 'application/pdf')
+          .header('content-disposition', `inline; filename="labour-card-${data.labourId}.pdf"`)
+          .send(pdf);
+      },
+    );
+
+    // ----------------------------------------------------------------- Scan
+    app.post(
+      '/labour/scan',
+      {
+        schema: { tags: ['Labour'], body: ScanBody },
+        config: {
+          rateLimit: {
+            max: 30,
+            timeWindow: '1 minute',
+            keyGenerator: (req: FastifyRequest) =>
+              `${(req.principal as { actorId?: string } | undefined)?.actorId ?? 'anon'}:${req.ip}`,
+          },
+        },
+        ...guarded,
+      },
+      async (req) =>
+        service.scanQr(actorOf(req), companyIdOf(req), req.body as { qrValue: string }),
+    );
+  };
+}

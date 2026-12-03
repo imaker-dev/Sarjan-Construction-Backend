@@ -81,6 +81,9 @@ import { PrismaWalletUnitOfWork } from './modules/wallet/repository.js';
 import { safetyRoutes } from './modules/safety/routes.js';
 import { SafetyService } from './modules/safety/service.js';
 import { PrismaSafetyUnitOfWork } from './modules/safety/repository.js';
+import { labourRoutes } from './modules/labour/routes.js';
+import { LabourService } from './modules/labour/service.js';
+import { PrismaLabourUnitOfWork } from './modules/labour/repository.js';
 import { walletFundingDecisionHook } from './modules/wallet/decision-hook.js';
 import { MailService } from './modules/mail/service.js';
 import { mailRoutes } from './modules/mail/routes.js';
@@ -1088,6 +1091,80 @@ const OPERATION_DOCS: Record<
   'POST /mail/send': {
     summary: 'Send an email via SMTP server',
   },
+  'POST /labour-contractors': {
+    summary: 'Create a company contractor/subcontractor registry record',
+    permission: 'operation: LABOUR_CONTRACTOR_MANAGE',
+  },
+  'GET /labour-contractors': {
+    summary: 'List company contractor registry records (paginated)',
+    permission: 'operation: LABOUR_CONTRACTOR_MANAGE | directory view',
+  },
+  'GET /labour-contractors/:id': {
+    summary: 'Get a contractor registry record',
+    permission: 'operation: LABOUR_CONTRACTOR_MANAGE | directory view',
+  },
+  'PATCH /labour-contractors/:id': {
+    summary: 'Update a contractor registry record (optimistic version)',
+    permission: 'operation: LABOUR_CONTRACTOR_MANAGE',
+  },
+  'GET /labours/lookup': {
+    summary: 'Returning-worker lookup — masked candidates only; never auto-merges records',
+    permission: 'operation: LABOUR_RECORD_CREATE | EMPLOYEE_DIRECTORY_VIEW',
+  },
+  'POST /labours': {
+    summary:
+      'Register labour (INDIVIDUAL | CONTRACTOR | SUBCONTRACTOR) — creates/reuses Employee, site engagement, department membership, and labour card atomically',
+    permission: 'operation: LABOUR_RECORD_CREATE (+LABOUR_CONTRACTOR_LINK for contractor sources)',
+  },
+  'GET /labours': {
+    summary: 'List labour engagements inside caller site/project boundary (safe fields, paginated)',
+    permission: 'operation: EMPLOYEE_DIRECTORY_VIEW',
+  },
+  'GET /labours/:id': {
+    summary: 'Get labour detail — restricted profile fields require LABOUR_SENSITIVE_VIEW',
+    permission: 'operation: EMPLOYEE_DIRECTORY_VIEW (+LABOUR_SENSITIVE_VIEW for restricted block)',
+  },
+  'PATCH /labours/:id': {
+    summary: 'Update labour profile fields (optimistic version)',
+    permission: 'operation: EMPLOYEE_PROFILE_UPDATE (+LABOUR_SENSITIVE_VIEW for restricted fields)',
+  },
+  'GET /labours/:id/engagements': {
+    summary: 'List a worker’s labour engagement history (paginated)',
+    permission: 'operation: EMPLOYEE_DIRECTORY_VIEW',
+  },
+  'POST /labours/:id/engagements': {
+    summary:
+      'Create a new site engagement — site transfer, contractor change, or re-onboarding; optionally ends the current engagement in the same transaction',
+    permission: 'operation: LABOUR_PROJECT_ASSIGN (+LABOUR_CONTRACTOR_LINK for contractor sources)',
+  },
+  'POST /labours/:id/engagements/:eid/end': {
+    summary:
+      'End an active site engagement (SITE_EXIT) — ends site memberships; revokes card only when it was the worker’s last active engagement',
+    permission: 'operation: LABOUR_PROJECT_ASSIGN',
+  },
+  'POST /labours/:id/card': {
+    summary:
+      'Issue or reissue a labour card — keeps the stable Labour ID serial, rotates the opaque QR value, replaces the prior card',
+    permission: 'operation: LABOUR_CARD_ISSUE',
+  },
+  'GET /labours/:id/card': {
+    summary: 'Get labour card state (serial, status, issue time — no QR material)',
+    permission: 'operation: EMPLOYEE_DIRECTORY_VIEW',
+  },
+  'POST /labours/:id/card/revoke': {
+    summary: 'Revoke a labour card — scans of its QR value fail afterwards',
+    permission: 'operation: LABOUR_CARD_ISSUE',
+  },
+  'GET /labours/:id/card.pdf': {
+    summary:
+      'Render the printable labour card PDF (safe field allowlist; contact/address print flags honoured only with LABOUR_SENSITIVE_VIEW)',
+    permission: 'operation: LABOUR_CARD_ISSUE | directory view',
+  },
+  'POST /labour/scan': {
+    summary:
+      'Scan a labour card QR — authenticated, operation-gated, boundary-checked, rate-limited; returns safe worker fields only. Attendance handoff is via existing attendance endpoints',
+    permission: 'operation: LABOUR_QR_SCAN',
+  },
 };
 
 export interface BuildAppOptions {
@@ -1110,6 +1187,7 @@ export interface BuildAppOptions {
     financeService?: FinanceService;
     walletService?: WalletService;
     safetyService?: SafetyService;
+    labourService?: LabourService;
     employeeDocumentService?: EmployeeDocumentService;
     documentService?: DocumentService;
     organizationService?: OrganizationService;
@@ -1230,6 +1308,12 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
             description: 'Platform operator only — x-company-id is ignored/rejected',
           },
           { name: 'health', description: 'Unauthenticated liveness' },
+          {
+            name: 'labour',
+            description:
+              'Tenant-scoped labour registry — operation-gated, site/project boundary checked',
+          },
+          { name: 'safety' },
         ],
       },
       transform: (args) => {
@@ -1277,6 +1361,10 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           ['/notifications', 'notification'],
           ['/forms', 'form'],
           ['/audit-logs', 'audit'],
+          ['/labours', 'labour'],
+          ['/labour/', 'labour'],
+          ['/labour-contractors', 'labour'],
+          ['/safety', 'safety'],
         ];
         if (PUBLIC.has(methodPath)) {
           s.security = []; // explicitly unauthenticated
@@ -1726,6 +1814,21 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
       opAssignment.getEffectiveOperations(companyId, employeeId),
     );
   await app.register(safetyRoutes(safetyService), { prefix: '/api/v1' });
+  const labourService =
+    services.labourService ??
+    new LabourService(
+      new PrismaLabourUnitOfWork(app.prisma),
+      (companyId, employeeId) => opAssignment.getEffectiveOperations(companyId, employeeId),
+      async (companyId, documentId) => {
+        const got = await documentService.getRawStream(companyId, documentId);
+        const chunks: Buffer[] = [];
+        for await (const chunk of got.stream) {
+          chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as Uint8Array));
+        }
+        return Buffer.concat(chunks);
+      },
+    );
+  await app.register(labourRoutes(labourService), { prefix: '/api/v1' });
   await app.register(
     auditRoutes(
       services.auditService ??
