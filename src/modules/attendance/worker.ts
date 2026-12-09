@@ -2,16 +2,19 @@ import { Queue, Worker } from 'bullmq';
 import type { Redis } from 'ioredis';
 import type { AttendanceService } from './service.js';
 import type { TvtReminderService } from './tvt-reminder.js';
+import type { TvtService } from '../tvt/service.js';
 
 export const ATTENDANCE_QUEUE = 'attendance-sweep';
 export const SWEEP_JOB = 'sweep-stale-sessions';
 export const SETTLEMENT_JOB = 'eod-daily-settlement';
 export const AUTO_CLOSE_JOB = 'scheduled-end-auto-close';
 export const TVT_REMINDER_JOB = 'tvt-reminder-dispatch';
+export const TVT_SESSION_JOB = 'tvt-session-lifecycle';
 export const SWEEP_INTERVAL_MS = 60_000;
 export const SETTLEMENT_INTERVAL_MS = 300_000; // 5 minutes periodic settlement check
 export const AUTO_CLOSE_INTERVAL_MS = 60_000;
 export const TVT_REMINDER_INTERVAL_MS = 60_000;
+export const TVT_SESSION_INTERVAL_MS = 60_000;
 
 /**
  * BullMQ background worker for:
@@ -32,6 +35,7 @@ export class AttendanceWorker {
     private readonly connection: Redis,
     private readonly log: (msg: string, meta?: Record<string, unknown>) => void = () => undefined,
     private readonly tvtReminderService?: TvtReminderService,
+    private readonly tvtSessionService?: TvtService,
   ) {}
 
   async start(): Promise<void> {
@@ -52,6 +56,13 @@ export class AttendanceWorker {
         } else if (job.name === TVT_REMINDER_JOB && this.tvtReminderService !== undefined) {
           const res = await this.tvtReminderService.processDueTvtReminders();
           this.log('tvt reminder dispatch tick', res);
+        } else if (job.name === TVT_SESSION_JOB && this.tvtSessionService !== undefined) {
+          const gen = await this.tvtSessionService.materializeDueSessions();
+          this.log('tvt schedule materialization tick', gen);
+          const res = await this.tvtSessionService.sweepLifecycle();
+          this.log('tvt session lifecycle tick', res);
+          const reminders = await this.tvtSessionService.processDueReminders();
+          this.log('tvt session reminder dispatch tick', reminders);
         }
       },
       { connection: this.connection, concurrency: 1 },
@@ -72,6 +83,13 @@ export class AttendanceWorker {
         TVT_REMINDER_JOB,
         {},
         { repeat: { every: TVT_REMINDER_INTERVAL_MS }, jobId: TVT_REMINDER_JOB },
+      );
+    }
+    if (this.tvtSessionService !== undefined) {
+      await this.queue.add(
+        TVT_SESSION_JOB,
+        {},
+        { repeat: { every: TVT_SESSION_INTERVAL_MS }, jobId: TVT_SESSION_JOB },
       );
     }
     this.started = true;

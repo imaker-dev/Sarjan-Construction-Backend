@@ -27,6 +27,13 @@ export const RECONCILE_KEYS = [
   'ATTENDANCE_RECORD',
   'ATTENDANCE_READ',
   'ATTENDANCE_MANAGE',
+  // Scheduled TVT surface — tenant owner administers it company-wide,
+  // including post-close corrections.
+  'TVT_SESSION_READ',
+  'TVT_SESSION_MANAGE',
+  'TVT_SESSION_CONDUCT',
+  'TVT_ATTENDANCE_RECORD',
+  'TVT_ATTENDANCE_CORRECT',
   'LEAVE_APPLY',
   'LEAVE_READ',
   'LEAVE_APPROVE',

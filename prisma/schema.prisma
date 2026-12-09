@@ -75,93 +75,97 @@ model Company {
   createdAt          DateTime           @default(now())
   updatedAt          DateTime           @updatedAt
 
-  headOffices             HeadOffice[]
-  projects                Project[]
-  sites                   Site[]
-  auditLogs               AuditLog[]
-  employees               Employee[]
-  departmentMemberships   DepartmentMembership[]
-  siteWorkforceExits      SiteWorkforceExit[]
-  claimTokens             ClaimToken[]
-  roles                   Role[]
-  roleAssignments         RoleAssignment[]
-  departments             Department[]
-  operations              Operation[]
-  operationVersions       OperationVersion[]
-  forms                   Form[]
-  formVersions            FormVersion[]
-  workflows               Workflow[]
-  workflowVersions        WorkflowVersion[]
-  rules                   Rule[]
-  ruleVersions            RuleVersion[]
-  workflowInstances       WorkflowInstance[]
-  workflowTransitions     WorkflowTransition[]
-  approvalTasks           ApprovalTask[]
-  approvalDecisions       ApprovalDecision[]
-  formSubmissions         FormSubmission[]
-  submissionRevisions     SubmissionRevision[]
-  documents               Document[]
-  documentLinks           DocumentLink[]
-  outboxEvents            OutboxEvent[]
-  notifications           Notification[]
-  notificationEmails      NotificationEmailDelivery[]
-  complianceRecords       ComplianceRecord[]
-  departmentOperations    DepartmentOperation[]
-  employeeOperations      EmployeeOperation[]
-  attendancePolicies      AttendancePolicy[]
-  attendanceSessions      AttendanceSession[]
-  attendanceBreaks        AttendanceBreak[]
-  leavePolicies           LeavePolicy[]
-  leaveTypeDefs           LeaveTypeDef[]
-  leavePolicyVersions     LeavePolicyVersion[]
-  leaveBalances           LeaveBalance[]
-  leaveRequests           LeaveRequest[]
-  safetyTvtSessions       SafetyTvtSession[]
-  safetyTvtAttendees      SafetyTvtAttendee[]
-  holidayCalendars        HolidayCalendar[]
-  holidays                Holiday[]
-  workSchedules           WorkSchedule[]
-  holidayCategories       HolidayCategory[]
-  workScheduleRevisions   WorkScheduleRevision[]
-  workScheduleOverrides   WorkScheduleOverride[]
-  projectBudgets          ProjectBudget[]
-  budgetRevisions         BudgetRevision[]
-  budgetRevisionLines     BudgetRevisionLine[]
-  budgetReviewDecisions   BudgetReviewDecision[]
-  cashFlowForecasts       CashFlowForecast[]
-  cashFlowForecastLines   CashFlowForecastLine[]
-  dailySiteReports        DailySiteReport[]
-  delegationPolicy        CompanyDelegationPolicy?
-  dailySiteReportLabours  DailySiteReportLabour[]
-  dailyReportAuditLogs    DailyReportAuditLog[]
-  employeeDocuments       EmployeeDocument[]
-  projectLandParcels      ProjectLandParcel[]
-  projectDocuments        ProjectDocument[]
-  siteDocuments           SiteDocument[]
-  projectApprovals        ProjectApproval[]
-  siteWallets             SiteWallet[]
-  walletFundingRequests   WalletFundingRequest[]
-  walletFundingAttempts   WalletFundingAttempt[]
-  walletTransfers         WalletTransfer[]
-  walletExpenses          WalletExpense[]
-  walletLedgerEntries     WalletLedgerEntry[]
-  walletAccountHeads      WalletAccountHead[]
-  walletVoucherCounter    WalletVoucherCounter?
-  walletCashVouchers      WalletCashVoucher[]
-  walletCashVoucherLines  WalletCashVoucherLine[]
-  walletReversalRequests  WalletReversalRequest[]
-  safetyHazards           SafetyHazard[]
-  safetyIncidents         SafetyIncident[]
-  safetyInspections       SafetyInspection[]
-  safetyInspectionItems   SafetyInspectionItem[]
-  safetyCorrectiveActions SafetyCorrectiveAction[]
-  contractors             Contractor[]
-  labourEngagements       LabourEngagement[]
-  labourProfiles          LabourProfile[]
-  labourCards             LabourCard[]
-  labourCardCounter       LabourCardCounter?
-  tvtReminders            TvtReminder[]
-  tvtReminderDispatches   TvtReminderDispatch[]
+  headOffices                 HeadOffice[]
+  projects                    Project[]
+  sites                       Site[]
+  auditLogs                   AuditLog[]
+  employees                   Employee[]
+  departmentMemberships       DepartmentMembership[]
+  siteWorkforceExits          SiteWorkforceExit[]
+  claimTokens                 ClaimToken[]
+  roles                       Role[]
+  roleAssignments             RoleAssignment[]
+  departments                 Department[]
+  operations                  Operation[]
+  operationVersions           OperationVersion[]
+  forms                       Form[]
+  formVersions                FormVersion[]
+  workflows                   Workflow[]
+  workflowVersions            WorkflowVersion[]
+  rules                       Rule[]
+  ruleVersions                RuleVersion[]
+  workflowInstances           WorkflowInstance[]
+  workflowTransitions         WorkflowTransition[]
+  approvalTasks               ApprovalTask[]
+  approvalDecisions           ApprovalDecision[]
+  formSubmissions             FormSubmission[]
+  submissionRevisions         SubmissionRevision[]
+  documents                   Document[]
+  documentLinks               DocumentLink[]
+  outboxEvents                OutboxEvent[]
+  notifications               Notification[]
+  notificationEmails          NotificationEmailDelivery[]
+  complianceRecords           ComplianceRecord[]
+  departmentOperations        DepartmentOperation[]
+  employeeOperations          EmployeeOperation[]
+  attendancePolicies          AttendancePolicy[]
+  attendanceSessions          AttendanceSession[]
+  attendanceBreaks            AttendanceBreak[]
+  leavePolicies               LeavePolicy[]
+  leaveTypeDefs               LeaveTypeDef[]
+  leavePolicyVersions         LeavePolicyVersion[]
+  leaveBalances               LeaveBalance[]
+  leaveRequests               LeaveRequest[]
+  safetyTvtSessions           SafetyTvtSession[]
+  safetyTvtAttendees          SafetyTvtAttendee[]
+  holidayCalendars            HolidayCalendar[]
+  holidays                    Holiday[]
+  workSchedules               WorkSchedule[]
+  holidayCategories           HolidayCategory[]
+  workScheduleRevisions       WorkScheduleRevision[]
+  workScheduleOverrides       WorkScheduleOverride[]
+  projectBudgets              ProjectBudget[]
+  budgetRevisions             BudgetRevision[]
+  budgetRevisionLines         BudgetRevisionLine[]
+  budgetReviewDecisions       BudgetReviewDecision[]
+  cashFlowForecasts           CashFlowForecast[]
+  cashFlowForecastLines       CashFlowForecastLine[]
+  dailySiteReports            DailySiteReport[]
+  delegationPolicy            CompanyDelegationPolicy?
+  dailySiteReportLabours      DailySiteReportLabour[]
+  dailyReportAuditLogs        DailyReportAuditLog[]
+  employeeDocuments           EmployeeDocument[]
+  projectLandParcels          ProjectLandParcel[]
+  projectDocuments            ProjectDocument[]
+  siteDocuments               SiteDocument[]
+  projectApprovals            ProjectApproval[]
+  siteWallets                 SiteWallet[]
+  walletFundingRequests       WalletFundingRequest[]
+  walletFundingAttempts       WalletFundingAttempt[]
+  walletTransfers             WalletTransfer[]
+  walletExpenses              WalletExpense[]
+  walletLedgerEntries         WalletLedgerEntry[]
+  walletAccountHeads          WalletAccountHead[]
+  walletVoucherCounter        WalletVoucherCounter?
+  walletCashVouchers          WalletCashVoucher[]
+  walletCashVoucherLines      WalletCashVoucherLine[]
+  walletReversalRequests      WalletReversalRequest[]
+  safetyHazards               SafetyHazard[]
+  safetyIncidents             SafetyIncident[]
+  safetyInspections           SafetyInspection[]
+  safetyInspectionItems       SafetyInspectionItem[]
+  safetyCorrectiveActions     SafetyCorrectiveAction[]
+  contractors                 Contractor[]
+  labourEngagements           LabourEngagement[]
+  labourProfiles              LabourProfile[]
+  labourCards                 LabourCard[]
+  labourCardCounter           LabourCardCounter?
+  tvtReminders                TvtReminder[]
+  tvtReminderDispatches       TvtReminderDispatch[]
+  safetyTvtExpectations       SafetyTvtExpectation[]
+  safetyTvtCorrections        SafetyTvtCorrection[]
+  safetyTvtReminderDispatches SafetyTvtReminderDispatch[]
+  safetyTvtRecurringSchedules SafetyTvtRecurringSchedule[]
 }
 
 model HeadOffice {
@@ -340,31 +344,32 @@ model Site {
   createdAt          DateTime      @default(now())
   updatedAt          DateTime      @updatedAt
 
-  company                 Company                  @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  project                 Project                  @relation(fields: [projectId, companyId], references: [id, companyId], onDelete: Restrict)
-  landParcel              ProjectLandParcel?       @relation(fields: [landParcelId, companyId], references: [id, companyId], onDelete: Restrict)
-  roleAssignments         RoleAssignment[]
-  departments             Department[]
-  documents               Document[]
-  attendancePolicies      AttendancePolicy[]
-  leavePolicies           LeavePolicy[]
-  attendanceSessions      AttendanceSession[]
-  safetyTvtSessions       SafetyTvtSession[]
-  workSchedules           WorkSchedule[]
-  dailySiteReports        DailySiteReport[]
-  siteDocuments           SiteDocument[]
-  siteWorkforceExits      SiteWorkforceExit[]
-  siteWallet              SiteWallet?
-  walletFundingRequests   WalletFundingRequest[]
-  walletTransfers         WalletTransfer[]
-  walletCashVouchers      WalletCashVoucher[]
-  walletReversalRequests  WalletReversalRequest[]
-  safetyHazards           SafetyHazard[]
-  safetyIncidents         SafetyIncident[]
-  safetyInspections       SafetyInspection[]
-  safetyCorrectiveActions SafetyCorrectiveAction[]
-  labourEngagements       LabourEngagement[]
-  tvtReminders            TvtReminder[]
+  company                     Company                      @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  project                     Project                      @relation(fields: [projectId, companyId], references: [id, companyId], onDelete: Restrict)
+  landParcel                  ProjectLandParcel?           @relation(fields: [landParcelId, companyId], references: [id, companyId], onDelete: Restrict)
+  roleAssignments             RoleAssignment[]
+  departments                 Department[]
+  documents                   Document[]
+  attendancePolicies          AttendancePolicy[]
+  leavePolicies               LeavePolicy[]
+  attendanceSessions          AttendanceSession[]
+  safetyTvtSessions           SafetyTvtSession[]
+  workSchedules               WorkSchedule[]
+  dailySiteReports            DailySiteReport[]
+  siteDocuments               SiteDocument[]
+  siteWorkforceExits          SiteWorkforceExit[]
+  siteWallet                  SiteWallet?
+  walletFundingRequests       WalletFundingRequest[]
+  walletTransfers             WalletTransfer[]
+  walletCashVouchers          WalletCashVoucher[]
+  walletReversalRequests      WalletReversalRequest[]
+  safetyHazards               SafetyHazard[]
+  safetyIncidents             SafetyIncident[]
+  safetyInspections           SafetyInspection[]
+  safetyCorrectiveActions     SafetyCorrectiveAction[]
+  labourEngagements           LabourEngagement[]
+  tvtReminders                TvtReminder[]
+  safetyTvtRecurringSchedules SafetyTvtRecurringSchedule[]
 
   // Site codes are unique within a project (approved decision).
   @@unique([projectId, code])
@@ -693,6 +698,7 @@ model Employee {
   leaveBalances          LeaveBalance[]
   leaveRequests          LeaveRequest[]
   safetyTvtAttendees     SafetyTvtAttendee[]
+  safetyTvtExpectations  SafetyTvtExpectation[]
   workSchedules          WorkSchedule[]
   dsrSubmissions         DailySiteReport[]       @relation("DsrSubmittedBy")
   dsrApprovals           DailySiteReport[]       @relation("DsrApprovedBy")
@@ -2677,6 +2683,45 @@ model LeaveRequest {
 // Safety Toolbox Talk (TVT) Gate (Milestone Phase 3)
 // ---------------------------------------------------------------------------
 
+// TVT session lifecycle. Rows created by the legacy /attendance/tvt routes
+// are instant logs — the migration marks them CLOSED so lifecycle queries
+// never reinterpret them. Scheduled sessions flow
+// SCHEDULED → OPEN → CLOSED (or → CANCELLED before close).
+enum TvtSessionStatus {
+  SCHEDULED
+  OPEN
+  CLOSED
+  CANCELLED
+}
+
+enum TvtStartMode {
+  AUTOMATIC
+  MANUAL
+}
+
+enum TvtAttendanceMethod {
+  QR
+  MANUAL
+  BOTH
+}
+
+// Roster disposition. PENDING while the session window is open — nobody is
+// finalized absent early; on close all remaining PENDING rows become ABSENT.
+enum TvtExpectationStatus {
+  PENDING
+  PRESENT
+  ABSENT
+}
+
+// How the row's current status was last set. SYSTEM = auto-close
+// finalization; CORRECTION = authorized post-close correction.
+enum TvtMarkMethod {
+  MANUAL
+  QR
+  CORRECTION
+  SYSTEM
+}
+
 model SafetyTvtSession {
   id           String   @id @default(uuid()) @db.Uuid
   companyId    String   @db.Uuid
@@ -2690,12 +2735,171 @@ model SafetyTvtSession {
   createdAt    DateTime @default(now()) @db.Timestamptz
   updatedAt    DateTime @updatedAt @db.Timestamptz
 
-  company   Company             @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  site      Site                @relation(fields: [siteId, companyId], references: [id, companyId], onDelete: Restrict)
-  attendees SafetyTvtAttendee[]
+  // ---- Scheduled-session extension (nullable so legacy instant-log rows
+  // remain valid; new scheduled rows always populate them) ----
+  projectId              String?              @db.Uuid
+  title                  String?              @db.VarChar(200)
+  description            String?              @db.VarChar(2000)
+  trainerName            String?              @db.VarChar(150)
+  meetingPoint           String?              @db.VarChar(200)
+  timezone               String?              @db.VarChar(60) // snapshot at creation
+  startMinutes           Int? // local minutes since midnight in `timezone`
+  endMinutes             Int? // must be > startMinutes
+  scheduledStartAt       DateTime?            @db.Timestamptz // UTC instant resolved at creation
+  scheduledEndAt         DateTime?            @db.Timestamptz
+  startMode              TvtStartMode?
+  attendanceMethod       TvtAttendanceMethod?
+  reminderOffsetsMin     Int[]                @default([]) // explicit, may be empty
+  status                 TvtSessionStatus     @default(CLOSED)
+  startedAt              DateTime?            @db.Timestamptz
+  startedByPrincipalId   String?              @db.Uuid
+  closedAt               DateTime?            @db.Timestamptz
+  closedByPrincipalId    String?              @db.Uuid // null = auto-closed
+  cancelledAt            DateTime?            @db.Timestamptz
+  cancelReason           String?              @db.VarChar(500)
+  cancelledByPrincipalId String?              @db.Uuid
+  // Frozen audience spec snapshot used to materialize the roster — edits
+  // after dispatch never silently resend; reminder dedupe keys incorporate
+  // the session version (reminder delivery is a later slice).
+  audience               Json?
+  expectedCount          Int                  @default(0)
+  createdByPrincipalId   String?              @db.Uuid
+  // Set when the session was materialized by a recurring schedule.
+  scheduleId             String?              @db.Uuid
+
+  company            Company                     @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  site               Site                        @relation(fields: [siteId, companyId], references: [id, companyId], onDelete: Restrict)
+  schedule           SafetyTvtRecurringSchedule? @relation(fields: [scheduleId], references: [id], onDelete: Restrict)
+  attendees          SafetyTvtAttendee[]
+  expectations       SafetyTvtExpectation[]
+  corrections        SafetyTvtCorrection[]
+  reminderDispatches SafetyTvtReminderDispatch[]
 
   @@unique([id, companyId])
+  // One materialized session per schedule per local business date; NULL
+  // scheduleId rows (manually created sessions) never conflict.
+  @@unique([scheduleId, businessDate])
   @@index([companyId, siteId, businessDate])
+  @@index([companyId, siteId, status, id])
+  @@index([status, scheduledStartAt])
+  @@index([status, scheduledEndAt])
+}
+
+// Frozen expected-attendee roster, materialized at creation (and re-
+// materialized only by an authorized audience edit while SCHEDULED).
+// @@unique([sessionId, employeeId]) is the DB-level guard that makes
+// duplicate marks impossible regardless of concurrency.
+model SafetyTvtExpectation {
+  id                  String               @id @default(uuid()) @db.Uuid
+  companyId           String               @db.Uuid
+  sessionId           String               @db.Uuid
+  employeeId          String               @db.Uuid
+  expected            Boolean              @default(true) // false = walk-in marked outside the roster
+  status              TvtExpectationStatus @default(PENDING)
+  method              TvtMarkMethod?
+  markedAt            DateTime?            @db.Timestamptz
+  markedByPrincipalId String?              @db.Uuid
+  version             Int                  @default(0)
+  createdAt           DateTime             @default(now()) @db.Timestamptz
+  updatedAt           DateTime             @updatedAt @db.Timestamptz
+
+  company     Company               @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  session     SafetyTvtSession      @relation(fields: [sessionId, companyId], references: [id, companyId], onDelete: Cascade)
+  employee    Employee              @relation(fields: [employeeId, companyId], references: [id, companyId], onDelete: Restrict)
+  corrections SafetyTvtCorrection[]
+
+  @@unique([id, companyId])
+  @@unique([sessionId, employeeId])
+  @@index([companyId, sessionId, status])
+}
+
+// Immutable post-close correction history — the roster is never reopened;
+// every change lands here with actor, reason, and from/to status.
+model SafetyTvtCorrection {
+  id                     String               @id @default(uuid()) @db.Uuid
+  companyId              String               @db.Uuid
+  sessionId              String               @db.Uuid
+  expectationId          String               @db.Uuid
+  employeeId             String               @db.Uuid
+  fromStatus             TvtExpectationStatus
+  toStatus               TvtExpectationStatus
+  reason                 String               @db.VarChar(500)
+  correctedByPrincipalId String               @db.Uuid
+  createdAt              DateTime             @default(now()) @db.Timestamptz
+
+  company     Company              @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  session     SafetyTvtSession     @relation(fields: [sessionId, companyId], references: [id, companyId], onDelete: Restrict)
+  expectation SafetyTvtExpectation @relation(fields: [expectationId, companyId], references: [id, companyId], onDelete: Restrict)
+
+  @@index([companyId, sessionId])
+  @@index([companyId, expectationId])
+}
+
+// Per-session reminder dispatch ledger. One row per (session, offset) —
+// the unique key is the atomic claim that makes dispatch idempotent across
+// worker retries, restarts, and concurrent workers. Edited sessions never
+// resend a claimed offset; a cancelled session is filtered out before any
+// claim is attempted. No raw recipient PII lives here — counts only.
+enum TvtSessionReminderDispatchStatus {
+  SENT
+  SKIPPED_NO_RECIPIENTS
+}
+
+// Recurring daily talk definition. The worker materializes one
+// SafetyTvtSession per site-local day while ACTIVE; each generated session
+// then runs the normal lifecycle (auto-open/close, reminders, roster).
+enum TvtScheduleStatus {
+  ACTIVE
+  PAUSED
+}
+
+model SafetyTvtRecurringSchedule {
+  id                   String              @id @default(uuid()) @db.Uuid
+  companyId            String              @db.Uuid
+  siteId               String              @db.Uuid
+  projectId            String?             @db.Uuid
+  title                String              @db.VarChar(200)
+  description          String?             @db.VarChar(2000)
+  trainerName          String?             @db.VarChar(150)
+  meetingPoint         String?             @db.VarChar(200)
+  timezone             String              @db.VarChar(60) // snapshot at creation
+  startMinutes         Int // local minutes since midnight in `timezone`
+  endMinutes           Int // must be > startMinutes
+  attendanceMethod     TvtAttendanceMethod
+  reminderOffsetsMin   Int[]               @default([]) // applied to every generated session
+  audience             Json // spec snapshot; roster is re-materialized per generated session
+  expectedCount        Int                 @default(0) // snapshot at last materialization check
+  status               TvtScheduleStatus   @default(ACTIVE)
+  effectiveFrom        String?             @db.VarChar(10) // first local date to generate, YYYY-MM-DD
+  effectiveUntil       String?             @db.VarChar(10) // last local date to generate
+  createdByPrincipalId String?             @db.Uuid
+  version              Int                 @default(0)
+  createdAt            DateTime            @default(now()) @db.Timestamptz
+  updatedAt            DateTime            @updatedAt @db.Timestamptz
+
+  company  Company            @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  site     Site               @relation(fields: [siteId, companyId], references: [id, companyId], onDelete: Restrict)
+  sessions SafetyTvtSession[]
+
+  @@index([companyId, siteId])
+  @@index([status])
+}
+
+model SafetyTvtReminderDispatch {
+  id             String                           @id @default(uuid()) @db.Uuid
+  companyId      String                           @db.Uuid
+  sessionId      String                           @db.Uuid
+  offsetMinutes  Int // minutes before scheduledStartAt, from the session's saved config
+  dueAt          DateTime                         @db.Timestamptz // scheduledStartAt − offset, resolved at claim time
+  status         TvtSessionReminderDispatchStatus
+  recipientCount Int                              @default(0)
+  dispatchedAt   DateTime                         @default(now()) @db.Timestamptz
+
+  company Company          @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  session SafetyTvtSession @relation(fields: [sessionId, companyId], references: [id, companyId], onDelete: Restrict)
+
+  @@unique([sessionId, offsetMinutes])
+  @@index([companyId, sessionId])
 }
 
 model SafetyTvtAttendee {
