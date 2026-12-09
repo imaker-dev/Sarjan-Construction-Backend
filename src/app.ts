@@ -60,7 +60,10 @@ import { AttendanceService } from './modules/attendance/service.js';
 import { attendanceRoutes } from './modules/attendance/routes.js';
 import { PrismaAttendanceUnitOfWork } from './modules/attendance/repository.js';
 import { AttendanceWorker } from './modules/attendance/worker.js';
-import { TvtReminderService, PrismaTvtReminderUnitOfWork } from './modules/attendance/tvt-reminder.js';
+import {
+  TvtReminderService,
+  PrismaTvtReminderUnitOfWork,
+} from './modules/attendance/tvt-reminder.js';
 import { tvtReminderRoutes } from './modules/attendance/tvt-reminder-routes.js';
 import attendanceWorkerPlugin from './plugins/attendance-worker.js';
 import { LeaveService } from './modules/leave/service.js';
@@ -83,6 +86,9 @@ import { PrismaWalletUnitOfWork } from './modules/wallet/repository.js';
 import { safetyRoutes } from './modules/safety/routes.js';
 import { SafetyService } from './modules/safety/service.js';
 import { PrismaSafetyUnitOfWork } from './modules/safety/repository.js';
+import { tvtRoutes } from './modules/tvt/routes.js';
+import { TvtService } from './modules/tvt/service.js';
+import { PrismaTvtUnitOfWork } from './modules/tvt/repository.js';
 import { labourRoutes } from './modules/labour/routes.js';
 import { LabourService } from './modules/labour/service.js';
 import { PrismaLabourUnitOfWork } from './modules/labour/repository.js';
@@ -1205,6 +1211,7 @@ export interface BuildAppOptions {
     financeService?: FinanceService;
     walletService?: WalletService;
     safetyService?: SafetyService;
+    tvtService?: TvtService;
     labourService?: LabourService;
     employeeDocumentService?: EmployeeDocumentService;
     documentService?: DocumentService;
@@ -1332,6 +1339,11 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
               'Tenant-scoped labour registry — operation-gated, site/project boundary checked',
           },
           { name: 'safety' },
+          {
+            name: 'tvt',
+            description:
+              'Scheduled Toolbox Talk sessions — site-local scheduling, frozen roster, gate-synced attendance',
+          },
         ],
       },
       transform: (args) => {
@@ -1383,6 +1395,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           ['/labour/', 'labour'],
           ['/labour-contractors', 'labour'],
           ['/safety', 'safety'],
+          ['/tvt', 'tvt'],
         ];
         if (PUBLIC.has(methodPath)) {
           s.security = []; // explicitly unauthenticated
@@ -1772,6 +1785,12 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
       accessControl.resolveReadableScopes(pid, key, companyId),
   });
   await app.register(tvtReminderRoutes(tvtReminderService), { prefix: '/api/v1' });
+  const tvtService =
+    services.tvtService ??
+    new TvtService(new PrismaTvtUnitOfWork(app.prisma), (companyId, employeeId) =>
+      opAssignment.getEffectiveOperations(companyId, employeeId),
+    );
+  await app.register(tvtRoutes(tvtService), { prefix: '/api/v1' });
   await app.register(attendanceWorkerPlugin, {
     worker: new AttendanceWorker(
       attendanceService,
@@ -1780,6 +1799,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
         app.log.info(meta ?? {}, msg);
       },
       tvtReminderService,
+      tvtService,
     ),
   });
   await app.register(mailRoutes(mailService), { prefix: '/api/v1' });

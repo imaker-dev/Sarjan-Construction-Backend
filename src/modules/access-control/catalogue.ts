@@ -76,6 +76,16 @@ export const PERMISSIONS = [
   'ATTENDANCE_RECORD',
   'ATTENDANCE_READ',
   'ATTENDANCE_MANAGE',
+  // Scheduled Toolbox Talk (TVT) surface — API permission keys, kept
+  // deliberately separate from the SAFETY_TVT_* operation-catalogue keys
+  // that gate command eligibility per employee/department.
+  'TVT_SESSION_READ',
+  'TVT_SESSION_MANAGE',
+  'TVT_SESSION_CONDUCT',
+  'TVT_ATTENDANCE_RECORD',
+  // Post-close roster corrections — never on field-role templates; an
+  // explicit grant is required (owner + HO_ADMIN hold it by default).
+  'TVT_ATTENDANCE_CORRECT',
   'WORK_SCHEDULE_READ',
   'WORK_SCHEDULE_MANAGE',
   'LEAVE_APPLY',

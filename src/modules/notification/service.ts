@@ -136,6 +136,8 @@ const TITLES: Record<string, (s: Record<string, string>) => string> = {
     `Contractor Onboarding Pending (${s.missingCount ?? '0'}): ${s.contractorName ?? 'Contractor'} — ${s.missingLabels ?? ''}`.trim(),
   ONBOARDING_DAILY_DIGEST: (s) =>
     `Daily Onboarding Digest (${s.siteName ?? 'site'}): ${s.incompleteWorkers ?? '0'} worker(s), ${s.incompleteContractors ?? '0'} contractor(s) pending`.trim(),
+  TVT_SESSION_REMINDER: (s) =>
+    `Toolbox Talk: ${s.title ?? 'Toolbox Talk'} at ${s.siteName ?? 'site'} starts at ${s.startTime ?? ''} (${s.localDate ?? ''})`.trim(),
 };
 
 function titleFor(eventType: string, summary: Record<string, string>): string {

@@ -61,6 +61,11 @@ export const TENANT_OWNER_PERMISSIONS: readonly string[] = [
   'FORM_CONFIGURE',
   'FORM_PUBLISH',
   'AUDIT_LOG_VIEW',
+  'TVT_SESSION_READ',
+  'TVT_SESSION_MANAGE',
+  'TVT_SESSION_CONDUCT',
+  'TVT_ATTENDANCE_RECORD',
+  'TVT_ATTENDANCE_CORRECT',
   // Finance surface — same canonical list reconcile grants to existing
   // tenants, so a freshly onboarded owner needs no catch-up run.
   ...FINANCE_API_PERMISSIONS,
