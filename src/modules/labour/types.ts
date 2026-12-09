@@ -58,6 +58,7 @@ export interface LabourListFilter {
   skillCategory?: LabourSkillCategory;
   contractorId?: string;
   q?: string;
+  onlyIncomplete?: boolean;
   allowedProjectIds?: readonly string[];
   allowedSiteIds?: readonly string[];
   cursor?: string;
@@ -103,9 +104,37 @@ export interface CreateContractorRecord {
   workOrderRef?: string;
   contactName?: string;
   contactPhone?: string;
+  contactEmail?: string;
+  address?: string;
+  city?: string;
+  state?: string;
+  pincode?: string;
+  gstNumber?: string;
+  panNumber?: string;
+  tradeCategories?: string[];
+  projectId?: string;
+  siteIds?: string[];
+  contractStartDate?: Date;
+  contractEndDate?: Date;
+  contractValue?: string | number;
+  approvedHeadcount?: number;
+  labourLicenceNo?: string;
+  labourLicenceValidUntil?: Date;
+  pfCode?: string;
+  esicCode?: string;
+  wcPolicyNo?: string;
+  wcPolicyValidUntil?: Date;
+  bankAccountName?: string;
+  bankAccountNo?: string;
+  bankIfscCode?: string;
+  bankName?: string;
+  paymentTermsDays?: number;
 }
 
 export interface LabourRepos {
+  projects?: {
+    findById(companyId: string, projectId: string): Promise<{ id: string } | null>;
+  };
   sites: {
     findById(
       companyId: string,
@@ -204,9 +233,15 @@ export interface LabourRepos {
           tradeCategory: string | null;
           designation: string | null;
           contactPhone: string | null;
+          emergencyContactName: string | null;
+          emergencyContactPhone: string | null;
         }
       >
     >;
+    findDocumentTypesByEmployeeIds?: (
+      companyId: string,
+      employeeIds: readonly string[],
+    ) => Promise<Map<string, Set<string>>>;
     attachPhotoDocument?: (
       companyId: string,
       employeeId: string,
@@ -232,6 +267,11 @@ export interface LabourRepos {
       principalId: string,
       at: Date,
     ) => Promise<string[]>;
+    findSiteEngineerPrincipalIds?: (
+      companyId: string,
+      siteIds: readonly string[],
+      at: Date,
+    ) => Promise<string[]>;
     /** SITE-scoped PI assignment wins over PROJECT-scoped; resolves principal
      * to the same-company Employee id. Returns null when no PI is assigned. */
     findSitePiEmployeeId(
@@ -250,7 +290,14 @@ export interface LabourRepos {
     create(data: CreateContractorRecord): Promise<Contractor>;
     list(
       companyId: string,
-      filter: { status?: string; type?: ContractorType; cursor?: string; limit: number },
+      filter: {
+        status?: string;
+        type?: ContractorType;
+        siteId?: string;
+        onlyIncomplete?: boolean;
+        cursor?: string;
+        limit: number;
+      },
     ): Promise<LabourPage<Contractor>>;
     updateIfVersion(
       companyId: string,
@@ -386,6 +433,17 @@ export interface LabourRepos {
   };
   audit: {
     record(entry: AuditRecord): Promise<unknown>;
+  };
+  outbox?: {
+    record(entry: {
+      companyId: string;
+      eventType: string;
+      aggregateType: string;
+      aggregateId: string;
+      eventKey: string;
+      recipientPrincipalIds: string[];
+      summary: Record<string, string>;
+    }): Promise<void>;
   };
 }
 

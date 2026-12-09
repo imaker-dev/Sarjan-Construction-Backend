@@ -1,0 +1,30 @@
+-- Expand Contractor registry with business/tax, contract/site scope,
+-- statutory compliance, and bank/payment fields.
+ALTER TABLE "Contractor"
+  ADD COLUMN "contactEmail"            VARCHAR(200),
+  ADD COLUMN "address"                 VARCHAR(500),
+  ADD COLUMN "city"                    VARCHAR(100),
+  ADD COLUMN "state"                   VARCHAR(100),
+  ADD COLUMN "pincode"                 VARCHAR(12),
+  ADD COLUMN "gstNumber"               VARCHAR(20),
+  ADD COLUMN "panNumber"               VARCHAR(20),
+  ADD COLUMN "tradeCategories"         TEXT[]         NOT NULL DEFAULT ARRAY[]::TEXT[],
+  ADD COLUMN "projectId"               UUID,
+  ADD COLUMN "siteIds"                 UUID[]         NOT NULL DEFAULT ARRAY[]::UUID[],
+  ADD COLUMN "contractStartDate"       DATE,
+  ADD COLUMN "contractEndDate"         DATE,
+  ADD COLUMN "contractValue"           DECIMAL(14, 2),
+  ADD COLUMN "approvedHeadcount"       INTEGER,
+  ADD COLUMN "labourLicenceNo"         VARCHAR(80),
+  ADD COLUMN "labourLicenceValidUntil" DATE,
+  ADD COLUMN "pfCode"                  VARCHAR(80),
+  ADD COLUMN "esicCode"                VARCHAR(80),
+  ADD COLUMN "wcPolicyNo"              VARCHAR(80),
+  ADD COLUMN "wcPolicyValidUntil"      DATE,
+  ADD COLUMN "bankAccountName"         VARCHAR(150),
+  ADD COLUMN "bankAccountNo"           VARCHAR(40),
+  ADD COLUMN "bankIfscCode"            VARCHAR(20),
+  ADD COLUMN "bankName"                VARCHAR(120),
+  ADD COLUMN "paymentTermsDays"        INTEGER;
+
+CREATE INDEX "Contractor_siteIds_idx" ON "Contractor" USING GIN ("siteIds");

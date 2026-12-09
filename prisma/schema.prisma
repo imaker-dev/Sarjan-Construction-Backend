@@ -3962,20 +3962,45 @@ enum LabourGender {
 // Compliance evidence (licences) stays on ComplianceRecord
 // (CONTRACTOR_ENLISTMENT / LABOUR_LICENCE); this entity is the party.
 model Contractor {
-  id                 String         @id @default(uuid()) @db.Uuid
-  companyId          String         @db.Uuid
-  code               String         @db.VarChar(40)
-  name               String         @db.VarChar(200)
-  type               ContractorType
+  id                      String         @id @default(uuid()) @db.Uuid
+  companyId               String         @db.Uuid
+  code                    String         @db.VarChar(40)
+  name                    String         @db.VarChar(200)
+  type                    ContractorType
   // A SUBCONTRACTOR must link to a same-company CONTRACTOR; null on CONTRACTOR.
-  parentContractorId String?        @db.Uuid
-  workOrderRef       String?        @db.VarChar(120)
-  contactName        String?        @db.VarChar(150)
-  contactPhone       String?        @db.VarChar(20)
-  status             OrgNodeStatus  @default(ACTIVE)
-  version            Int            @default(0)
-  createdAt          DateTime       @default(now()) @db.Timestamptz
-  updatedAt          DateTime       @updatedAt @db.Timestamptz
+  parentContractorId      String?        @db.Uuid
+  workOrderRef            String?        @db.VarChar(120)
+  contactName             String?        @db.VarChar(150)
+  contactPhone            String?        @db.VarChar(20)
+  contactEmail            String?        @db.VarChar(200)
+  address                 String?        @db.VarChar(500)
+  city                    String?        @db.VarChar(100)
+  state                   String?        @db.VarChar(100)
+  pincode                 String?        @db.VarChar(12)
+  gstNumber               String?        @db.VarChar(20)
+  panNumber               String?        @db.VarChar(20)
+  tradeCategories         String[]       @default([])
+  projectId               String?        @db.Uuid
+  siteIds                 String[]       @default([]) @db.Uuid
+  contractStartDate       DateTime?      @db.Date
+  contractEndDate         DateTime?      @db.Date
+  contractValue           Decimal?       @db.Decimal(14, 2)
+  approvedHeadcount       Int?
+  labourLicenceNo         String?        @db.VarChar(80)
+  labourLicenceValidUntil DateTime?      @db.Date
+  pfCode                  String?        @db.VarChar(80)
+  esicCode                String?        @db.VarChar(80)
+  wcPolicyNo              String?        @db.VarChar(80)
+  wcPolicyValidUntil      DateTime?      @db.Date
+  bankAccountName         String?        @db.VarChar(150)
+  bankAccountNo           String?        @db.VarChar(40)
+  bankIfscCode            String?        @db.VarChar(20)
+  bankName                String?        @db.VarChar(120)
+  paymentTermsDays        Int?
+  status                  OrgNodeStatus  @default(ACTIVE)
+  version                 Int            @default(0)
+  createdAt               DateTime       @default(now()) @db.Timestamptz
+  updatedAt               DateTime       @updatedAt @db.Timestamptz
 
   company           Company            @relation(fields: [companyId], references: [id], onDelete: Restrict)
   parentContractor  Contractor?        @relation("ContractorHierarchy", fields: [parentContractorId, companyId], references: [id, companyId], onDelete: Restrict)

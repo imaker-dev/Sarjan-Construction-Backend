@@ -90,6 +90,10 @@ import {
   buildSignedLabourPhotoUrl,
   verifySignedLabourPhotoUrl,
 } from './modules/labour/photo-url.js';
+import {
+  OnboardingReminderWorker,
+  onboardingReminderWorkerPlugin,
+} from './modules/labour/onboarding-reminder-worker.js';
 import { walletFundingDecisionHook } from './modules/wallet/decision-hook.js';
 import { MailService } from './modules/mail/service.js';
 import { mailRoutes } from './modules/mail/routes.js';
@@ -1886,6 +1890,15 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
       (params) => verifySignedLabourPhotoUrl(app.config.JWT_SECRET, params),
     );
   await app.register(labourRoutes(labourService), { prefix: '/api/v1' });
+  await app.register(onboardingReminderWorkerPlugin, {
+    worker: new OnboardingReminderWorker(
+      app.prisma,
+      app.redis.duplicate({ maxRetriesPerRequest: null }),
+      (msg, meta) => {
+        app.log.info(meta ?? {}, msg);
+      },
+    ),
+  });
   await app.register(
     auditRoutes(
       services.auditService ??

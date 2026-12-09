@@ -62,6 +62,31 @@ function makeContractor(overrides: Partial<Contractor> = {}): Contractor {
     workOrderRef: null,
     contactName: null,
     contactPhone: null,
+    contactEmail: null,
+    address: null,
+    city: null,
+    state: null,
+    pincode: null,
+    gstNumber: null,
+    panNumber: null,
+    tradeCategories: [],
+    projectId: null,
+    siteIds: [],
+    contractStartDate: null,
+    contractEndDate: null,
+    contractValue: null,
+    approvedHeadcount: null,
+    labourLicenceNo: null,
+    labourLicenceValidUntil: null,
+    pfCode: null,
+    esicCode: null,
+    wcPolicyNo: null,
+    wcPolicyValidUntil: null,
+    bankAccountName: null,
+    bankAccountNo: null,
+    bankIfscCode: null,
+    bankName: null,
+    paymentTermsDays: null,
     status: 'ACTIVE',
     version: 0,
     createdAt: new Date(),
@@ -259,7 +284,7 @@ function makeStubUow(state: StubState = {}): LabourUnitOfWork {
     contractors: {
       findById: async (_c, id) => contractors[id] ?? null,
       create: async (data) => {
-        const c = makeContractor({ id: 'ctr-new', ...data });
+        const c = makeContractor({ id: 'ctr-new', ...data } as unknown as Partial<Contractor>);
         contractors[c.id] = c;
         return c;
       },

@@ -1,7 +1,12 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import type { Readable } from 'node:stream';
 import { ForbiddenError, UnauthorizedError } from '../../common/errors/app-error.js';
 import type { SignedPhotoParams } from './photo-url.js';
+import {
+  evaluateContractorOnboarding,
+  evaluateLabourOnboarding,
+  type OnboardingMissingItem,
+} from './onboarding-checklist.js';
 import { auditEntry } from '../organization/service.js';
 import type { ActorContext } from '../organization/types.js';
 import {
@@ -127,6 +132,54 @@ function parseDateOnly(field: string, value: string): Date {
     throw new LabourValidationError(field, 'must be a valid YYYY-MM-DD date');
   }
   return d;
+}
+
+export interface ContractorFieldsInput {
+  workOrderRef?: string | null;
+  contactName?: string | null;
+  contactPhone?: string | null;
+  contactEmail?: string | null;
+  address?: string | null;
+  city?: string | null;
+  state?: string | null;
+  pincode?: string | null;
+  gstNumber?: string | null;
+  panNumber?: string | null;
+  tradeCategories?: string[];
+  projectId?: string | null;
+  siteIds?: string[];
+  contractStartDate?: string | null;
+  contractEndDate?: string | null;
+  contractValue?: string | number | null;
+  approvedHeadcount?: number | null;
+  labourLicenceNo?: string | null;
+  labourLicenceValidUntil?: string | null;
+  pfCode?: string | null;
+  esicCode?: string | null;
+  wcPolicyNo?: string | null;
+  wcPolicyValidUntil?: string | null;
+  bankAccountName?: string | null;
+  bankAccountNo?: string | null;
+  bankIfscCode?: string | null;
+  bankName?: string | null;
+  paymentTermsDays?: number | null;
+}
+
+function normalizeNullableString(
+  value: string | null | undefined,
+  opts?: { upper?: boolean },
+): string | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  const trimmed = value.trim();
+  if (trimmed.length === 0) return null;
+  return opts?.upper ? trimmed.toUpperCase() : trimmed;
+}
+
+function parseNullableDateOnly(field: string, value: string | null | undefined): Date | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  return parseDateOnly(field, value);
 }
 
 export class LabourService {
@@ -431,6 +484,147 @@ export class LabourService {
 
   // ------------------------------------------------------------- contractors
 
+  private async canViewContractorSensitive(
+    repos: LabourRepos,
+    actor: ActorContext,
+    companyId: string,
+    access: ActorAccess,
+  ): Promise<boolean> {
+    if (access.isOwner || access.ops.has(OP_LABOUR_CONTRACTOR_MANAGE)) return true;
+    return repos.access.hasRoleAssignment(companyId, actor.actorId, LEADERSHIP_KEYS, new Date());
+  }
+
+  private projectContractor<
+    T extends {
+      contractValue?: unknown;
+      panNumber?: string | null;
+      bankAccountName?: string | null;
+      bankAccountNo?: string | null;
+      bankIfscCode?: string | null;
+      bankName?: string | null;
+      paymentTermsDays?: number | null;
+    },
+  >(contractor: T, includeSensitive: boolean) {
+    const rawValue = contractor.contractValue;
+    const contractValue =
+      rawValue !== null && rawValue !== undefined ? String(rawValue) : null;
+    if (includeSensitive) {
+      return { ...contractor, contractValue };
+    }
+    return {
+      ...contractor,
+      panNumber: null,
+      contractValue: null,
+      bankAccountName: null,
+      bankAccountNo: null,
+      bankIfscCode: null,
+      bankName: null,
+      paymentTermsDays: null,
+    };
+  }
+
+  private async buildContractorData(
+    repos: LabourRepos,
+    companyId: string,
+    input: ContractorFieldsInput,
+    existingDates?: { contractStartDate?: Date | null; contractEndDate?: Date | null },
+  ): Promise<Record<string, unknown>> {
+    const contractStartDate = parseNullableDateOnly('contractStartDate', input.contractStartDate);
+    const contractEndDate = parseNullableDateOnly('contractEndDate', input.contractEndDate);
+    const effectiveStart =
+      contractStartDate !== undefined ? contractStartDate : (existingDates?.contractStartDate ?? null);
+    const effectiveEnd =
+      contractEndDate !== undefined ? contractEndDate : (existingDates?.contractEndDate ?? null);
+    if (effectiveStart !== null && effectiveEnd !== null && effectiveEnd < effectiveStart) {
+      throw new LabourValidationError('contractEndDate', 'must be on or after contractStartDate');
+    }
+
+    if (input.projectId !== undefined && input.projectId !== null && repos.projects !== undefined) {
+      const project = await repos.projects.findById(companyId, input.projectId);
+      if (project === null) throw new LabourEntityNotFoundError('Project');
+    }
+
+    let normalizedSiteIds: string[] | undefined;
+    if (input.siteIds !== undefined) {
+      normalizedSiteIds = [...new Set(input.siteIds)];
+      if (normalizedSiteIds.length > 0) {
+        if (repos.sites.findByIds !== undefined) {
+          const found = await repos.sites.findByIds(companyId, normalizedSiteIds);
+          if (found.size !== normalizedSiteIds.length) {
+            throw new LabourEntityNotFoundError('Site');
+          }
+        } else {
+          for (const sid of normalizedSiteIds) {
+            const site = await repos.sites.findById(companyId, sid);
+            if (site === null) throw new LabourEntityNotFoundError('Site');
+          }
+        }
+      }
+    }
+
+    if (
+      input.approvedHeadcount !== undefined &&
+      input.approvedHeadcount !== null &&
+      input.approvedHeadcount < 1
+    ) {
+      throw new LabourValidationError('approvedHeadcount', 'must be at least 1');
+    }
+    if (
+      input.paymentTermsDays !== undefined &&
+      input.paymentTermsDays !== null &&
+      input.paymentTermsDays < 0
+    ) {
+      throw new LabourValidationError('paymentTermsDays', 'must be 0 or greater');
+    }
+
+    const labourLicenceValidUntil = parseNullableDateOnly(
+      'labourLicenceValidUntil',
+      input.labourLicenceValidUntil,
+    );
+    const wcPolicyValidUntil = parseNullableDateOnly('wcPolicyValidUntil', input.wcPolicyValidUntil);
+
+    const out: Record<string, unknown> = {};
+    const setIfDefined = (key: string, val: unknown) => {
+      if (val !== undefined) out[key] = val;
+    };
+    setIfDefined('workOrderRef', normalizeNullableString(input.workOrderRef));
+    setIfDefined('contactName', normalizeNullableString(input.contactName));
+    setIfDefined('contactPhone', normalizeNullableString(input.contactPhone));
+    setIfDefined('contactEmail', normalizeNullableString(input.contactEmail));
+    setIfDefined('address', normalizeNullableString(input.address));
+    setIfDefined('city', normalizeNullableString(input.city));
+    setIfDefined('state', normalizeNullableString(input.state));
+    setIfDefined('pincode', normalizeNullableString(input.pincode));
+    setIfDefined('gstNumber', normalizeNullableString(input.gstNumber, { upper: true }));
+    setIfDefined('panNumber', normalizeNullableString(input.panNumber, { upper: true }));
+    if (input.tradeCategories !== undefined) {
+      out.tradeCategories = [
+        ...new Set(input.tradeCategories.map((t) => t.trim()).filter((t) => t.length > 0)),
+      ];
+    }
+    setIfDefined('projectId', input.projectId);
+    setIfDefined('siteIds', normalizedSiteIds);
+    setIfDefined('contractStartDate', contractStartDate);
+    setIfDefined('contractEndDate', contractEndDate);
+    if (input.contractValue !== undefined) {
+      out.contractValue =
+        input.contractValue === null ? null : String(input.contractValue).trim();
+    }
+    setIfDefined('approvedHeadcount', input.approvedHeadcount);
+    setIfDefined('labourLicenceNo', normalizeNullableString(input.labourLicenceNo));
+    setIfDefined('labourLicenceValidUntil', labourLicenceValidUntil);
+    setIfDefined('pfCode', normalizeNullableString(input.pfCode));
+    setIfDefined('esicCode', normalizeNullableString(input.esicCode));
+    setIfDefined('wcPolicyNo', normalizeNullableString(input.wcPolicyNo));
+    setIfDefined('wcPolicyValidUntil', wcPolicyValidUntil);
+    setIfDefined('bankAccountName', normalizeNullableString(input.bankAccountName));
+    setIfDefined('bankAccountNo', normalizeNullableString(input.bankAccountNo));
+    setIfDefined('bankIfscCode', normalizeNullableString(input.bankIfscCode, { upper: true }));
+    setIfDefined('bankName', normalizeNullableString(input.bankName));
+    setIfDefined('paymentTermsDays', input.paymentTermsDays);
+    return out;
+  }
+
   async createContractor(
     actor: ActorContext,
     companyId: string,
@@ -439,10 +633,7 @@ export class LabourService {
       name: string;
       type: 'CONTRACTOR' | 'SUBCONTRACTOR';
       parentContractorId?: string;
-      workOrderRef?: string;
-      contactName?: string;
-      contactPhone?: string;
-    },
+    } & ContractorFieldsInput,
   ) {
     return this.uow.run(async (repos) => {
       const access = await this.resolveActor(repos, actor, companyId);
@@ -467,6 +658,7 @@ export class LabourService {
           'is only valid on SUBCONTRACTOR records',
         );
       }
+      const extraData = await this.buildContractorData(repos, companyId, input);
       const contractor = await repos.contractors.create({
         companyId,
         code: input.code.trim().toUpperCase(),
@@ -475,9 +667,7 @@ export class LabourService {
         ...(input.parentContractorId !== undefined
           ? { parentContractorId: input.parentContractorId }
           : {}),
-        ...(input.workOrderRef !== undefined ? { workOrderRef: input.workOrderRef.trim() } : {}),
-        ...(input.contactName !== undefined ? { contactName: input.contactName.trim() } : {}),
-        ...(input.contactPhone !== undefined ? { contactPhone: input.contactPhone.trim() } : {}),
+        ...extraData,
       });
       await repos.audit.record(
         auditEntry(actor, {
@@ -488,7 +678,7 @@ export class LabourService {
           statusAfter: contractor.status,
         }),
       );
-      return contractor;
+      return this.projectContractor(contractor, true);
     });
   }
 
@@ -498,6 +688,8 @@ export class LabourService {
     filter: {
       status?: string;
       type?: 'CONTRACTOR' | 'SUBCONTRACTOR';
+      siteId?: string;
+      onlyIncomplete?: boolean;
       cursor?: string;
       limit: number;
     },
@@ -505,7 +697,27 @@ export class LabourService {
     return this.uow.read(async (repos) => {
       const access = await this.resolveActor(repos, actor, companyId);
       this.requireAnyOperation(access, [...DIRECTORY_OPS, OP_LABOUR_CONTRACTOR_MANAGE]);
-      return repos.contractors.list(companyId, filter);
+      const includeSensitive = await this.canViewContractorSensitive(
+        repos,
+        actor,
+        companyId,
+        access,
+      );
+      const page = await repos.contractors.list(companyId, filter);
+      const projected = page.items.map((c) => {
+        const onboarding = evaluateContractorOnboarding(c);
+        return {
+          ...this.projectContractor(c, includeSensitive),
+          onboardingPendingCount: onboarding.onboardingPendingCount,
+        };
+      });
+      return {
+        items:
+          filter.onlyIncomplete === true
+            ? projected.filter((c) => c.onboardingPendingCount > 0)
+            : projected,
+        nextCursor: page.nextCursor,
+      };
     });
   }
 
@@ -515,7 +727,111 @@ export class LabourService {
       this.requireAnyOperation(access, [...DIRECTORY_OPS, OP_LABOUR_CONTRACTOR_MANAGE]);
       const contractor = await repos.contractors.findById(companyId, id);
       if (contractor === null) throw new LabourEntityNotFoundError('Contractor');
-      return contractor;
+      const includeSensitive = await this.canViewContractorSensitive(
+        repos,
+        actor,
+        companyId,
+        access,
+      );
+      const onboarding = evaluateContractorOnboarding(contractor);
+      return {
+        ...this.projectContractor(contractor, includeSensitive),
+        ...onboarding,
+      };
+    });
+  }
+
+  private async requireReminderPermission(
+    repos: LabourRepos,
+    actor: ActorContext,
+    companyId: string,
+    access: ActorAccess,
+    allowedOps: readonly string[],
+  ): Promise<void> {
+    if (access.isOwner || allowedOps.some((op) => access.ops.has(op))) return;
+    const isAdminOrLeadership = await repos.access.hasRoleAssignment(
+      companyId,
+      actor.actorId,
+      [...LEADERSHIP_KEYS, 'FINANCE_STAFF'],
+      new Date(),
+    );
+    if (!isAdminOrLeadership) {
+      this.requireAnyOperation(access, allowedOps);
+    }
+  }
+
+  async sendContractorOnboardingReminder(
+    actor: ActorContext,
+    companyId: string,
+    contractorId: string,
+    input: { siteId?: string; note?: string },
+  ): Promise<{
+    sent: boolean;
+    recipientCount: number;
+    onboardingPendingCount: number;
+    onboardingMissing: OnboardingMissingItem[];
+  }> {
+    return this.uow.run(async (repos) => {
+      const access = await this.resolveActor(repos, actor, companyId);
+      await this.requireReminderPermission(repos, actor, companyId, access, [
+        ...DIRECTORY_OPS,
+        OP_LABOUR_CONTRACTOR_MANAGE,
+      ]);
+      const contractor = await repos.contractors.findById(companyId, contractorId);
+      if (contractor === null) throw new LabourEntityNotFoundError('Contractor');
+      const onboarding = evaluateContractorOnboarding(contractor);
+      if (onboarding.onboardingPendingCount === 0) {
+        return {
+          sent: false,
+          recipientCount: 0,
+          onboardingPendingCount: 0,
+          onboardingMissing: [],
+        };
+      }
+      const targetSiteIds =
+        input.siteId !== undefined
+          ? [input.siteId]
+          : Array.isArray(contractor.siteIds)
+            ? contractor.siteIds
+            : [];
+      const recipientPrincipalIds =
+        targetSiteIds.length > 0 && repos.access.findSiteEngineerPrincipalIds !== undefined
+          ? await repos.access.findSiteEngineerPrincipalIds(companyId, targetSiteIds, new Date())
+          : [];
+      if (recipientPrincipalIds.length > 0 && repos.outbox !== undefined) {
+        await repos.outbox.record({
+          companyId,
+          eventType: 'CONTRACTOR_ONBOARDING_REMINDER',
+          aggregateType: 'CONTRACTOR',
+          aggregateId: contractor.id,
+          eventKey: randomUUID(),
+          recipientPrincipalIds,
+          summary: {
+            contractorName: contractor.name,
+            contractorCode: contractor.code,
+            missingCount: String(onboarding.onboardingPendingCount),
+            missingLabels: onboarding.onboardingMissing.map((m) => m.label).join(', '),
+            ...(input.note?.trim() ? { note: input.note.trim() } : {}),
+          },
+        });
+      }
+      await repos.audit.record(
+        auditEntry(actor, {
+          action: 'CONTRACTOR_ONBOARDING_REMINDER_SENT',
+          entityType: 'CONTRACTOR',
+          entityId: contractor.id,
+          companyId,
+          metadata: {
+            recipientCount: recipientPrincipalIds.length,
+            missingCount: onboarding.onboardingPendingCount,
+          },
+        }),
+      );
+      return {
+        sent: recipientPrincipalIds.length > 0,
+        recipientCount: recipientPrincipalIds.length,
+        ...onboarding,
+      };
     });
   }
 
@@ -525,28 +841,27 @@ export class LabourService {
     id: string,
     input: {
       name?: string;
-      workOrderRef?: string | null;
-      contactName?: string | null;
-      contactPhone?: string | null;
       status?: 'ACTIVE' | 'INACTIVE';
       expectedVersion: number;
-    },
+    } & ContractorFieldsInput,
   ) {
     return this.uow.run(async (repos) => {
       const access = await this.resolveActor(repos, actor, companyId);
       this.requireOperation(access, OP_LABOUR_CONTRACTOR_MANAGE);
       const existing = await repos.contractors.findById(companyId, id);
       if (existing === null) throw new LabourEntityNotFoundError('Contractor');
+      const extraData = await this.buildContractorData(repos, companyId, input, {
+        contractStartDate: existing.contractStartDate ?? null,
+        contractEndDate: existing.contractEndDate ?? null,
+      });
       const updated = await repos.contractors.updateIfVersion(
         companyId,
         id,
         input.expectedVersion,
         {
           ...(input.name !== undefined ? { name: input.name.trim() } : {}),
-          ...(input.workOrderRef !== undefined ? { workOrderRef: input.workOrderRef } : {}),
-          ...(input.contactName !== undefined ? { contactName: input.contactName } : {}),
-          ...(input.contactPhone !== undefined ? { contactPhone: input.contactPhone } : {}),
           ...(input.status !== undefined ? { status: input.status } : {}),
+          ...extraData,
         },
       );
       if (updated === null) throw new LabourConflictError();
@@ -560,7 +875,7 @@ export class LabourService {
           statusAfter: updated.status,
         }),
       );
-      return updated;
+      return this.projectContractor(updated, true);
     });
   }
 
@@ -898,6 +1213,7 @@ export class LabourService {
         contractor: { id: string; name: string; type: string } | null;
         photoDocumentId: string | null;
         photoUrl: string | null;
+        onboardingPendingCount: number;
       }
     >
   > {
@@ -924,7 +1240,7 @@ export class LabourService {
       const contractorIds = [
         ...new Set(page.items.map((item) => item.contractorId).filter((id): id is string => id !== null)),
       ];
-      const [photoMap, employeeMap, siteMap, contractorMap] = await Promise.all([
+      const [photoMap, employeeMap, siteMap, contractorMap, docTypesMap] = await Promise.all([
         employeeIds.length > 0 && repos.employees.findPhotoDocumentIds !== undefined
           ? repos.employees.findPhotoDocumentIds(companyId, employeeIds)
           : Promise.resolve(new Map<string, string>()),
@@ -937,27 +1253,45 @@ export class LabourService {
         contractorIds.length > 0 && repos.contractors.findByIds !== undefined
           ? repos.contractors.findByIds(companyId, contractorIds)
           : Promise.resolve(new Map()),
+        employeeIds.length > 0 && repos.employees.findDocumentTypesByEmployeeIds !== undefined
+          ? repos.employees.findDocumentTypesByEmployeeIds(companyId, employeeIds)
+          : Promise.resolve(new Map<string, Set<string>>()),
       ]);
+      const mapped = page.items.map((item) => {
+        const emp = employeeMap.get(item.employeeId);
+        const docTypes = new Set<string>(docTypesMap.get(item.employeeId) ?? []);
+        const photoDocId = photoMap.get(item.employeeId) ?? null;
+        if (photoDocId !== null) docTypes.add('PHOTO');
+        const onboarding = evaluateLabourOnboarding({
+          contactPhone: emp?.contactPhone ?? null,
+          emergencyContactName: emp?.emergencyContactName ?? null,
+          emergencyContactPhone: emp?.emergencyContactPhone ?? null,
+          fitnessStatus: item.fitnessStatus,
+          documentTypes: docTypes,
+        });
+        return {
+          ...item,
+          employeeCode: emp?.employeeCode ?? null,
+          displayName: emp?.displayName ?? null,
+          contactPhone: emp
+            ? canViewSensitive
+              ? emp.contactPhone
+              : maskPhone(emp.contactPhone)
+            : null,
+          employeeStatus: emp?.status ?? null,
+          designation: emp?.designation ?? null,
+          site: siteMap.get(item.siteId) ?? null,
+          contractor:
+            item.contractorId !== null ? (contractorMap.get(item.contractorId) ?? null) : null,
+          ...this.buildPhotoFields(companyId, item.employeeId, photoDocId),
+          onboardingPendingCount: onboarding.onboardingPendingCount,
+        };
+      });
       return {
-        items: page.items.map((item) => {
-          const emp = employeeMap.get(item.employeeId);
-          return {
-            ...item,
-            employeeCode: emp?.employeeCode ?? null,
-            displayName: emp?.displayName ?? null,
-            contactPhone: emp
-              ? canViewSensitive
-                ? emp.contactPhone
-                : maskPhone(emp.contactPhone)
-              : null,
-            employeeStatus: emp?.status ?? null,
-            designation: emp?.designation ?? null,
-            site: siteMap.get(item.siteId) ?? null,
-            contractor:
-              item.contractorId !== null ? (contractorMap.get(item.contractorId) ?? null) : null,
-            ...this.buildPhotoFields(companyId, item.employeeId, photoMap.get(item.employeeId) ?? null),
-          };
-        }),
+        items:
+          filter.onlyIncomplete === true
+            ? mapped.filter((item) => item.onboardingPendingCount > 0)
+            : mapped,
         nextCursor: page.nextCursor,
       };
     });
@@ -989,14 +1323,26 @@ export class LabourService {
           engagements.items.map((e) => e.contractorId).filter((id): id is string => id !== null),
         ),
       ];
-      const [siteMap, contractorMap] = await Promise.all([
+      const [siteMap, contractorMap, docTypesMap] = await Promise.all([
         engSiteIds.length > 0 && repos.sites.findByIds !== undefined
           ? repos.sites.findByIds(companyId, engSiteIds)
           : Promise.resolve(new Map()),
         engContractorIds.length > 0 && repos.contractors.findByIds !== undefined
           ? repos.contractors.findByIds(companyId, engContractorIds)
           : Promise.resolve(new Map()),
+        repos.employees.findDocumentTypesByEmployeeIds !== undefined
+          ? repos.employees.findDocumentTypesByEmployeeIds(companyId, [employeeId])
+          : Promise.resolve(new Map<string, Set<string>>()),
       ]);
+      const docTypes = new Set<string>(docTypesMap.get(employeeId) ?? []);
+      if (photoDocumentId !== null) docTypes.add('PHOTO');
+      const onboarding = evaluateLabourOnboarding({
+        contactPhone: employee.contactPhone,
+        emergencyContactName: employee.emergencyContactName,
+        emergencyContactPhone: employee.emergencyContactPhone,
+        fitnessStatus: current.fitnessStatus,
+        documentTypes: docTypes,
+      });
       const canViewSensitive = access.isOwner || access.ops.has(OP_LABOUR_SENSITIVE_VIEW);
       const profile = canViewSensitive
         ? await repos.profiles.findForEmployee(companyId, employeeId)
@@ -1022,6 +1368,7 @@ export class LabourService {
         site: currentSite,
         contractor: currentContractor,
         ...photoFields,
+        ...onboarding,
         employee: {
           id: employee.id,
           employeeCode: employee.employeeCode,
@@ -1587,6 +1934,96 @@ export class LabourService {
       throw new LabourEntityNotFoundError('LabourPhoto');
     }
     return loaded;
+  }
+
+  async sendLabourOnboardingReminder(
+    actor: ActorContext,
+    companyId: string,
+    employeeId: string,
+    input: { note?: string },
+  ): Promise<{
+    sent: boolean;
+    recipientCount: number;
+    onboardingPendingCount: number;
+    onboardingMissing: OnboardingMissingItem[];
+  }> {
+    return this.uow.run(async (repos) => {
+      const access = await this.resolveActor(repos, actor, companyId);
+      await this.requireReminderPermission(repos, actor, companyId, access, [
+        ...DIRECTORY_OPS,
+        OP_LABOUR_RECORD_CREATE,
+      ]);
+      const employee = await repos.employees.findById(companyId, employeeId);
+      if (employee === null) throw new LabourEntityNotFoundError('Employee');
+      const current = await repos.engagements.findCurrentForEmployee(companyId, employeeId);
+      if (current === null) throw new LabourEntityNotFoundError('LabourEngagement');
+      await this.assertRecordScope(repos, actor, companyId, current, access);
+
+      const [photoDocId, docTypesMap, site] = await Promise.all([
+        repos.employees.findPhotoDocumentId(companyId, employeeId),
+        repos.employees.findDocumentTypesByEmployeeIds !== undefined
+          ? repos.employees.findDocumentTypesByEmployeeIds(companyId, [employeeId])
+          : Promise.resolve(new Map<string, Set<string>>()),
+        repos.sites.findById(companyId, current.siteId),
+      ]);
+      const docTypes = new Set<string>(docTypesMap.get(employeeId) ?? []);
+      if (photoDocId !== null) docTypes.add('PHOTO');
+      const onboarding = evaluateLabourOnboarding({
+        contactPhone: employee.contactPhone,
+        emergencyContactName: employee.emergencyContactName,
+        emergencyContactPhone: employee.emergencyContactPhone,
+        fitnessStatus: current.fitnessStatus,
+        documentTypes: docTypes,
+      });
+      if (onboarding.onboardingPendingCount === 0) {
+        return {
+          sent: false,
+          recipientCount: 0,
+          onboardingPendingCount: 0,
+          onboardingMissing: [],
+        };
+      }
+      const recipientPrincipalIds =
+        repos.access.findSiteEngineerPrincipalIds !== undefined
+          ? await repos.access.findSiteEngineerPrincipalIds(companyId, [current.siteId], new Date())
+          : [];
+      if (recipientPrincipalIds.length > 0 && repos.outbox !== undefined) {
+        await repos.outbox.record({
+          companyId,
+          eventType: 'LABOUR_ONBOARDING_REMINDER',
+          aggregateType: 'EMPLOYEE',
+          aggregateId: employeeId,
+          eventKey: randomUUID(),
+          recipientPrincipalIds,
+          summary: {
+            workerName: employee.displayName,
+            employeeCode: employee.employeeCode,
+            siteName: site?.name ?? 'site',
+            missingCount: String(onboarding.onboardingPendingCount),
+            missingLabels: onboarding.onboardingMissing.map((m) => m.label).join(', '),
+            ...(input.note?.trim() ? { note: input.note.trim() } : {}),
+          },
+        });
+      }
+      await repos.audit.record(
+        auditEntry(actor, {
+          action: 'LABOUR_ONBOARDING_REMINDER_SENT',
+          entityType: 'EMPLOYEE',
+          entityId: employeeId,
+          companyId,
+          metadata: {
+            siteId: current.siteId,
+            recipientCount: recipientPrincipalIds.length,
+            missingCount: onboarding.onboardingPendingCount,
+          },
+        }),
+      );
+      return {
+        sent: recipientPrincipalIds.length > 0,
+        recipientCount: recipientPrincipalIds.length,
+        ...onboarding,
+      };
+    });
   }
 
   async getSignedLabourPhoto(

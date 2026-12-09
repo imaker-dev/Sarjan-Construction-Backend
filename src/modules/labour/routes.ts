@@ -68,15 +68,44 @@ const LabourProfileBody = Type.Object(
 );
 
 // --------------------------------------------------------------- Contractors
+const ContractorOptionalCreateFields = {
+  workOrderRef: Type.Optional(Type.String({ maxLength: 120 })),
+  contactName: Type.Optional(Type.String({ maxLength: 150 })),
+  contactPhone: Type.Optional(Type.String({ maxLength: 20 })),
+  contactEmail: Type.Optional(Type.String({ maxLength: 200 })),
+  address: Type.Optional(Type.String({ maxLength: 500 })),
+  city: Type.Optional(Type.String({ maxLength: 100 })),
+  state: Type.Optional(Type.String({ maxLength: 100 })),
+  pincode: Type.Optional(Type.String({ maxLength: 12 })),
+  gstNumber: Type.Optional(Type.String({ maxLength: 20 })),
+  panNumber: Type.Optional(Type.String({ maxLength: 20 })),
+  tradeCategories: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 60 }), { maxItems: 30 })),
+  projectId: Type.Optional(Uuid),
+  siteIds: Type.Optional(Type.Array(Uuid, { maxItems: 100 })),
+  contractStartDate: Type.Optional(DateOnly),
+  contractEndDate: Type.Optional(DateOnly),
+  contractValue: Type.Optional(Type.Union([Type.String({ maxLength: 24 }), Type.Number({ minimum: 0 })])),
+  approvedHeadcount: Type.Optional(Type.Integer({ minimum: 1 })),
+  labourLicenceNo: Type.Optional(Type.String({ maxLength: 80 })),
+  labourLicenceValidUntil: Type.Optional(DateOnly),
+  pfCode: Type.Optional(Type.String({ maxLength: 80 })),
+  esicCode: Type.Optional(Type.String({ maxLength: 80 })),
+  wcPolicyNo: Type.Optional(Type.String({ maxLength: 80 })),
+  wcPolicyValidUntil: Type.Optional(DateOnly),
+  bankAccountName: Type.Optional(Type.String({ maxLength: 150 })),
+  bankAccountNo: Type.Optional(Type.String({ maxLength: 40 })),
+  bankIfscCode: Type.Optional(Type.String({ maxLength: 20 })),
+  bankName: Type.Optional(Type.String({ maxLength: 120 })),
+  paymentTermsDays: Type.Optional(Type.Integer({ minimum: 0 })),
+};
+
 const CreateContractorBody = Type.Object(
   {
     code: Type.String({ minLength: 1, maxLength: 40 }),
     name: Type.String({ minLength: 1, maxLength: 200 }),
     type: ContractorTypeSchema,
     parentContractorId: Type.Optional(Uuid),
-    workOrderRef: Type.Optional(Type.String({ maxLength: 120 })),
-    contactName: Type.Optional(Type.String({ maxLength: 150 })),
-    contactPhone: Type.Optional(Type.String({ maxLength: 20 })),
+    ...ContractorOptionalCreateFields,
   },
   { additionalProperties: false },
 );
@@ -87,6 +116,33 @@ const UpdateContractorBody = Type.Object(
     workOrderRef: Type.Optional(Type.Union([Type.String({ maxLength: 120 }), Type.Null()])),
     contactName: Type.Optional(Type.Union([Type.String({ maxLength: 150 }), Type.Null()])),
     contactPhone: Type.Optional(Type.Union([Type.String({ maxLength: 20 }), Type.Null()])),
+    contactEmail: Type.Optional(Type.Union([Type.String({ maxLength: 200 }), Type.Null()])),
+    address: Type.Optional(Type.Union([Type.String({ maxLength: 500 }), Type.Null()])),
+    city: Type.Optional(Type.Union([Type.String({ maxLength: 100 }), Type.Null()])),
+    state: Type.Optional(Type.Union([Type.String({ maxLength: 100 }), Type.Null()])),
+    pincode: Type.Optional(Type.Union([Type.String({ maxLength: 12 }), Type.Null()])),
+    gstNumber: Type.Optional(Type.Union([Type.String({ maxLength: 20 }), Type.Null()])),
+    panNumber: Type.Optional(Type.Union([Type.String({ maxLength: 20 }), Type.Null()])),
+    tradeCategories: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 60 }), { maxItems: 30 })),
+    projectId: Type.Optional(Type.Union([Uuid, Type.Null()])),
+    siteIds: Type.Optional(Type.Array(Uuid, { maxItems: 100 })),
+    contractStartDate: Type.Optional(Type.Union([DateOnly, Type.Null()])),
+    contractEndDate: Type.Optional(Type.Union([DateOnly, Type.Null()])),
+    contractValue: Type.Optional(
+      Type.Union([Type.String({ maxLength: 24 }), Type.Number({ minimum: 0 }), Type.Null()]),
+    ),
+    approvedHeadcount: Type.Optional(Type.Union([Type.Integer({ minimum: 1 }), Type.Null()])),
+    labourLicenceNo: Type.Optional(Type.Union([Type.String({ maxLength: 80 }), Type.Null()])),
+    labourLicenceValidUntil: Type.Optional(Type.Union([DateOnly, Type.Null()])),
+    pfCode: Type.Optional(Type.Union([Type.String({ maxLength: 80 }), Type.Null()])),
+    esicCode: Type.Optional(Type.Union([Type.String({ maxLength: 80 }), Type.Null()])),
+    wcPolicyNo: Type.Optional(Type.Union([Type.String({ maxLength: 80 }), Type.Null()])),
+    wcPolicyValidUntil: Type.Optional(Type.Union([DateOnly, Type.Null()])),
+    bankAccountName: Type.Optional(Type.Union([Type.String({ maxLength: 150 }), Type.Null()])),
+    bankAccountNo: Type.Optional(Type.Union([Type.String({ maxLength: 40 }), Type.Null()])),
+    bankIfscCode: Type.Optional(Type.Union([Type.String({ maxLength: 20 }), Type.Null()])),
+    bankName: Type.Optional(Type.Union([Type.String({ maxLength: 120 }), Type.Null()])),
+    paymentTermsDays: Type.Optional(Type.Union([Type.Integer({ minimum: 0 }), Type.Null()])),
     status: Type.Optional(Type.Union([Type.Literal('ACTIVE'), Type.Literal('INACTIVE')])),
     expectedVersion: Type.Integer({ minimum: 0 }),
   },
@@ -96,9 +152,24 @@ const UpdateContractorBody = Type.Object(
 const ContractorListQuery = Type.Object({
   status: Type.Optional(Type.Union([Type.Literal('ACTIVE'), Type.Literal('INACTIVE')])),
   type: Type.Optional(ContractorTypeSchema),
+  siteId: Type.Optional(Uuid),
+  onlyIncomplete: Type.Optional(Type.Boolean()),
   cursor: Type.Optional(Uuid),
   limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
 });
+
+const LabourOnboardingReminderBody = Type.Object(
+  { note: Type.Optional(Type.String({ maxLength: 500 })) },
+  { additionalProperties: false },
+);
+
+const ContractorOnboardingReminderBody = Type.Object(
+  {
+    siteId: Type.Optional(Uuid),
+    note: Type.Optional(Type.String({ maxLength: 500 })),
+  },
+  { additionalProperties: false },
+);
 
 // -------------------------------------------------------------------- Labour
 const RegisterLabourBody = Type.Object(
@@ -135,6 +206,7 @@ const LabourListQuery = Type.Object({
   skillCategory: Type.Optional(SkillCategorySchema),
   contractorId: Type.Optional(Uuid),
   q: Type.Optional(Type.String({ maxLength: 120 })),
+  onlyIncomplete: Type.Optional(Type.Boolean()),
   cursor: Type.Optional(Uuid),
   limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
 });
@@ -274,6 +346,8 @@ export function labourRoutes(service: LabourService) {
         return service.listContractors(actorOf(req), companyIdOf(req), {
           ...(q.status !== undefined ? { status: q.status as string } : {}),
           ...(q.type !== undefined ? { type: q.type as 'CONTRACTOR' | 'SUBCONTRACTOR' } : {}),
+          ...(q.siteId !== undefined ? { siteId: q.siteId as string } : {}),
+          ...(q.onlyIncomplete !== undefined ? { onlyIncomplete: q.onlyIncomplete as boolean } : {}),
           ...(q.cursor !== undefined ? { cursor: q.cursor as string } : {}),
           limit: typeof q.limit === 'number' ? q.limit : 50,
         });
@@ -296,6 +370,21 @@ export function labourRoutes(service: LabourService) {
           companyIdOf(req),
           (req.params as { id: string }).id,
           req.body as Parameters<LabourService['updateContractor']>[3],
+        ),
+    );
+
+    app.post(
+      '/labour-contractors/:id/onboarding-reminder',
+      {
+        schema: { tags: ['Labour'], params: IdParams, body: ContractorOnboardingReminderBody },
+        ...guarded,
+      },
+      async (req) =>
+        service.sendContractorOnboardingReminder(
+          actorOf(req),
+          companyIdOf(req),
+          (req.params as { id: string }).id,
+          (req.body as { siteId?: string; note?: string }) ?? {},
         ),
     );
 
@@ -339,6 +428,7 @@ export function labourRoutes(service: LabourService) {
             : {}),
           ...(q.contractorId !== undefined ? { contractorId: q.contractorId as string } : {}),
           ...(q.q !== undefined ? { q: q.q as string } : {}),
+          ...(q.onlyIncomplete !== undefined ? { onlyIncomplete: q.onlyIncomplete as boolean } : {}),
           ...(q.cursor !== undefined ? { cursor: q.cursor as string } : {}),
           limit: typeof q.limit === 'number' ? q.limit : 50,
         });
@@ -391,6 +481,21 @@ export function labourRoutes(service: LabourService) {
         );
         return reply.code(201).send(res);
       },
+    );
+
+    app.post(
+      '/labours/:id/onboarding-reminder',
+      {
+        schema: { tags: ['Labour'], params: IdParams, body: LabourOnboardingReminderBody },
+        ...guarded,
+      },
+      async (req) =>
+        service.sendLabourOnboardingReminder(
+          actorOf(req),
+          companyIdOf(req),
+          (req.params as { id: string }).id,
+          (req.body as { note?: string }) ?? {},
+        ),
     );
 
     app.get(

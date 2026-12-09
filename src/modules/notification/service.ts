@@ -130,6 +130,12 @@ const TITLES: Record<string, (s: Record<string, string>) => string> = {
   WALLET_ENTRY_REVERSED: () => 'Ledger entry reversed',
   TVT_REMINDER_DUE: (s) =>
     `TVT Reminder: ${s.title ?? 'Toolbox Talk'} at ${s.siteName ?? 'site'} in ${s.leadMinutes ?? '15'} mins (${s.tvtTime ?? ''})`.trim(),
+  LABOUR_ONBOARDING_REMINDER: (s) =>
+    `Onboarding Pending (${s.missingCount ?? '0'}): ${s.workerName ?? 'Worker'} at ${s.siteName ?? 'site'} — ${s.missingLabels ?? ''}`.trim(),
+  CONTRACTOR_ONBOARDING_REMINDER: (s) =>
+    `Contractor Onboarding Pending (${s.missingCount ?? '0'}): ${s.contractorName ?? 'Contractor'} — ${s.missingLabels ?? ''}`.trim(),
+  ONBOARDING_DAILY_DIGEST: (s) =>
+    `Daily Onboarding Digest (${s.siteName ?? 'site'}): ${s.incompleteWorkers ?? '0'} worker(s), ${s.incompleteContractors ?? '0'} contractor(s) pending`.trim(),
 };
 
 function titleFor(eventType: string, summary: Record<string, string>): string {
