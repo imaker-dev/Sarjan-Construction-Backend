@@ -5,6 +5,21 @@ import { AccessDeniedError } from './errors.js';
 import { FINANCE_ROLE_KEYS, HO_ADMIN_ROLE_KEY } from '../setup/role-templates.js';
 
 const TOP_APPROVER_ROLE_KEYS: ReadonlySet<string> = new Set(['COMPANY_OWNER', HO_ADMIN_ROLE_KEY]);
+const UNRESTRICTED_TENANT_ROLE_KEYS: ReadonlySet<string> = new Set([
+  'COMPANY_OWNER',
+  HO_ADMIN_ROLE_KEY,
+  'FINANCE_MANAGER',
+]);
+
+function hasUnrestrictedTenantRole(
+  assignments: readonly { role: { key: string } }[],
+  permissionKey: string,
+): boolean {
+  return (
+    !permissionKey.startsWith('PLATFORM_') &&
+    assignments.some((a) => UNRESTRICTED_TENANT_ROLE_KEYS.has(a.role.key))
+  );
+}
 
 export interface ScopeTarget {
   companyId: string;
@@ -85,6 +100,7 @@ export class AccessControlService {
       target.companyId,
       this.now(),
     );
+    if (hasUnrestrictedTenantRole(assignments, permissionKey)) return true;
     const granted = assignments.filter(
       (a) =>
         scopeCovers(a, chain) &&
@@ -130,6 +146,7 @@ export class AccessControlService {
       companyId,
       this.now(),
     );
+    if (hasUnrestrictedTenantRole(assignments, permissionKey)) return true;
     const granted = assignments.filter((a) =>
       a.role.permissions.some((rp) => rp.permission.key === permissionKey),
     );
@@ -168,6 +185,9 @@ export class AccessControlService {
       companyId,
       this.now(),
     );
+    if (hasUnrestrictedTenantRole(assignments, permissionKey)) {
+      return { companyWide: true, headOfficeIds: [], projectIds: [], siteIds: [] };
+    }
     const granted = assignments.filter((a) =>
       a.role.permissions.some((rp) => rp.permission.key === permissionKey),
     );

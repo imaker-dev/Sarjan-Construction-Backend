@@ -52,6 +52,16 @@ export function makeLabourRepos(tx: Prisma.TransactionClient): LabourRepos {
           where: { id: siteId, companyId },
           select: { id: true, projectId: true, code: true, name: true, status: true },
         }),
+      findByIds: async (companyId, siteIds) => {
+        const result = new Map<string, { id: string; code: string; name: string }>();
+        if (siteIds.length === 0) return result;
+        const rows = await tx.site.findMany({
+          where: { companyId, id: { in: [...siteIds] } },
+          select: { id: true, code: true, name: true },
+        });
+        for (const r of rows) result.set(r.id, r);
+        return result;
+      },
     },
     departments: {
       findById: (companyId, departmentId) =>
@@ -147,15 +157,17 @@ export function makeLabourRepos(tx: Prisma.TransactionClient): LabourRepos {
               },
             },
           },
-          select: { projectId: true, siteId: true },
+          select: { scopeType: true, projectId: true, siteId: true },
         });
         const projectIds = new Set<string>();
         const siteIds = new Set<string>();
+        let companyWide = false;
         for (const d of departments) {
+          if (d.scopeType === 'COMPANY') companyWide = true;
           if (d.projectId !== null) projectIds.add(d.projectId);
           if (d.siteId !== null) siteIds.add(d.siteId);
         }
-        return { projectIds: [...projectIds], siteIds: [...siteIds] };
+        return { projectIds: [...projectIds], siteIds: [...siteIds], companyWide };
       },
       listActiveScopeIdsForEmployees: async (companyId, employeeIds) => {
         const result = new Map<string, { projectIds: string[]; siteIds: string[] }>();
@@ -198,6 +210,60 @@ export function makeLabourRepos(tx: Prisma.TransactionClient): LabourRepos {
         });
         return doc?.documentId ?? null;
       },
+      findPhotoDocumentIds: async (companyId, employeeIds) => {
+        const result = new Map<string, string>();
+        if (employeeIds.length === 0) return result;
+        const rows = await tx.employeeDocument.findMany({
+          where: { companyId, employeeId: { in: [...employeeIds] }, documentType: 'PHOTO' },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          distinct: ['employeeId'],
+          select: { employeeId: true, documentId: true },
+        });
+        for (const row of rows) {
+          result.set(row.employeeId, row.documentId);
+        }
+        return result;
+      },
+      findSummaryByIds: async (companyId, employeeIds) => {
+        const result = new Map<
+          string,
+          {
+            id: string;
+            employeeCode: string;
+            displayName: string;
+            status: string;
+            tradeCategory: string | null;
+            designation: string | null;
+            contactPhone: string | null;
+          }
+        >();
+        if (employeeIds.length === 0) return result;
+        const rows = await tx.employee.findMany({
+          where: { companyId, id: { in: [...employeeIds] } },
+          select: {
+            id: true,
+            employeeCode: true,
+            displayName: true,
+            status: true,
+            tradeCategory: true,
+            designation: true,
+            contactPhone: true,
+          },
+        });
+        for (const r of rows) result.set(r.id, r);
+        return result;
+      },
+      attachPhotoDocument: (companyId, employeeId, documentId, title) =>
+        tx.employeeDocument.create({
+          data: {
+            companyId,
+            employeeId,
+            documentId,
+            documentType: 'PHOTO',
+            title,
+          },
+          select: { id: true },
+        }),
     },
     access: {
       hasRoleAssignment: async (companyId, principalId, roleKeys, at) => {
@@ -230,6 +296,21 @@ export function makeLabourRepos(tx: Prisma.TransactionClient): LabourRepos {
         });
         return rows.map((r) => r.projectId).filter((id): id is string => id !== null);
       },
+      listAssignedSiteIds: async (companyId, principalId, at) => {
+        const rows = await tx.roleAssignment.findMany({
+          where: {
+            companyId,
+            principalId,
+            scopeType: 'SITE',
+            siteId: { not: null },
+            revokedAt: null,
+            effectiveFrom: { lte: at },
+            OR: [{ effectiveTo: null }, { effectiveTo: { gt: at } }],
+          },
+          select: { siteId: true },
+        });
+        return rows.map((r) => r.siteId).filter((id): id is string => id !== null);
+      },
       findSitePiEmployeeId: async (companyId, projectId, siteId, at) => {
         const assignment = await tx.roleAssignment.findFirst({
           where: {
@@ -261,6 +342,16 @@ export function makeLabourRepos(tx: Prisma.TransactionClient): LabourRepos {
     },
     contractors: {
       findById: (companyId, id) => tx.contractor.findFirst({ where: { id, companyId } }),
+      findByIds: async (companyId, ids) => {
+        const result = new Map<string, { id: string; name: string; type: string }>();
+        if (ids.length === 0) return result;
+        const rows = await tx.contractor.findMany({
+          where: { companyId, id: { in: [...ids] } },
+          select: { id: true, name: true, type: true },
+        });
+        for (const r of rows) result.set(r.id, r);
+        return result;
+      },
       create: async (data) => {
         try {
           return await tx.contractor.create({ data });

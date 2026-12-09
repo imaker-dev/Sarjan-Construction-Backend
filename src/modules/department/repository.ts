@@ -190,12 +190,36 @@ export function makeDepartmentRepos(tx: Tx): DepartmentRepos {
           SELECT gen_random_uuid(), ${companyId}::uuid, ${departmentId}::uuid, "key"
           FROM "OperationCatalogueEntry"
           WHERE "sensitive" = FALSE
-            AND "leadershipInheritable" = TRUE
             AND ${scopeType}::"ScopeType" = ANY("appliesTo")
             AND (
-              ${category}::"DepartmentCategory" <> 'SAFETY'
-              OR "domain" = 'SAFETY'
-              OR "key" = 'PROJECT_SAFETY_REPORT_VIEW'
+              (
+                "leadershipInheritable" = TRUE
+                AND (
+                  ${category}::"DepartmentCategory" <> 'SAFETY'
+                  OR "domain" = 'SAFETY'
+                  OR "key" = 'PROJECT_SAFETY_REPORT_VIEW'
+                )
+              )
+              OR (
+                ${category}::"DepartmentCategory" = 'SAFETY'
+                AND "key" IN (
+                  'LABOUR_RECORD_CREATE',
+                  'LABOUR_PROJECT_ASSIGN',
+                  'LABOUR_CONTRACTOR_LINK',
+                  'LABOUR_CARD_ISSUE',
+                  'LABOUR_QR_SCAN',
+                  'EMPLOYEE_DIRECTORY_VIEW',
+                  'EMPLOYEE_PROFILE_UPDATE'
+                )
+              )
+              OR (
+                ${category}::"DepartmentCategory" = 'SITE_ENGINEERING'
+                AND "key" IN (
+                  'LABOUR_RECORD_CREATE',
+                  'EMPLOYEE_DIRECTORY_VIEW',
+                  'EMPLOYEE_PROFILE_UPDATE'
+                )
+              )
             )
           ON CONFLICT ("companyId", "departmentId", "operationKey") DO NOTHING`,
     },

@@ -1862,7 +1862,7 @@ export class LeaveService {
     id: string,
     input: ResubmitLeaveRequestInput,
   ): Promise<LeaveRequestWithDetails> {
-    await this.authorizer.assertPermission(actor.actorId, LEAVE_APPLY, companyTarget(companyId));
+    await this.assertAnyScope(actor.actorId, LEAVE_APPLY, companyId);
 
     return this.uow.run(async (repos) => {
       const existing = await repos.requests.findById(companyId, id);

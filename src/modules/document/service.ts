@@ -143,6 +143,24 @@ export class DocumentService {
    * reconcile() sweeps stale UPLOADING rows and rejected objects.
    */
   async upload(actor: ActorContext, companyId: string, input: UploadInput): Promise<Document> {
+    return this.uploadInternal(actor, companyId, input, true);
+  }
+
+  /** Upload for domain services that independently authorize access (e.g. LabourService.uploadLabourPhoto). */
+  async uploadPreAuthorized(
+    actor: ActorContext,
+    companyId: string,
+    input: UploadInput,
+  ): Promise<Document> {
+    return this.uploadInternal(actor, companyId, input, false);
+  }
+
+  private async uploadInternal(
+    actor: ActorContext,
+    companyId: string,
+    input: UploadInput,
+    requirePermission: boolean,
+  ): Promise<Document> {
     if (input.body.length > this.deps.maxBytes) {
       throw new DocumentTooLargeError(input.body.length, this.deps.maxBytes);
     }
@@ -153,7 +171,9 @@ export class DocumentService {
     const doc = await this.deps.uow.run(async (repos) => {
       // Validate + authorize AT the captured scope — not just company.
       const target = await this.validateUploadScope(repos, companyId, scope);
-      await this.deps.authorizer.assertPermission(actor.actorId, DOCUMENT_UPLOAD, target);
+      if (requirePermission) {
+        await this.deps.authorizer.assertPermission(actor.actorId, DOCUMENT_UPLOAD, target);
+      }
       const d = await repos.documents.create({
         companyId,
         storageKey,

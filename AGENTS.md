@@ -94,3 +94,8 @@ docker compose up -d      # local PostgreSQL + Redis (see docker-compose.yml)
 - **Centralized Error Handling:** Uniform API error envelopes via custom `AppError` subclasses.
 - **Dependency Injection:** Inject repositories and services into factories and route handlers for testability.
 - **Strict Type Safety:** TypeScript strict mode with zero unchecked `any` types.
+
+## Client Surface & Role Split (API Docs & Filtering)
+
+- **Admin Panel (Web):** Used by `ADMIN` (`COMPANY_OWNER`), `HO_ADMIN`, `FINANCE` (`FINANCE_MANAGER`, `FINANCE_STAFF`), `PI` (`PROJECT_INCHARGE`), and `PD` (`PROJECT_DIRECTOR`). When asked for **Admin APIs**, scope docs/endpoints to these roles.
+- **Mobile App (Flutter):** Used by `SAFETY`, `SITE_ENGINEER`, and other field/employee roles. When asked for **Mobile APIs**, scope docs/endpoints to these field/self-service roles and exclude Admin-panel setup/management APIs.

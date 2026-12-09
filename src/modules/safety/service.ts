@@ -46,6 +46,7 @@ import {
 } from './types.js';
 
 const LEADERSHIP_KEYS = ['PROJECT_DIRECTOR', 'PROJECT_INCHARGE'] as const;
+const UNRESTRICTED_ROLE_KEYS = ['COMPANY_OWNER', 'HO_ADMIN', 'FINANCE_MANAGER'] as const;
 
 export class SafetyService {
   constructor(
@@ -65,7 +66,7 @@ export class SafetyService {
     const isOwner = await repos.access.hasRoleAssignment(
       companyId,
       actor.actorId,
-      ['COMPANY_OWNER'],
+      UNRESTRICTED_ROLE_KEYS,
       new Date(),
     );
     const employee = await repos.employees.findByPrincipal(companyId, actor.actorId);

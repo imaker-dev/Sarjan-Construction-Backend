@@ -128,6 +128,8 @@ const TITLES: Record<string, (s: Record<string, string>) => string> = {
   WALLET_DOCUMENT_LINKED: () => 'Wallet evidence linked',
   WALLET_REVERSAL_REQUESTED: () => 'Reversal requested',
   WALLET_ENTRY_REVERSED: () => 'Ledger entry reversed',
+  TVT_REMINDER_DUE: (s) =>
+    `TVT Reminder: ${s.title ?? 'Toolbox Talk'} at ${s.siteName ?? 'site'} in ${s.leadMinutes ?? '15'} mins (${s.tvtTime ?? ''})`.trim(),
 };
 
 function titleFor(eventType: string, summary: Record<string, string>): string {

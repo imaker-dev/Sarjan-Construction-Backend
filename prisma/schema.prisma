@@ -160,6 +160,8 @@ model Company {
   labourProfiles          LabourProfile[]
   labourCards             LabourCard[]
   labourCardCounter       LabourCardCounter?
+  tvtReminders            TvtReminder[]
+  tvtReminderDispatches   TvtReminderDispatch[]
 }
 
 model HeadOffice {
@@ -280,6 +282,7 @@ model Project {
   safetyInspections       SafetyInspection[]
   safetyCorrectiveActions SafetyCorrectiveAction[]
   labourEngagements       LabourEngagement[]
+  tvtReminders            TvtReminder[]
 
   @@unique([companyId, code])
   // Referenced by Site's composite FK (projectId, companyId).
@@ -361,6 +364,7 @@ model Site {
   safetyInspections       SafetyInspection[]
   safetyCorrectiveActions SafetyCorrectiveAction[]
   labourEngagements       LabourEngagement[]
+  tvtReminders            TvtReminder[]
 
   // Site codes are unique within a project (approved decision).
   @@unique([projectId, code])
@@ -4095,8 +4099,82 @@ model LabourCard {
   company  Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
   employee Employee @relation(fields: [employeeId, companyId], references: [id, companyId], onDelete: Restrict)
 
-  @@unique([companyId, cardSerialNo])
   @@unique([id, companyId])
   @@unique([qrValue])
+  // Active serial uniqueness is enforced via partial unique index WHERE status = 'ACTIVE'
+  // so REPLACED/REVOKED card history rows can retain the worker's stable Labour ID serial.
+  @@index([companyId, cardSerialNo])
   @@index([companyId, employeeId, status])
+}
+
+// ---------------------------------------------------------------------------
+// TVT Reminders (PI schedules advance reminders for Safety & Site Engineers)
+// ---------------------------------------------------------------------------
+
+enum TvtReminderScheduleType {
+  RECURRING_DAILY
+  ONE_TIME
+}
+
+enum TvtReminderStatus {
+  ACTIVE
+  PAUSED
+  COMPLETED
+  ARCHIVED
+}
+
+enum TvtReminderDispatchStatus {
+  SENT
+  SKIPPED_HOLIDAY
+  SKIPPED_TVT_LOGGED
+  SKIPPED_INACTIVE_SITE
+}
+
+model TvtReminder {
+  id                         String                  @id @default(uuid()) @db.Uuid
+  companyId                  String                  @db.Uuid
+  projectId                  String                  @db.Uuid
+  siteId                     String                  @db.Uuid
+  title                      String                  @db.VarChar(200)
+  notes                      String?                 @db.VarChar(1000)
+  scheduleType               TvtReminderScheduleType @default(RECURRING_DAILY)
+  scheduledDate              String?                 @db.VarChar(10)
+  daysOfWeek                 Int[]                   @default([1, 2, 3, 4, 5, 6])
+  tvtTime                    String                  @db.VarChar(5)
+  leadMinutes                Int                     @default(15)
+  timezone                   String                  @default("Asia/Kolkata") @db.VarChar(60)
+  targetDepartmentCategories DepartmentCategory[]    @default([SAFETY])
+  targetRoleKeys             String[]                @default(["SITE_ENGINEER"])
+  targetEmployeeIds          String[]                @default([]) @db.Uuid
+  status                     TvtReminderStatus       @default(ACTIVE)
+  lastDispatchedDate         String?                 @db.VarChar(10)
+  createdByPrincipalId       String                  @db.Uuid
+  version                    Int                     @default(0)
+  createdAt                  DateTime                @default(now()) @db.Timestamptz
+  updatedAt                  DateTime                @updatedAt @db.Timestamptz
+
+  company    Company               @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  project    Project               @relation(fields: [projectId, companyId], references: [id, companyId], onDelete: Restrict)
+  site       Site                  @relation(fields: [siteId, companyId], references: [id, companyId], onDelete: Restrict)
+  dispatches TvtReminderDispatch[]
+
+  @@unique([id, companyId])
+  @@index([companyId, siteId, status, id])
+  @@index([status, scheduleType])
+}
+
+model TvtReminderDispatch {
+  id             String                    @id @default(uuid()) @db.Uuid
+  companyId      String                    @db.Uuid
+  reminderId     String                    @db.Uuid
+  businessDate   String                    @db.VarChar(10)
+  status         TvtReminderDispatchStatus
+  recipientCount Int                       @default(0)
+  dispatchedAt   DateTime                  @default(now()) @db.Timestamptz
+
+  company  Company     @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  reminder TvtReminder @relation(fields: [reminderId, companyId], references: [id, companyId], onDelete: Cascade)
+
+  @@unique([reminderId, businessDate])
+  @@index([companyId, businessDate])
 }

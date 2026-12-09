@@ -117,6 +117,10 @@ export interface LabourRepos {
       name: string;
       status: string;
     } | null>;
+    findByIds?: (
+      companyId: string,
+      siteIds: readonly string[],
+    ) => Promise<Map<string, { id: string; code: string; name: string }>>;
   };
   departments: {
     findById(
@@ -174,7 +178,7 @@ export interface LabourRepos {
     listActiveScopeIds(
       companyId: string,
       employeeId: string,
-    ): Promise<{ projectIds: string[]; siteIds: string[] }>;
+    ): Promise<{ projectIds: string[]; siteIds: string[]; companyWide?: boolean }>;
     /** Batched variant of listActiveScopeIds — one query for many employees,
      * used by the returning-worker lookup to stay bounded in candidate count. */
     listActiveScopeIdsForEmployees(
@@ -182,6 +186,33 @@ export interface LabourRepos {
       employeeIds: readonly string[],
     ): Promise<Map<string, { projectIds: string[]; siteIds: string[] }>>;
     findPhotoDocumentId(companyId: string, employeeId: string): Promise<string | null>;
+    findPhotoDocumentIds?: (
+      companyId: string,
+      employeeIds: readonly string[],
+    ) => Promise<Map<string, string>>;
+    findSummaryByIds?: (
+      companyId: string,
+      employeeIds: readonly string[],
+    ) => Promise<
+      Map<
+        string,
+        {
+          id: string;
+          employeeCode: string;
+          displayName: string;
+          status: string;
+          tradeCategory: string | null;
+          designation: string | null;
+          contactPhone: string | null;
+        }
+      >
+    >;
+    attachPhotoDocument?: (
+      companyId: string,
+      employeeId: string,
+      documentId: string,
+      title: string,
+    ) => Promise<{ id: string }>;
   };
   access: {
     hasRoleAssignment(
@@ -196,6 +227,11 @@ export interface LabourRepos {
       roleKeys: readonly string[],
       at: Date,
     ): Promise<string[]>;
+    listAssignedSiteIds?: (
+      companyId: string,
+      principalId: string,
+      at: Date,
+    ) => Promise<string[]>;
     /** SITE-scoped PI assignment wins over PROJECT-scoped; resolves principal
      * to the same-company Employee id. Returns null when no PI is assigned. */
     findSitePiEmployeeId(
@@ -207,6 +243,10 @@ export interface LabourRepos {
   };
   contractors: {
     findById(companyId: string, id: string): Promise<Contractor | null>;
+    findByIds?: (
+      companyId: string,
+      ids: readonly string[],
+    ) => Promise<Map<string, { id: string; name: string; type: string }>>;
     create(data: CreateContractorRecord): Promise<Contractor>;
     list(
       companyId: string,

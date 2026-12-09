@@ -6,6 +6,7 @@ import type { LabourService } from './service.js';
 import type { CreateEngagementInput, RegisterLabourInput } from './service.js';
 import { renderLabourCardPdf } from './card-pdf.js';
 import type { LabourEngagementSource } from './types.js';
+import { LabourValidationError } from './errors.js';
 
 const actorOf = (r: FastifyRequest): ActorContext => ({
   actorId: (r.principal as { actorId: string }).actorId,
@@ -232,6 +233,16 @@ const ScanBody = Type.Object(
   { additionalProperties: false },
 );
 
+const PhotoQuery = Type.Object(
+  {
+    companyId: Type.Optional(Uuid),
+    doc: Type.Optional(Uuid),
+    exp: Type.Optional(Type.String()),
+    sig: Type.Optional(Type.String()),
+  },
+  { additionalProperties: false },
+);
+
 const EngagementListQuery = Type.Object({
   cursor: Type.Optional(Uuid),
   limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
@@ -351,6 +362,67 @@ export function labourRoutes(service: LabourService) {
           (req.params as { id: string }).id,
           req.body as Parameters<LabourService['patchLabour']>[3],
         ),
+    );
+
+    app.post(
+      '/labours/:id/photo',
+      { schema: { tags: ['Labour'], params: IdParams }, ...guarded },
+      async (req, reply) => {
+        if (!req.isMultipart()) {
+          throw new LabourValidationError('file', 'multipart/form-data required for photo upload');
+        }
+        const part = await req.file();
+        if (!part) {
+          throw new LabourValidationError('file', 'file is required');
+        }
+        const buffer = await part.toBuffer();
+        const fields = part.fields as Record<string, { value?: string } | undefined>;
+        const title = fields.title?.value;
+        const res = await service.uploadLabourPhoto(
+          actorOf(req),
+          companyIdOf(req),
+          (req.params as { id: string }).id,
+          {
+            body: buffer,
+            fileName: part.filename,
+            declaredContentType: part.mimetype,
+            ...(title !== undefined ? { title } : {}),
+          },
+        );
+        return reply.code(201).send(res);
+      },
+    );
+
+    app.get(
+      '/labours/:id/photo',
+      {
+        schema: { tags: ['Labour'], params: IdParams, querystring: PhotoQuery },
+        preHandler: async (req) => {
+          const q = req.query as { sig?: string } | undefined;
+          if (typeof q?.sig === 'string' && q.sig.length > 0) return;
+          await app.authenticate(req);
+          await app.tenantCompanyGuard(req);
+        },
+      },
+      async (req, reply) => {
+        const q = req.query as { companyId?: string; doc?: string; exp?: string; sig?: string };
+        const id = (req.params as { id: string }).id;
+        const photo =
+          typeof q.sig === 'string' && q.sig.length > 0
+            ? await service.getSignedLabourPhoto({
+                companyId: q.companyId ?? '',
+                employeeId: id,
+                documentId: q.doc ?? '',
+                exp: Number(q.exp ?? ''),
+                sig: q.sig,
+              })
+            : await service.getLabourPhoto(actorOf(req), companyIdOf(req), id);
+        return reply
+          .header('content-type', photo.contentType)
+          .header('content-disposition', `inline; filename="${photo.fileName}"`)
+          .header('cache-control', 'private, max-age=300')
+          .send(photo.stream);
+      },
     );
 
     // --------------------------------------------------------- Engagements

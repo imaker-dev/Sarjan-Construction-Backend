@@ -1,5 +1,7 @@
 import { randomBytes } from 'node:crypto';
-import { ForbiddenError } from '../../common/errors/app-error.js';
+import type { Readable } from 'node:stream';
+import { ForbiddenError, UnauthorizedError } from '../../common/errors/app-error.js';
+import type { SignedPhotoParams } from './photo-url.js';
 import { auditEntry } from '../organization/service.js';
 import type { ActorContext } from '../organization/types.js';
 import {
@@ -31,6 +33,7 @@ import {
 } from './types.js';
 
 const LEADERSHIP_KEYS = ['PROJECT_DIRECTOR', 'PROJECT_INCHARGE'] as const;
+const UNRESTRICTED_ROLE_KEYS = ['COMPANY_OWNER', 'HO_ADMIN', 'FINANCE_MANAGER'] as const;
 
 const DIRECTORY_OPS = [
   OP_EMPLOYEE_DIRECTORY_VIEW,
@@ -136,7 +139,46 @@ export class LabourService {
     /** Optional photo loader for card PDF rendering — already tenant/scope
      * validated by the caller (DocumentService.getRawStream). */
     private readonly loadPhoto?: (companyId: string, documentId: string) => Promise<Buffer | null>,
+    /** Optional photo uploader for POST /labours/:id/photo. */
+    private readonly uploadPhotoDocument?: (
+      actor: ActorContext,
+      companyId: string,
+      file: { body: Buffer; fileName: string; declaredContentType?: string; siteId: string },
+    ) => Promise<{
+      id: string;
+      originalFileName: string;
+      contentType: string | null;
+      sizeBytes: number;
+    }>,
+    /** Optional photo stream loader for GET /labours/:id/photo. */
+    private readonly loadPhotoStream?: (
+      companyId: string,
+      documentId: string,
+    ) => Promise<{ contentType: string; fileName: string; stream: Readable } | null>,
+    /** Optional signed photo URL builder for list/detail/card/scan responses. */
+    private readonly signPhotoUrl?: (params: {
+      companyId: string;
+      employeeId: string;
+      documentId: string;
+    }) => string,
+    /** Optional signed photo URL verifier for GET /labours/:id/photo?sig=... */
+    private readonly verifyPhotoUrl?: (params: SignedPhotoParams) => boolean,
   ) {}
+
+  private buildPhotoFields(
+    companyId: string,
+    employeeId: string,
+    photoDocumentId: string | null,
+  ): { photoDocumentId: string | null; photoUrl: string | null } {
+    if (photoDocumentId === null) {
+      return { photoDocumentId: null, photoUrl: null };
+    }
+    const photoUrl =
+      this.signPhotoUrl !== undefined
+        ? this.signPhotoUrl({ companyId, employeeId, documentId: photoDocumentId })
+        : `/api/v1/labours/${employeeId}/photo`;
+    return { photoDocumentId, photoUrl };
+  }
 
   // ------------------------------------------------------------- auth helpers
 
@@ -171,7 +213,7 @@ export class LabourService {
     const isOwner = await repos.access.hasRoleAssignment(
       companyId,
       actor.actorId,
-      ['COMPANY_OWNER'],
+      UNRESTRICTED_ROLE_KEYS,
       new Date(),
     );
     const employee = await repos.employees.findByPrincipal(companyId, actor.actorId);
@@ -208,6 +250,25 @@ export class LabourService {
     }
   }
 
+  private async requirePhotoOrSiteEngineer(
+    repos: LabourRepos,
+    actor: ActorContext,
+    companyId: string,
+    access: ActorAccess,
+    allowedOps: readonly string[],
+  ): Promise<void> {
+    if (access.isOwner || allowedOps.some((k) => access.ops.has(k))) return;
+    const isSiteEngineer = await repos.access.hasRoleAssignment(
+      companyId,
+      actor.actorId,
+      ['SITE_ENGINEER'],
+      new Date(),
+    );
+    if (!isSiteEngineer) {
+      this.requireAnyOperation(access, allowedOps);
+    }
+  }
+
   private getActorBoundary(
     repos: LabourRepos,
     actor: ActorContext,
@@ -234,9 +295,16 @@ export class LabourService {
     const projectIds = new Set(
       await repos.access.listAssignedProjectIds(companyId, actor.actorId, LEADERSHIP_KEYS, now),
     );
-    const siteIds = new Set<string>();
+    const siteIds = new Set<string>(
+      repos.access.listAssignedSiteIds !== undefined
+        ? await repos.access.listAssignedSiteIds(companyId, actor.actorId, now)
+        : [],
+    );
     if (access.employeeId !== null) {
       const deptScopes = await repos.employees.listActiveScopeIds(companyId, access.employeeId);
+      if (deptScopes.companyWide === true) {
+        return { unrestricted: true, projectIds: [], siteIds: [] };
+      }
       for (const pid of deptScopes.projectIds) projectIds.add(pid);
       for (const sid of deptScopes.siteIds) siteIds.add(sid);
     }
@@ -254,6 +322,7 @@ export class LabourService {
     if (site === null) throw new LabourEntityNotFoundError('Site');
     if (access.isOwner) return site;
     const boundary = await this.getActorBoundary(repos, actor, companyId, access);
+    if (boundary.unrestricted) return site;
     if (!boundary.siteIds.includes(site.id) && !boundary.projectIds.includes(site.projectId)) {
       throw new ForbiddenError('ACCESS_DENIED', 'Insufficient permission for this site scope');
     }
@@ -269,6 +338,7 @@ export class LabourService {
   ): Promise<void> {
     if (access.isOwner) return;
     const boundary = await this.getActorBoundary(repos, actor, companyId, access);
+    if (boundary.unrestricted) return;
     if (
       !boundary.siteIds.includes(record.siteId) &&
       !boundary.projectIds.includes(record.projectId)
@@ -816,10 +886,25 @@ export class LabourService {
     actor: ActorContext,
     companyId: string,
     filter: LabourListFilter,
-  ): Promise<LabourPage<LabourEngagement>> {
+  ): Promise<
+    LabourPage<
+      LabourEngagement & {
+        employeeCode: string | null;
+        displayName: string | null;
+        contactPhone: string | null;
+        employeeStatus: string | null;
+        designation: string | null;
+        site: { id: string; code: string; name: string } | null;
+        contractor: { id: string; name: string; type: string } | null;
+        photoDocumentId: string | null;
+        photoUrl: string | null;
+      }
+    >
+  > {
     return this.uow.read(async (repos) => {
       const access = await this.resolveActor(repos, actor, companyId);
       this.requireAnyOperation(access, DIRECTORY_OPS);
+      const canViewSensitive = access.isOwner || access.ops.has(OP_LABOUR_SENSITIVE_VIEW);
       const boundary = await this.getActorBoundary(repos, actor, companyId, access);
       if (
         !boundary.unrestricted &&
@@ -828,12 +913,53 @@ export class LabourService {
       ) {
         return { items: [], nextCursor: null };
       }
-      return repos.engagements.list(companyId, {
+      const page = await repos.engagements.list(companyId, {
         ...filter,
         ...(boundary.unrestricted
           ? {}
           : { allowedProjectIds: boundary.projectIds, allowedSiteIds: boundary.siteIds }),
       });
+      const employeeIds = [...new Set(page.items.map((item) => item.employeeId))];
+      const siteIds = [...new Set(page.items.map((item) => item.siteId))];
+      const contractorIds = [
+        ...new Set(page.items.map((item) => item.contractorId).filter((id): id is string => id !== null)),
+      ];
+      const [photoMap, employeeMap, siteMap, contractorMap] = await Promise.all([
+        employeeIds.length > 0 && repos.employees.findPhotoDocumentIds !== undefined
+          ? repos.employees.findPhotoDocumentIds(companyId, employeeIds)
+          : Promise.resolve(new Map<string, string>()),
+        employeeIds.length > 0 && repos.employees.findSummaryByIds !== undefined
+          ? repos.employees.findSummaryByIds(companyId, employeeIds)
+          : Promise.resolve(new Map()),
+        siteIds.length > 0 && repos.sites.findByIds !== undefined
+          ? repos.sites.findByIds(companyId, siteIds)
+          : Promise.resolve(new Map()),
+        contractorIds.length > 0 && repos.contractors.findByIds !== undefined
+          ? repos.contractors.findByIds(companyId, contractorIds)
+          : Promise.resolve(new Map()),
+      ]);
+      return {
+        items: page.items.map((item) => {
+          const emp = employeeMap.get(item.employeeId);
+          return {
+            ...item,
+            employeeCode: emp?.employeeCode ?? null,
+            displayName: emp?.displayName ?? null,
+            contactPhone: emp
+              ? canViewSensitive
+                ? emp.contactPhone
+                : maskPhone(emp.contactPhone)
+              : null,
+            employeeStatus: emp?.status ?? null,
+            designation: emp?.designation ?? null,
+            site: siteMap.get(item.siteId) ?? null,
+            contractor:
+              item.contractorId !== null ? (contractorMap.get(item.contractorId) ?? null) : null,
+            ...this.buildPhotoFields(companyId, item.employeeId, photoMap.get(item.employeeId) ?? null),
+          };
+        }),
+        nextCursor: page.nextCursor,
+      };
     });
   }
 
@@ -855,11 +981,47 @@ export class LabourService {
       if (current === null) throw new LabourEntityNotFoundError('LabourEngagement');
       await this.assertRecordScope(repos, actor, companyId, current, access);
       const card = await repos.cards.findActiveForEmployee(companyId, employeeId);
+      const photoDocumentId = await repos.employees.findPhotoDocumentId(companyId, employeeId);
+      const photoFields = this.buildPhotoFields(companyId, employee.id, photoDocumentId);
+      const engSiteIds = [...new Set(engagements.items.map((e) => e.siteId))];
+      const engContractorIds = [
+        ...new Set(
+          engagements.items.map((e) => e.contractorId).filter((id): id is string => id !== null),
+        ),
+      ];
+      const [siteMap, contractorMap] = await Promise.all([
+        engSiteIds.length > 0 && repos.sites.findByIds !== undefined
+          ? repos.sites.findByIds(companyId, engSiteIds)
+          : Promise.resolve(new Map()),
+        engContractorIds.length > 0 && repos.contractors.findByIds !== undefined
+          ? repos.contractors.findByIds(companyId, engContractorIds)
+          : Promise.resolve(new Map()),
+      ]);
       const canViewSensitive = access.isOwner || access.ops.has(OP_LABOUR_SENSITIVE_VIEW);
       const profile = canViewSensitive
         ? await repos.profiles.findForEmployee(companyId, employeeId)
         : null;
+      const contactPhone = canViewSensitive
+        ? employee.contactPhone
+        : maskPhone(employee.contactPhone);
+      const contactEmail = canViewSensitive ? employee.contactEmail : null;
+      const currentSite = siteMap.get(current.siteId) ?? null;
+      const currentContractor =
+        current.contractorId !== null ? (contractorMap.get(current.contractorId) ?? null) : null;
       return {
+        id: employee.id,
+        employeeId: employee.id,
+        employeeCode: employee.employeeCode,
+        displayName: employee.displayName,
+        contactPhone,
+        contactEmail,
+        status: employee.status,
+        tradeCategory: employee.tradeCategory,
+        designation: employee.designation,
+        joiningDate: employee.joiningDate,
+        site: currentSite,
+        contractor: currentContractor,
+        ...photoFields,
         employee: {
           id: employee.id,
           employeeCode: employee.employeeCode,
@@ -868,11 +1030,16 @@ export class LabourService {
           tradeCategory: employee.tradeCategory,
           designation: employee.designation,
           joiningDate: employee.joiningDate,
-          contactPhone: canViewSensitive ? employee.contactPhone : maskPhone(employee.contactPhone),
-          contactEmail: canViewSensitive ? employee.contactEmail : null,
+          contactPhone,
+          contactEmail,
           version: employee.version,
+          ...photoFields,
         },
-        engagements: engagements.items,
+        engagements: engagements.items.map((e) => ({
+          ...e,
+          site: siteMap.get(e.siteId) ?? null,
+          contractor: e.contractorId !== null ? (contractorMap.get(e.contractorId) ?? null) : null,
+        })),
         card:
           card !== null
             ? {
@@ -881,6 +1048,7 @@ export class LabourService {
                 status: card.status,
                 issuedAt: card.issuedAt,
                 version: card.version,
+                ...photoFields,
               }
             : null,
         ...(canViewSensitive
@@ -1308,6 +1476,135 @@ export class LabourService {
     });
   }
 
+  async uploadLabourPhoto(
+    actor: ActorContext,
+    companyId: string,
+    employeeId: string,
+    file: { body: Buffer; fileName: string; declaredContentType?: string; title?: string },
+  ): Promise<{
+    employeeId: string;
+    employeeDocumentId: string;
+    documentId: string;
+    fileName: string;
+    contentType: string | null;
+    sizeBytes: number;
+  }> {
+    const ALLOWED_PHOTO_MIMES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
+    const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
+    if (file.body.length === 0) {
+      throw new LabourValidationError('file', 'photo file must not be empty');
+    }
+    if (file.body.length > MAX_PHOTO_BYTES) {
+      throw new LabourValidationError('file', 'photo must be 5 MB or smaller');
+    }
+    const mime = file.declaredContentType?.toLowerCase().trim() ?? '';
+    if (!ALLOWED_PHOTO_MIMES.has(mime)) {
+      throw new LabourValidationError('file', 'only JPEG, PNG, and WebP images are allowed');
+    }
+    if (!this.uploadPhotoDocument) {
+      throw new LabourValidationError('photo', 'photo upload service is not configured');
+    }
+
+    const { siteId } = await this.uow.read(async (repos) => {
+      const access = await this.resolveActor(repos, actor, companyId);
+      await this.requirePhotoOrSiteEngineer(repos, actor, companyId, access, [
+        OP_LABOUR_RECORD_CREATE,
+        OP_EMPLOYEE_PROFILE_UPDATE,
+      ]);
+      const employee = await repos.employees.findById(companyId, employeeId);
+      if (employee === null) throw new LabourEntityNotFoundError('Employee');
+      const current = await repos.engagements.findCurrentForEmployee(companyId, employeeId);
+      if (current === null) throw new LabourEntityNotFoundError('LabourEngagement');
+      await this.assertRecordScope(repos, actor, companyId, current, access);
+      return { siteId: current.siteId };
+    });
+
+    const uploaded = await this.uploadPhotoDocument(actor, companyId, {
+      body: file.body,
+      fileName: file.fileName,
+      ...(file.declaredContentType !== undefined
+        ? { declaredContentType: file.declaredContentType }
+        : {}),
+      siteId,
+    });
+
+    const title = file.title?.trim() && file.title.trim().length > 0 ? file.title.trim() : 'Worker Photo';
+    const linked = await this.uow.run(async (repos) => {
+      if (!repos.employees.attachPhotoDocument) {
+        throw new LabourValidationError('photo', 'photo attachment repository is not configured');
+      }
+      const doc = await repos.employees.attachPhotoDocument(
+        companyId,
+        employeeId,
+        uploaded.id,
+        title,
+      );
+      await repos.audit.record(
+        auditEntry(actor, {
+          action: 'LABOUR_PHOTO_UPDATED',
+          entityType: 'EMPLOYEE_DOCUMENT',
+          entityId: doc.id,
+          companyId,
+          metadata: { employeeId, documentId: uploaded.id },
+        }),
+      );
+      return doc;
+    });
+
+    return {
+      employeeId,
+      employeeDocumentId: linked.id,
+      documentId: uploaded.id,
+      fileName: uploaded.originalFileName,
+      contentType: uploaded.contentType,
+      sizeBytes: uploaded.sizeBytes,
+    };
+  }
+
+  async getLabourPhoto(
+    actor: ActorContext,
+    companyId: string,
+    employeeId: string,
+  ): Promise<{ contentType: string; fileName: string; stream: Readable }> {
+    const photoDocumentId = await this.uow.read(async (repos) => {
+      const access = await this.resolveActor(repos, actor, companyId);
+      await this.requirePhotoOrSiteEngineer(repos, actor, companyId, access, [
+        ...DIRECTORY_OPS,
+        OP_LABOUR_CARD_ISSUE,
+      ]);
+      const employee = await repos.employees.findById(companyId, employeeId);
+      if (employee === null) throw new LabourEntityNotFoundError('Employee');
+      const current = await repos.engagements.findCurrentForEmployee(companyId, employeeId);
+      if (current === null) throw new LabourEntityNotFoundError('LabourEngagement');
+      await this.assertRecordScope(repos, actor, companyId, current, access);
+      return repos.employees.findPhotoDocumentId(companyId, employeeId);
+    });
+    if (photoDocumentId === null || !this.loadPhotoStream) {
+      throw new LabourEntityNotFoundError('LabourPhoto');
+    }
+    const loaded = await this.loadPhotoStream(companyId, photoDocumentId);
+    if (loaded === null) {
+      throw new LabourEntityNotFoundError('LabourPhoto');
+    }
+    return loaded;
+  }
+
+  async getSignedLabourPhoto(
+    params: SignedPhotoParams,
+  ): Promise<{ contentType: string; fileName: string; stream: Readable }> {
+    if (this.verifyPhotoUrl === undefined || !this.verifyPhotoUrl(params)) {
+      throw new UnauthorizedError('INVALID_PHOTO_SIGNATURE', 'Signed photo URL is invalid or expired');
+    }
+    if (!this.loadPhotoStream) {
+      throw new LabourEntityNotFoundError('LabourPhoto');
+    }
+    const loaded = await this.loadPhotoStream(params.companyId, params.documentId);
+    if (loaded === null) {
+      throw new LabourEntityNotFoundError('LabourPhoto');
+    }
+    return loaded;
+  }
+
   // -------------------------------------------------------------------- cards
 
   async issueCard(
@@ -1316,7 +1613,13 @@ export class LabourService {
     employeeId: string,
     input: { reason?: string },
   ): Promise<{
-    card: { id: string; cardSerialNo: string; qrValue: string };
+    card: {
+      id: string;
+      cardSerialNo: string;
+      qrValue: string;
+      photoDocumentId: string | null;
+      photoUrl: string | null;
+    };
     replacedCardId: string | null;
   }> {
     return this.uow.run(async (repos) => {
@@ -1385,10 +1688,16 @@ export class LabourService {
           statusAfter: 'ACTIVE',
         }),
       );
+      const photoDocumentId = await repos.employees.findPhotoDocumentId(companyId, employeeId);
       // qrValue is returned once at issuance so the operator can reprint the
       // card; it is an opaque lookup identifier, never a credential.
       return {
-        card: { id: card.id, cardSerialNo: card.cardSerialNo, qrValue: card.qrValue },
+        card: {
+          id: card.id,
+          cardSerialNo: card.cardSerialNo,
+          qrValue: card.qrValue,
+          ...this.buildPhotoFields(companyId, employeeId, photoDocumentId),
+        },
         replacedCardId,
       };
     });
@@ -1448,12 +1757,14 @@ export class LabourService {
       );
       if (currentEngagement === null) throw new LabourEntityNotFoundError('LabourEngagement');
       await this.assertRecordScope(repos, actor, companyId, currentEngagement, access);
+      const photoDocumentId = await repos.employees.findPhotoDocumentId(companyId, employeeId);
       return {
         id: card.id,
         cardSerialNo: card.cardSerialNo,
         status: card.status,
         issuedAt: card.issuedAt,
         version: card.version,
+        ...this.buildPhotoFields(companyId, employeeId, photoDocumentId),
       };
     });
   }
@@ -1594,6 +1905,7 @@ export class LabourService {
     projectId: string | null;
     contractor: { id: string; name: string; type: string } | null;
     photoDocumentId: string | null;
+    photoUrl: string | null;
     allowedActions: string[];
   }> {
     const qrValue = input.qrValue.trim();
@@ -1627,6 +1939,7 @@ export class LabourService {
       projectId: string | null;
       contractor: { id: string; name: string; type: string } | null;
       photoDocumentId: string | null;
+      photoUrl: string | null;
       allowedActions: string[];
     }
     // Read path: the lookup pins no transaction connection. Audit writes run
@@ -1700,7 +2013,7 @@ export class LabourService {
           contractor !== null
             ? { id: contractor.id, name: contractor.name, type: contractor.type }
             : null,
-        photoDocumentId,
+        ...this.buildPhotoFields(companyId, card.employeeId, photoDocumentId),
         allowedActions,
       };
     });

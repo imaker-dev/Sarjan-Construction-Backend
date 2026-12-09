@@ -32,6 +32,11 @@ WHERE "key" = 'SAFETY_INDUCTION_RECORD';
 
 -- 2) Remove never-implemented observation keys (no endpoints reference them;
 --    superseded by the canonical hazard/incident flow).
+--    Clean up referencing DepartmentOperation / EmployeeOperation rows first (ON DELETE RESTRICT).
+DELETE FROM "EmployeeOperation"
+WHERE "operationKey" IN ('SAFETY_OBSERVATION_CREATE', 'SAFETY_OBSERVATION_VIEW');
+DELETE FROM "DepartmentOperation"
+WHERE "operationKey" IN ('SAFETY_OBSERVATION_CREATE', 'SAFETY_OBSERVATION_VIEW');
 DELETE FROM "OperationCatalogueEntry"
 WHERE "key" IN ('SAFETY_OBSERVATION_CREATE', 'SAFETY_OBSERVATION_VIEW');
 

@@ -145,7 +145,7 @@ export class FinanceService {
     const isOwner = await repos.access.hasRoleAssignment(
       companyId,
       actor.actorId,
-      ['COMPANY_OWNER'],
+      ['COMPANY_OWNER', 'HO_ADMIN', 'FINANCE_MANAGER'],
       new Date(),
     );
     if (isOwner) return;
@@ -167,7 +167,12 @@ export class FinanceService {
       const ops = await this.resolveOperations(companyId, employee.id);
       if (ops.includes(operationKey)) return true;
     }
-    return repos.access.hasRoleAssignment(companyId, actor.actorId, ['COMPANY_OWNER'], new Date());
+    return repos.access.hasRoleAssignment(
+      companyId,
+      actor.actorId,
+      ['COMPANY_OWNER', 'HO_ADMIN', 'FINANCE_MANAGER'],
+      new Date(),
+    );
   }
 
   private async assertProject(

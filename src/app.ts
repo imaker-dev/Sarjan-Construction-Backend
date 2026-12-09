@@ -60,6 +60,8 @@ import { AttendanceService } from './modules/attendance/service.js';
 import { attendanceRoutes } from './modules/attendance/routes.js';
 import { PrismaAttendanceUnitOfWork } from './modules/attendance/repository.js';
 import { AttendanceWorker } from './modules/attendance/worker.js';
+import { TvtReminderService, PrismaTvtReminderUnitOfWork } from './modules/attendance/tvt-reminder.js';
+import { tvtReminderRoutes } from './modules/attendance/tvt-reminder-routes.js';
 import attendanceWorkerPlugin from './plugins/attendance-worker.js';
 import { LeaveService } from './modules/leave/service.js';
 import { leaveRoutes } from './modules/leave/routes.js';
@@ -84,6 +86,10 @@ import { PrismaSafetyUnitOfWork } from './modules/safety/repository.js';
 import { labourRoutes } from './modules/labour/routes.js';
 import { LabourService } from './modules/labour/service.js';
 import { PrismaLabourUnitOfWork } from './modules/labour/repository.js';
+import {
+  buildSignedLabourPhotoUrl,
+  verifySignedLabourPhotoUrl,
+} from './modules/labour/photo-url.js';
 import { walletFundingDecisionHook } from './modules/wallet/decision-hook.js';
 import { MailService } from './modules/mail/service.js';
 import { mailRoutes } from './modules/mail/routes.js';
@@ -1128,6 +1134,14 @@ const OPERATION_DOCS: Record<
     summary: 'Update labour profile fields (optimistic version)',
     permission: 'operation: EMPLOYEE_PROFILE_UPDATE (+LABOUR_SENSITIVE_VIEW for restricted fields)',
   },
+  'POST /labours/:id/photo': {
+    summary: 'Upload or update labour profile photo (multipart/form-data)',
+    permission: 'operation: LABOUR_RECORD_CREATE | EMPLOYEE_PROFILE_UPDATE',
+  },
+  'GET /labours/:id/photo': {
+    summary: 'Stream active labour profile photo',
+    permission: 'operation: EMPLOYEE_DIRECTORY_VIEW | LABOUR_CARD_ISSUE | LABOUR_QR_SCAN',
+  },
   'GET /labours/:id/engagements': {
     summary: 'List a worker’s labour engagement history (paginated)',
     permission: 'operation: EMPLOYEE_DIRECTORY_VIEW',
@@ -1745,6 +1759,15 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
       { scheduleResolver: scheduleService },
     );
   await app.register(attendanceRoutes(attendanceService), { prefix: '/api/v1' });
+  const tvtReminderService = new TvtReminderService(new PrismaTvtReminderUnitOfWork(app.prisma), {
+    hasPermission: (pid: string, key: string, target: ScopeTarget) =>
+      accessControl.hasPermission(pid, key, target),
+    assertPermission: (pid: string, key: string, target: ScopeTarget) =>
+      accessControl.assertPermission(pid, key, target),
+    resolveReadableScopes: (pid: string, key: string, companyId: string) =>
+      accessControl.resolveReadableScopes(pid, key, companyId),
+  });
+  await app.register(tvtReminderRoutes(tvtReminderService), { prefix: '/api/v1' });
   await app.register(attendanceWorkerPlugin, {
     worker: new AttendanceWorker(
       attendanceService,
@@ -1752,6 +1775,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
       (msg, meta) => {
         app.log.info(meta ?? {}, msg);
       },
+      tvtReminderService,
     ),
   });
   await app.register(mailRoutes(mailService), { prefix: '/api/v1' });
@@ -1827,6 +1851,39 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
         }
         return Buffer.concat(chunks);
       },
+      async (actor, companyId, file) => {
+        const uploaded = await documentService.uploadPreAuthorized(actor, companyId, {
+          body: file.body,
+          fileName: file.fileName,
+          declaredContentType: file.declaredContentType,
+          scope: { scopeType: 'SITE', siteId: file.siteId },
+          autoApprove: true,
+        });
+        return {
+          id: uploaded.id,
+          originalFileName: uploaded.originalFileName,
+          contentType: uploaded.contentType,
+          sizeBytes: uploaded.sizeBytes ?? file.body.length,
+        };
+      },
+      async (companyId, documentId) => {
+        try {
+          const got = await documentService.getRawStream(companyId, documentId);
+          return {
+            contentType: got.contentType,
+            fileName: got.fileName,
+            stream: got.stream,
+          };
+        } catch {
+          return null;
+        }
+      },
+      (params) =>
+        buildSignedLabourPhotoUrl(
+          { baseUrl: app.config.APP_BASE_URL, secret: app.config.JWT_SECRET },
+          params,
+        ),
+      (params) => verifySignedLabourPhotoUrl(app.config.JWT_SECRET, params),
     );
   await app.register(labourRoutes(labourService), { prefix: '/api/v1' });
   await app.register(
