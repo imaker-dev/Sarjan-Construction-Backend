@@ -27,6 +27,7 @@ import type {
   TeamScopeRef,
 } from './repository.js';
 import type { ScopeTarget } from '../access-control/service.js';
+import { FINANCE_ROLE_KEYS, SAFETY_ROLE_KEYS } from '../setup/role-templates.js';
 
 export const EMPLOYEE_READ = 'EMPLOYEE_READ';
 export const EMPLOYEE_MANAGE = 'EMPLOYEE_MANAGE';
@@ -487,7 +488,8 @@ export class EmployeeService {
         : filter?.page !== undefined
           ? Math.max(0, (filter.page - 1) * limit)
           : 0;
-    const cursor = !useOffset && filter?.cursor !== undefined ? decodeEmpCursor(filter.cursor) : null;
+    const cursor =
+      !useOffset && filter?.cursor !== undefined ? decodeEmpCursor(filter.cursor) : null;
     const [rows, total] = await this.uow.run(async ({ employees }) => {
       const base = {
         ...(filter?.status !== undefined ? { status: filter.status } : {}),
@@ -496,9 +498,13 @@ export class EmployeeService {
       return Promise.all([
         employees.list(companyId, {
           ...base,
-          ...(useOffset ? { offset, limit } : { ...(cursor !== null ? { cursor } : {}), limit: limit + 1 }),
+          ...(useOffset
+            ? { offset, limit }
+            : { ...(cursor !== null ? { cursor } : {}), limit: limit + 1 }),
         }),
-        typeof employees.count === 'function' ? employees.count(companyId, base) : Promise.resolve(0),
+        typeof employees.count === 'function'
+          ? employees.count(companyId, base)
+          : Promise.resolve(0),
       ]);
     });
     const page = rows.slice(0, limit);
@@ -507,7 +513,8 @@ export class EmployeeService {
     return {
       employees: enriched,
       items: enriched,
-      nextCursor: !useOffset && rows.length > limit && last !== undefined ? encodeEmpCursor(last) : null,
+      nextCursor:
+        !useOffset && rows.length > limit && last !== undefined ? encodeEmpCursor(last) : null,
       pagination: { total: total || enriched.length, limit, offset },
     };
   }
@@ -2275,22 +2282,29 @@ export class EmployeeService {
           changedFields: { endedAt: { before: null, after: 'ended by admin' } },
         }),
       );
-      // Finance-role cascade: if this ended the employee's last effective
-      // membership in an ACTIVE FINANCE department, their FINANCE_* role
-      // assignments stop applying immediately — same transaction, audited.
-      // Other role assignments are untouched.
+      // Placement-gated cascade: if this ended the employee's last effective
+      // membership in an ACTIVE department of a gated category, that
+      // category's role assignments stop applying immediately — same
+      // transaction, audited. Other role assignments are untouched.
       const emp = await employees.findById(companyId, employeeId);
       if (emp?.principalId) {
-        const remainingFinance = await memberships.activeFinanceCount(
-          companyId,
-          employeeId,
-          new Date(),
-        );
-        if (remainingFinance === 0) {
-          const revoked = await employees.revokeFinanceRoleAssignments(
+        const now = new Date();
+        for (const [category, roleKeys] of [
+          ['FINANCE', FINANCE_ROLE_KEYS],
+          ['SAFETY', SAFETY_ROLE_KEYS],
+        ] as const) {
+          const remaining = await memberships.activeCategoryCount(
+            companyId,
+            employeeId,
+            category,
+            now,
+          );
+          if (remaining > 0) continue;
+          const revoked = await employees.revokeRoleAssignmentsForKeys(
             companyId,
             emp.principalId,
-            new Date(),
+            [...roleKeys],
+            now,
           );
           for (const assignmentId of revoked) {
             await audit.record(
@@ -2302,7 +2316,10 @@ export class EmployeeService {
                 statusBefore: 'ACTIVE',
                 statusAfter: 'REVOKED',
                 changedFields: {
-                  revokedAt: { before: null, after: 'finance membership ended' },
+                  revokedAt: {
+                    before: null,
+                    after: `${category.toLowerCase()} membership ended`,
+                  },
                 },
               }),
             );

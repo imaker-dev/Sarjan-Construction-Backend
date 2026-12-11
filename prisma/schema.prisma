@@ -168,6 +168,8 @@ model Company {
   safetyTvtCorrections        SafetyTvtCorrection[]
   safetyTvtReminderDispatches SafetyTvtReminderDispatch[]
   safetyTvtRecurringSchedules SafetyTvtRecurringSchedule[]
+  safetyHazardAudienceTargets SafetyHazardAudienceTarget[]
+  safetyHazardEvents          SafetyHazardEvent[]
 }
 
 model HeadOffice {
@@ -687,34 +689,35 @@ model Employee {
   createdAt             DateTime                  @default(now()) @db.Timestamptz
   updatedAt             DateTime                  @updatedAt @db.Timestamptz
 
-  company                Company                 @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  principal              Principal?              @relation(fields: [principalId], references: [id], onDelete: Restrict)
-  headedDepartments      Department[]
-  memberships            DepartmentMembership[]
-  siteWorkforceExits     SiteWorkforceExit[]
-  claimTokens            ClaimToken[]
-  employeeOperations     EmployeeOperation[]
-  attendancePolicies     AttendancePolicy[]
-  attendanceSessions     AttendanceSession[]
-  leavePolicies          LeavePolicy[]
-  leaveBalances          LeaveBalance[]
-  leaveRequests          LeaveRequest[]
-  safetyTvtAttendees     SafetyTvtAttendee[]
-  safetyTvtExpectations  SafetyTvtExpectation[]
-  workSchedules          WorkSchedule[]
-  dsrSubmissions         DailySiteReport[]       @relation("DsrSubmittedBy")
-  dsrApprovals           DailySiteReport[]       @relation("DsrApprovedBy")
-  dsrLocks               DailySiteReport[]       @relation("DsrLockedBy")
-  documents              EmployeeDocument[]
-  walletFundingRequests  WalletFundingRequest[]
-  walletVouchersPrepared WalletCashVoucher[]     @relation("WalletVoucherPreparerEmp")
-  walletVouchersChecked  WalletCashVoucher[]     @relation("WalletVoucherCheckerEmp")
-  walletReversalRequests WalletReversalRequest[] @relation("WalletReversalReqEmp")
-  labourEngagements      LabourEngagement[]      @relation("LabourEngagementEmployee")
-  labourSupervised       LabourEngagement[]      @relation("LabourSupervisor")
-  labourResponsible      LabourEngagement[]      @relation("LabourResponsiblePi")
-  labourProfile          LabourProfile?
-  labourCards            LabourCard[]
+  company                     Company                      @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  principal                   Principal?                   @relation(fields: [principalId], references: [id], onDelete: Restrict)
+  headedDepartments           Department[]
+  memberships                 DepartmentMembership[]
+  siteWorkforceExits          SiteWorkforceExit[]
+  claimTokens                 ClaimToken[]
+  employeeOperations          EmployeeOperation[]
+  attendancePolicies          AttendancePolicy[]
+  attendanceSessions          AttendanceSession[]
+  leavePolicies               LeavePolicy[]
+  leaveBalances               LeaveBalance[]
+  leaveRequests               LeaveRequest[]
+  safetyTvtAttendees          SafetyTvtAttendee[]
+  safetyTvtExpectations       SafetyTvtExpectation[]
+  workSchedules               WorkSchedule[]
+  dsrSubmissions              DailySiteReport[]            @relation("DsrSubmittedBy")
+  dsrApprovals                DailySiteReport[]            @relation("DsrApprovedBy")
+  dsrLocks                    DailySiteReport[]            @relation("DsrLockedBy")
+  documents                   EmployeeDocument[]
+  walletFundingRequests       WalletFundingRequest[]
+  walletVouchersPrepared      WalletCashVoucher[]          @relation("WalletVoucherPreparerEmp")
+  walletVouchersChecked       WalletCashVoucher[]          @relation("WalletVoucherCheckerEmp")
+  walletReversalRequests      WalletReversalRequest[]      @relation("WalletReversalReqEmp")
+  labourEngagements           LabourEngagement[]           @relation("LabourEngagementEmployee")
+  labourSupervised            LabourEngagement[]           @relation("LabourSupervisor")
+  labourResponsible           LabourEngagement[]           @relation("LabourResponsiblePi")
+  labourProfile               LabourProfile?
+  labourCards                 LabourCard[]
+  safetyHazardAudienceTargets SafetyHazardAudienceTarget[]
 
   // Employee code is unique within a company.
   @@unique([companyId, employeeCode])
@@ -3906,6 +3909,18 @@ enum SafetyHazardStatus {
   UNDER_REVIEW
   MITIGATED
   CLOSED
+  // Slice 2 claim/resolution lifecycle — additive; legacy OPEN/UNDER_REVIEW/
+  // MITIGATED rows keep their semantics via the legacy /review + /close routes.
+  ACCEPTED
+  IN_PROGRESS
+  RESOLUTION_SUBMITTED
+  RETURNED
+}
+
+enum SafetyHazardAudience {
+  SITE
+  DEPARTMENT
+  EMPLOYEES
 }
 
 enum SafetyIncidentType {
@@ -3969,15 +3984,102 @@ model SafetyHazard {
   createdAt             DateTime           @default(now()) @db.Timestamptz
   updatedAt             DateTime           @updatedAt @db.Timestamptz
 
-  company Company                  @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  project Project                  @relation(fields: [projectId, companyId], references: [id, companyId], onDelete: Restrict)
-  site    Site                     @relation(fields: [siteId, companyId], references: [id, companyId], onDelete: Restrict)
-  actions SafetyCorrectiveAction[]
+  // ---- Audience + observation extension (Slice 1) — all nullable/defaulted
+  // so legacy rows remain valid. audienceMode defaults SITE: previously every
+  // hazard was effectively visible to the whole site boundary.
+  audienceMode          SafetyHazardAudience @default(SITE)
+  audienceDepartmentId  String?              @db.Uuid // DEPARTMENT mode target — NOT the reporter's dept
+  reportingDepartmentId String?              @db.Uuid // dept the reporter files under
+  floor                 String?              @db.VarChar(60)
+  zone                  String?              @db.VarChar(120)
+  gpsLat                Decimal?             @db.Decimal(9, 6)
+  gpsLng                Decimal?             @db.Decimal(9, 6)
+  observedAt            DateTime?            @db.Timestamptz // reporter-declared; createdAt stays the server time
+  observedTimezone      String?              @db.VarChar(60)
+  immediateAction       String?              @db.VarChar(1000)
+  linkedEmployeeId      String?              @db.Uuid
+  linkedLabourId        String?              @db.Uuid // employee bound via active LabourEngagement at the site
+  linkedContractorId    String?              @db.Uuid
+  linkedEquipment       String?              @db.VarChar(120) // free text — no Equipment entity yet
+  workActivity          String?              @db.VarChar(200)
+  incidentId            String?              @db.Uuid // explicit link only — never auto-converts
+
+  // ---- Claim/resolution lifecycle (Slice 2) — all nullable/defaulted so
+  // legacy rows remain valid. Reopen clears assignedTo* so the hazard must be
+  // re-claimed; resolution* fields stay as history until the next submission.
+  assignedToEmployeeId             String?   @db.Uuid
+  assignedByPrincipalId            String?   @db.Uuid
+  assignedAt                       DateTime? @db.Timestamptz
+  resolutionNotes                  String?   @db.VarChar(2000)
+  resolutionDocumentIds            String[]  @default([]) @db.Uuid
+  resolutionSubmittedByPrincipalId String?   @db.Uuid
+  resolutionSubmittedAt            DateTime? @db.Timestamptz
+  returnReason                     String?   @db.VarChar(1000)
+  returnCount                      Int       @default(0)
+  reopenReason                     String?   @db.VarChar(1000)
+
+  company         Company                      @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  project         Project                      @relation(fields: [projectId, companyId], references: [id, companyId], onDelete: Restrict)
+  site            Site                         @relation(fields: [siteId, companyId], references: [id, companyId], onDelete: Restrict)
+  audienceTargets SafetyHazardAudienceTarget[]
+  events          SafetyHazardEvent[]
+  actions         SafetyCorrectiveAction[]
 
   @@unique([id, companyId])
   @@unique([companyId, reportedByPrincipalId, idempotencyKey])
   @@index([companyId, siteId, status, id])
   @@index([companyId, projectId, status, id])
+  @@index([companyId, audienceDepartmentId])
+  @@index([companyId, assignedToEmployeeId, status])
+}
+
+// Explicit target list for EMPLOYEES audience mode — the stored snapshot of
+// who was selected; membership is still re-validated live on every access.
+model SafetyHazardAudienceTarget {
+  id         String   @id @default(uuid()) @db.Uuid
+  companyId  String   @db.Uuid
+  hazardId   String   @db.Uuid
+  employeeId String   @db.Uuid
+  createdAt  DateTime @default(now()) @db.Timestamptz
+
+  company  Company      @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  hazard   SafetyHazard @relation(fields: [hazardId, companyId], references: [id, companyId], onDelete: Cascade)
+  employee Employee     @relation(fields: [employeeId, companyId], references: [id, companyId], onDelete: Restrict)
+
+  @@unique([id, companyId])
+  @@unique([hazardId, employeeId])
+  @@index([companyId, hazardId])
+}
+
+// Immutable domain timeline — every report/edit (and later: claim, resolution,
+// review, return, close, reopen) lands here with actor + payload + server time.
+model SafetyHazardEvent {
+  id               String                @id @default(uuid()) @db.Uuid
+  companyId        String                @db.Uuid
+  hazardId         String                @db.Uuid
+  type             SafetyHazardEventType
+  actorPrincipalId String?               @db.Uuid // null = system
+  payload          Json // safe fields only — no narratives beyond what the row stores
+  createdAt        DateTime              @default(now()) @db.Timestamptz
+
+  company Company      @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  hazard  SafetyHazard @relation(fields: [hazardId, companyId], references: [id, companyId], onDelete: Restrict)
+
+  @@index([companyId, hazardId, createdAt])
+}
+
+enum SafetyHazardEventType {
+  REPORTED
+  UPDATED
+  REVIEWED
+  CLOSED
+  // Slice 2 lifecycle events.
+  ACCEPTED
+  ASSIGNED
+  PROGRESS
+  RESOLUTION_SUBMITTED
+  RETURNED
+  REOPENED
 }
 
 model SafetyIncident {

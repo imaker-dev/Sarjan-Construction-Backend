@@ -30,6 +30,11 @@ export const RECONCILE_KEYS = [
   // Scheduled TVT surface — tenant owner administers it company-wide,
   // including post-close corrections.
   'TVT_SESSION_READ',
+  'SAFETY_HAZARD_CREATE',
+  'SAFETY_HAZARD_READ',
+  'SAFETY_HAZARD_RESPOND',
+  'SAFETY_HAZARD_MANAGE',
+  'SAFETY_HAZARD_REVIEW',
   'TVT_SESSION_MANAGE',
   'TVT_SESSION_CONDUCT',
   'TVT_ATTENDANCE_RECORD',

@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { Type } from '@sinclair/typebox';
 import { UnauthorizedError } from '../../common/errors/app-error.js';
+import type { ScopeTarget } from '../access-control/service.js';
 import type { ActorContext } from '../organization/types.js';
 import type { SafetyService } from './service.js';
 import type {
@@ -45,6 +46,41 @@ const ListQuery = Type.Object({
 });
 
 // ------------------------------------------------------------------- Hazards
+const HazardAudienceSchema = Type.Object(
+  {
+    mode: Type.Union([Type.Literal('SITE'), Type.Literal('DEPARTMENT'), Type.Literal('EMPLOYEES')]),
+    // Audience TARGET department (DEPARTMENT mode) — distinct from the
+    // reporter's own reportingDepartmentId.
+    departmentId: Type.Optional(Uuid),
+    employeeIds: Type.Optional(Type.Array(Uuid, { minItems: 1, maxItems: 50 })),
+  },
+  { additionalProperties: false },
+);
+
+const HazardEditableFields = {
+  title: Type.Optional(Type.String({ minLength: 1, maxLength: 200 })),
+  description: Type.Optional(Type.String({ minLength: 1, maxLength: 2000 })),
+  location: Type.Optional(Type.String({ maxLength: 200 })),
+  category: Type.Optional(Type.String({ maxLength: 80 })),
+  severity: Type.Optional(SeveritySchema),
+  reportingDepartmentId: Type.Optional(Uuid),
+  floor: Type.Optional(Type.String({ maxLength: 60 })),
+  zone: Type.Optional(Type.String({ maxLength: 120 })),
+  gpsLat: Type.Optional(Type.Number({ minimum: -90, maximum: 90 })),
+  gpsLng: Type.Optional(Type.Number({ minimum: -180, maximum: 180 })),
+  observedAt: Type.Optional(Type.String({ format: 'date-time' })),
+  observedTimezone: Type.Optional(Type.String({ maxLength: 60 })),
+  immediateAction: Type.Optional(Type.String({ maxLength: 1000 })),
+  audience: Type.Optional(HazardAudienceSchema),
+  linkedEmployeeId: Type.Optional(Uuid),
+  linkedLabourId: Type.Optional(Uuid),
+  linkedContractorId: Type.Optional(Uuid),
+  linkedEquipment: Type.Optional(Type.String({ maxLength: 120 })),
+  workActivity: Type.Optional(Type.String({ maxLength: 200 })),
+  incidentId: Type.Optional(Uuid),
+  documentIds: Type.Optional(Type.Array(Uuid, { maxItems: 20 })),
+};
+
 const ReportHazardBody = Type.Object(
   {
     siteId: Uuid,
@@ -54,10 +90,35 @@ const ReportHazardBody = Type.Object(
     category: Type.Optional(Type.String({ maxLength: 80 })),
     severity: Type.Optional(SeveritySchema),
     documentIds: Type.Optional(Type.Array(Uuid, { maxItems: 20 })),
+    reportingDepartmentId: HazardEditableFields.reportingDepartmentId,
+    floor: HazardEditableFields.floor,
+    zone: HazardEditableFields.zone,
+    gpsLat: HazardEditableFields.gpsLat,
+    gpsLng: HazardEditableFields.gpsLng,
+    observedAt: HazardEditableFields.observedAt,
+    observedTimezone: HazardEditableFields.observedTimezone,
+    immediateAction: HazardEditableFields.immediateAction,
+    audience: HazardEditableFields.audience,
+    linkedEmployeeId: HazardEditableFields.linkedEmployeeId,
+    linkedLabourId: HazardEditableFields.linkedLabourId,
+    linkedContractorId: HazardEditableFields.linkedContractorId,
+    linkedEquipment: HazardEditableFields.linkedEquipment,
+    workActivity: HazardEditableFields.workActivity,
+    incidentId: HazardEditableFields.incidentId,
     idempotencyKey: IdemKey,
   },
   { additionalProperties: false },
 );
+
+const PatchHazardBody = Type.Object(
+  {
+    ...HazardEditableFields,
+    expectedVersion: Type.Integer({ minimum: 0 }),
+  },
+  { additionalProperties: false },
+);
+
+const HazardDocParams = Type.Object({ id: Uuid, documentId: Uuid });
 
 const ReviewHazardBody = Type.Object(
   {
@@ -71,6 +132,56 @@ const ReviewHazardBody = Type.Object(
 const CloseHazardBody = Type.Object(
   {
     closureNotes: Type.Optional(Type.String({ maxLength: 1000 })),
+    expectedVersion: Type.Integer({ minimum: 0 }),
+  },
+  { additionalProperties: false },
+);
+
+// ------------------------------------------------- Hazard lifecycle (Slice 2)
+const AcceptHazardBody = Type.Object(
+  { expectedVersion: Type.Integer({ minimum: 0 }) },
+  { additionalProperties: false },
+);
+
+const AssignHazardBody = Type.Object(
+  {
+    employeeId: Uuid,
+    expectedVersion: Type.Integer({ minimum: 0 }),
+  },
+  { additionalProperties: false },
+);
+
+const ProgressHazardBody = Type.Object(
+  {
+    note: Type.Optional(Type.String({ maxLength: 1000 })),
+    expectedVersion: Type.Integer({ minimum: 0 }),
+  },
+  { additionalProperties: false },
+);
+
+const ResolutionBody = Type.Object(
+  {
+    notes: Type.String({ minLength: 1, maxLength: 2000 }),
+    documentIds: Type.Optional(Type.Array(Uuid, { maxItems: 20 })),
+    expectedVersion: Type.Integer({ minimum: 0 }),
+  },
+  { additionalProperties: false },
+);
+
+const VerifyResolutionBody = Type.Object(
+  {
+    decision: Type.Union([Type.Literal('CLOSE'), Type.Literal('RETURN')]),
+    // Required when decision = RETURN (server-enforced).
+    reason: Type.Optional(Type.String({ maxLength: 1000 })),
+    notes: Type.Optional(Type.String({ maxLength: 1000 })),
+    expectedVersion: Type.Integer({ minimum: 0 }),
+  },
+  { additionalProperties: false },
+);
+
+const ReopenHazardBody = Type.Object(
+  {
+    reason: Type.String({ minLength: 1, maxLength: 1000 }),
     expectedVersion: Type.Integer({ minimum: 0 }),
   },
   { additionalProperties: false },
@@ -254,11 +365,46 @@ function parseListFilter(q: Record<string, unknown>) {
 export function safetyRoutes(service: SafetyService) {
   return async function routes(app: FastifyInstance) {
     const guarded = { preHandler: [app.authenticate, app.tenantCompanyGuard] };
+    const perm = (
+      key: string,
+      resolveScope: (r: FastifyRequest) => ScopeTarget | Promise<ScopeTarget>,
+    ) => ({
+      preHandler: [
+        app.authenticate,
+        app.tenantCompanyGuard,
+        app.requirePermission(key, resolveScope),
+      ],
+    });
+    const companyScope = (r: FastifyRequest): ScopeTarget => ({
+      companyId: companyIdOf(r),
+      scopeType: 'COMPANY',
+      scopeId: companyIdOf(r),
+    });
+    const bodySiteScope = (r: FastifyRequest): Promise<ScopeTarget> => {
+      const b = r.body as { siteId?: string };
+      if (b.siteId === undefined) throw new UnauthorizedError('SITE_REQUIRED', 'siteId required');
+      return service.resolveScope(companyIdOf(r), 'site', b.siteId);
+    };
+    const atHazard = (r: FastifyRequest): Promise<ScopeTarget> =>
+      service.resolveScope(companyIdOf(r), 'hazard', (r.params as { id: string }).id);
 
     // --------------------------------------------------------------- Hazards
     app.post(
       '/safety/hazards',
-      { schema: { tags: ['Safety'], body: ReportHazardBody }, ...guarded },
+      {
+        schema: {
+          tags: ['Safety'],
+          description:
+            'Report a hazard. `audience.mode` = SITE (default; everyone authorized at the ' +
+            'site), DEPARTMENT (audience.departmentId required — the target dept, distinct ' +
+            'from reportingDepartmentId), or EMPLOYEES (audience.employeeIds required). ' +
+            'GPS requires latitude+longitude together; observedAt is reporter-declared ' +
+            '(createdAt remains server time). documentIds must be AVAILABLE documents ' +
+            'covering this site scope.',
+          body: ReportHazardBody,
+        },
+        ...perm('SAFETY_HAZARD_CREATE', bodySiteScope),
+      },
       async (req, reply) => {
         const res = await service.reportHazard(
           actorOf(req),
@@ -271,7 +417,10 @@ export function safetyRoutes(service: SafetyService) {
 
     app.get(
       '/safety/hazards',
-      { schema: { tags: ['Safety'], querystring: ListQuery }, ...guarded },
+      {
+        schema: { tags: ['Safety'], querystring: ListQuery },
+        ...perm('SAFETY_HAZARD_READ', companyScope),
+      },
       async (req) =>
         service.listHazards(
           actorOf(req),
@@ -282,9 +431,73 @@ export function safetyRoutes(service: SafetyService) {
 
     app.get(
       '/safety/hazards/:id',
-      { schema: { tags: ['Safety'], params: IdParams }, ...guarded },
+      { schema: { tags: ['Safety'], params: IdParams }, ...perm('SAFETY_HAZARD_READ', atHazard) },
       async (req) =>
         service.getHazard(actorOf(req), companyIdOf(req), (req.params as { id: string }).id),
+    );
+
+    app.patch(
+      '/safety/hazards/:id',
+      {
+        schema: {
+          tags: ['Safety'],
+          description:
+            'Edit a hazard while still OPEN (pre-review). The reporter may edit their own ' +
+            'report; Safety reviewers may edit within scope. Audience changes re-validate ' +
+            'targets and replace the employee target set.',
+          params: IdParams,
+          body: PatchHazardBody,
+        },
+        ...perm('SAFETY_HAZARD_CREATE', atHazard),
+      },
+      async (req) =>
+        service.patchHazard(
+          actorOf(req),
+          companyIdOf(req),
+          (req.params as { id: string }).id,
+          req.body as Parameters<SafetyService['patchHazard']>[3],
+        ),
+    );
+
+    app.get(
+      '/safety/hazards/:id/events',
+      {
+        schema: {
+          tags: ['Safety'],
+          description: 'Immutable domain timeline for the hazard (visibility-gated).',
+          params: IdParams,
+        },
+        ...perm('SAFETY_HAZARD_READ', atHazard),
+      },
+      async (req) =>
+        service.listHazardEvents(actorOf(req), companyIdOf(req), (req.params as { id: string }).id),
+    );
+
+    app.get(
+      '/safety/hazards/:id/documents/:documentId',
+      {
+        schema: {
+          tags: ['Safety'],
+          description:
+            'Stream a hazard evidence document — gated by hazard visibility, never ' +
+            'exposes storage paths or signed URLs.',
+          params: HazardDocParams,
+        },
+        ...perm('SAFETY_HAZARD_READ', atHazard),
+      },
+      async (req, reply) => {
+        const { documentId } = req.params as { id: string; documentId: string };
+        const res = await service.getHazardDocument(
+          actorOf(req),
+          companyIdOf(req),
+          (req.params as { id: string }).id,
+          documentId,
+        );
+        return reply
+          .header('content-type', res.contentType)
+          .header('content-disposition', `attachment; filename="${res.fileName}"`)
+          .send(res.stream);
+      },
     );
 
     app.post(
@@ -312,6 +525,147 @@ export function safetyRoutes(service: SafetyService) {
           companyIdOf(req),
           (req.params as { id: string }).id,
           req.body as { closureNotes?: string; expectedVersion: number },
+        ),
+    );
+
+    // ------------------------------------------------- Lifecycle (Slice 2)
+    // Claim — one eligible responder wins the OPEN row (atomic guard).
+    app.post(
+      '/safety/hazards/:id/accept',
+      {
+        schema: {
+          tags: ['Safety'],
+          description:
+            'Claim an OPEN hazard. Requires the SAFETY_HAZARD_RESPOND operation, a ' +
+            'current binding to the hazard site, and audience eligibility ' +
+            '(EMPLOYEES mode: pinned target; DEPARTMENT mode: current member). ' +
+            'Exactly one claim wins — a competing claim returns 409.',
+          params: IdParams,
+          body: AcceptHazardBody,
+        },
+        ...perm('SAFETY_HAZARD_RESPOND', atHazard),
+      },
+      async (req) =>
+        service.acceptHazard(
+          actorOf(req),
+          companyIdOf(req),
+          (req.params as { id: string }).id,
+          req.body as { expectedVersion: number },
+        ),
+    );
+
+    app.post(
+      '/safety/hazards/:id/assign',
+      {
+        schema: {
+          tags: ['Safety'],
+          description:
+            'Assign (or reassign) a responder — PI/PD within scope or a Safety ' +
+            'reviewer. The assignee must be an ACTIVE site-bound employee holding ' +
+            'SAFETY_HAZARD_RESPOND and be audience-eligible.',
+          params: IdParams,
+          body: AssignHazardBody,
+        },
+        ...perm('SAFETY_HAZARD_MANAGE', atHazard),
+      },
+      async (req) =>
+        service.assignHazard(
+          actorOf(req),
+          companyIdOf(req),
+          (req.params as { id: string }).id,
+          req.body as { employeeId: string; expectedVersion: number },
+        ),
+    );
+
+    app.post(
+      '/safety/hazards/:id/progress',
+      {
+        schema: {
+          tags: ['Safety'],
+          description:
+            'Record progress on the hazard — active assignee only. Moves ' +
+            'ACCEPTED or RETURNED to IN_PROGRESS (RETURNED resumes before resubmission).',
+          params: IdParams,
+          body: ProgressHazardBody,
+        },
+        ...perm('SAFETY_HAZARD_RESPOND', atHazard),
+      },
+      async (req) =>
+        service.progressHazard(
+          actorOf(req),
+          companyIdOf(req),
+          (req.params as { id: string }).id,
+          req.body as { note?: string; expectedVersion: number },
+        ),
+    );
+
+    app.post(
+      '/safety/hazards/:id/resolution',
+      {
+        schema: {
+          tags: ['Safety'],
+          description:
+            'Submit a resolution — active assignee only, from IN_PROGRESS. ' +
+            'notes required; documentIds must be AVAILABLE documents covering ' +
+            'this site scope.',
+          params: IdParams,
+          body: ResolutionBody,
+        },
+        ...perm('SAFETY_HAZARD_RESPOND', atHazard),
+      },
+      async (req) =>
+        service.submitResolution(
+          actorOf(req),
+          companyIdOf(req),
+          (req.params as { id: string }).id,
+          req.body as { notes: string; documentIds?: string[]; expectedVersion: number },
+        ),
+    );
+
+    app.post(
+      '/safety/hazards/:id/verify',
+      {
+        schema: {
+          tags: ['Safety'],
+          description:
+            'Verify a submitted resolution. decision=CLOSE closes the hazard ' +
+            '(requires SAFETY_HAZARD_CLOSE); decision=RETURN sends it back with ' +
+            'a required reason and keeps the same assignee. The resolution ' +
+            'submitter can never verify their own submission.',
+          params: IdParams,
+          body: VerifyResolutionBody,
+        },
+        ...perm('SAFETY_HAZARD_REVIEW', atHazard),
+      },
+      async (req) =>
+        service.verifyHazardResolution(
+          actorOf(req),
+          companyIdOf(req),
+          (req.params as { id: string }).id,
+          req.body as Parameters<SafetyService['verifyHazardResolution']>[3],
+        ),
+    );
+
+    app.post(
+      '/safety/hazards/:id/reopen',
+      {
+        schema: {
+          tags: ['Safety'],
+          description:
+            'Reopen a CLOSED hazard with a required reason. Records a REOPENED ' +
+            'event, clears the active assignee (the hazard must be claimed ' +
+            'again), and preserves prior assignment/resolution history.',
+          params: IdParams,
+          body: ReopenHazardBody,
+        },
+        ...perm('SAFETY_HAZARD_REVIEW', atHazard),
+      },
+      async (req) =>
+        service.reopenHazard(
+          actorOf(req),
+          companyIdOf(req),
+          (req.params as { id: string }).id,
+          req.body as { reason: string; expectedVersion: number },
         ),
     );
 

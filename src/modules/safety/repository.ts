@@ -2,6 +2,7 @@ import { Prisma, type PrismaClient } from '@prisma/client';
 import type {
   CreateCapaRecord,
   CreateHazardRecord,
+  SafetyHazardEvent,
   CreateIncidentRecord,
   CreateInspectionRecord,
   SafetyCorrectiveAction,
@@ -40,6 +41,34 @@ function buildScopeWhere(companyId: string, filter: SafetyListFilter): Record<st
   }
   if (orClauses.length > 0) {
     where.OR = orClauses;
+  }
+
+  if (filter.audienceMode !== undefined) where.audienceMode = filter.audienceMode;
+
+  // Audience visibility (hazards only — other entities never set these).
+  // Restricted rows must never surface through list results for
+  // non-privileged readers.
+  if (filter.privilegedReader === false) {
+    const vis: Record<string, unknown>[] = [{ audienceMode: 'SITE' }];
+    if (filter.visibleForPrincipalId !== undefined) {
+      vis.push({ reportedByPrincipalId: filter.visibleForPrincipalId });
+    }
+    if ((filter.visibleAudienceDeptIds?.length ?? 0) > 0) {
+      vis.push({
+        audienceMode: 'DEPARTMENT',
+        audienceDepartmentId: { in: [...(filter.visibleAudienceDeptIds ?? [])] },
+      });
+    }
+    if (filter.visibleForEmployeeId !== null && filter.visibleForEmployeeId !== undefined) {
+      vis.push({
+        audienceMode: 'EMPLOYEES',
+        audienceTargets: { some: { employeeId: filter.visibleForEmployeeId } },
+      });
+      // The active assignee always sees the hazard they are responsible for —
+      // the boundary clause above still revokes access after a site transfer.
+      vis.push({ assignedToEmployeeId: filter.visibleForEmployeeId });
+    }
+    where.AND = [...((where.AND as unknown[] | undefined) ?? []), { OR: vis }];
   }
   return where;
 }
@@ -98,6 +127,110 @@ export function makeSafetyRepos(tx: Prisma.TransactionClient): SafetyRepos {
         }
         return { projectIds: [...projectIds], siteIds: [...siteIds] };
       },
+      filterSiteBoundIds: async (companyId, siteId, employeeIds) => {
+        const bound = new Set<string>();
+        if (employeeIds.length === 0) return bound;
+        const at = new Date();
+        const active = await tx.employee.findMany({
+          where: { companyId, id: { in: employeeIds }, status: 'ACTIVE' },
+          select: { id: true },
+        });
+        const activeIds = active.map((e) => e.id);
+        if (activeIds.length === 0) return bound;
+        const [members, engaged] = await Promise.all([
+          tx.departmentMembership.findMany({
+            where: {
+              companyId,
+              employeeId: { in: activeIds },
+              endedAt: null,
+              OR: [{ suspendUntil: null }, { suspendUntil: { lte: at } }],
+              department: { companyId, status: 'ACTIVE', siteId },
+            },
+            select: { employeeId: true },
+          }),
+          tx.labourEngagement.findMany({
+            where: { companyId, siteId, employeeId: { in: activeIds }, status: 'ACTIVE' },
+            select: { employeeId: true },
+          }),
+        ]);
+        for (const r of members) bound.add(r.employeeId);
+        for (const r of engaged) bound.add(r.employeeId);
+        return bound;
+      },
+      listBoundPrincipalIds: async (companyId, siteId, projectId) => {
+        const at = new Date();
+        const [members, engaged] = await Promise.all([
+          tx.departmentMembership.findMany({
+            where: {
+              companyId,
+              endedAt: null,
+              OR: [{ suspendUntil: null }, { suspendUntil: { lte: at } }],
+              department: {
+                companyId,
+                status: 'ACTIVE',
+                OR: [{ siteId }, { projectId }],
+              },
+              employee: {
+                is: { companyId, status: 'ACTIVE', principalId: { not: null } },
+              },
+            },
+            select: { employee: { select: { principalId: true } } },
+          }),
+          tx.labourEngagement.findMany({
+            where: {
+              companyId,
+              siteId,
+              status: 'ACTIVE',
+              employee: {
+                is: { companyId, status: 'ACTIVE', principalId: { not: null } },
+              },
+            },
+            select: { employee: { select: { principalId: true } } },
+          }),
+        ]);
+        const bound = new Set<string>();
+        for (const r of [...members, ...engaged]) {
+          if (r.employee.principalId !== null) bound.add(r.employee.principalId);
+        }
+        return [...bound];
+      },
+      listMemberPrincipalIds: async (companyId, departmentId) => {
+        const at = new Date();
+        const rows = await tx.departmentMembership.findMany({
+          where: {
+            companyId,
+            departmentId,
+            endedAt: null,
+            OR: [{ suspendUntil: null }, { suspendUntil: { lte: at } }],
+            employee: {
+              is: { companyId, status: 'ACTIVE', principalId: { not: null } },
+            },
+          },
+          select: { employee: { select: { principalId: true } } },
+        });
+        const ids = new Set<string>();
+        for (const r of rows) {
+          if (r.employee.principalId !== null) ids.add(r.employee.principalId);
+        }
+        return [...ids];
+      },
+      principalIdsFor: async (companyId, employeeIds) => {
+        const map = new Map<string, string>();
+        if (employeeIds.length === 0) return map;
+        const rows = await tx.employee.findMany({
+          where: {
+            companyId,
+            id: { in: employeeIds },
+            status: 'ACTIVE',
+            principalId: { not: null },
+          },
+          select: { id: true, principalId: true },
+        });
+        for (const r of rows) {
+          if (r.principalId !== null) map.set(r.id, r.principalId);
+        }
+        return map;
+      },
     },
     access: {
       hasRoleAssignment: async (companyId, principalId, roleKeys, at) => {
@@ -129,6 +262,33 @@ export function makeSafetyRepos(tx: Prisma.TransactionClient): SafetyRepos {
           select: { projectId: true },
         });
         return rows.map((r) => r.projectId).filter((id): id is string => id !== null);
+      },
+      listScopePrincipalIds: async (companyId, roleKeys, scope) => {
+        if (roleKeys.length === 0) return [];
+        const scopeOr: Prisma.RoleAssignmentWhereInput[] = [];
+        if (scope.siteId !== undefined) {
+          scopeOr.push({ scopeType: 'SITE', siteId: scope.siteId });
+        }
+        if (scope.projectId !== undefined) {
+          scopeOr.push({ scopeType: 'PROJECT', projectId: scope.projectId });
+        }
+        if (scopeOr.length === 0) return [];
+        const now = new Date();
+        const rows = await tx.roleAssignment.findMany({
+          where: {
+            companyId,
+            revokedAt: null,
+            role: { is: { key: { in: [...roleKeys] } } },
+            principal: { is: { status: 'ACTIVE' } },
+            AND: [
+              { OR: [{ effectiveFrom: null }, { effectiveFrom: { lte: now } }] },
+              { OR: [{ effectiveTo: null }, { effectiveTo: { gt: now } }] },
+              { OR: scopeOr },
+            ],
+          },
+          select: { principalId: true },
+        });
+        return [...new Set(rows.map((r) => r.principalId))];
       },
     },
     hazards: {
@@ -166,6 +326,121 @@ export function makeSafetyRepos(tx: Prisma.TransactionClient): SafetyRepos {
         });
         if (res.count === 0) return null;
         return tx.safetyHazard.findFirst({ where: { id, companyId } });
+      },
+      transitionIfVersion: async (companyId, id, expectedVersion, from, data, extraWhere) => {
+        const res = await tx.safetyHazard.updateMany({
+          where: {
+            id,
+            companyId,
+            version: expectedVersion,
+            status: { in: [...from] },
+            ...(extraWhere ?? {}),
+          },
+          data: { ...data, version: { increment: 1 } },
+        });
+        if (res.count === 0) return null;
+        return tx.safetyHazard.findFirst({ where: { id, companyId } });
+      },
+    },
+    hazardTargets: {
+      replaceForHazard: async (companyId, hazardId, employeeIds) => {
+        await tx.safetyHazardAudienceTarget.deleteMany({ where: { companyId, hazardId } });
+        if (employeeIds.length > 0) {
+          await tx.safetyHazardAudienceTarget.createMany({
+            data: employeeIds.map((employeeId) => ({ companyId, hazardId, employeeId })),
+            skipDuplicates: true,
+          });
+        }
+      },
+      employeeIdsFor: async (companyId, hazardId) => {
+        const rows = await tx.safetyHazardAudienceTarget.findMany({
+          where: { companyId, hazardId },
+          select: { employeeId: true },
+        });
+        return rows.map((r) => r.employeeId);
+      },
+      employeeIsTarget: async (companyId, employeeId, hazardIds) => {
+        if (hazardIds.length === 0) return new Set<string>();
+        const rows = await tx.safetyHazardAudienceTarget.findMany({
+          where: { companyId, employeeId, hazardId: { in: hazardIds } },
+          select: { hazardId: true },
+        });
+        return new Set(rows.map((r) => r.hazardId));
+      },
+    },
+    hazardEvents: {
+      create: async (data) =>
+        (await tx.safetyHazardEvent.create({
+          data: { ...data, payload: data.payload as Prisma.InputJsonValue },
+        })) as unknown as SafetyHazardEvent,
+      list: async (companyId, hazardId) => {
+        const rows = await tx.safetyHazardEvent.findMany({
+          where: { companyId, hazardId },
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+          take: 500,
+        });
+        return rows as unknown as SafetyHazardEvent[];
+      },
+    },
+    departments: {
+      findById: (companyId, id) =>
+        tx.department.findFirst({
+          where: { id, companyId },
+          select: { id: true, status: true, siteId: true, projectId: true },
+        }),
+      listMemberDepartmentIds: async (companyId, employeeId) => {
+        const at = new Date();
+        const rows = await tx.departmentMembership.findMany({
+          where: {
+            companyId,
+            employeeId,
+            endedAt: null,
+            OR: [{ suspendUntil: null }, { suspendUntil: { lte: at } }],
+            department: { companyId, status: 'ACTIVE' },
+          },
+          select: { departmentId: true },
+        });
+        return rows.map((r) => r.departmentId);
+      },
+    },
+    documents: {
+      filterUsable: async (companyId, siteId, projectId, ids) => {
+        if (ids.length === 0) return new Set<string>();
+        const rows = await tx.document.findMany({
+          where: {
+            companyId,
+            id: { in: ids },
+            status: 'AVAILABLE',
+            OR: [{ siteId }, { siteId: null, projectId }, { scopeType: 'COMPANY' }],
+          },
+          select: { id: true },
+        });
+        return new Set(rows.map((r) => r.id));
+      },
+    },
+    contractors: {
+      filterActive: async (companyId, ids) => {
+        if (ids.length === 0) return new Set<string>();
+        const rows = await tx.contractor.findMany({
+          where: { companyId, id: { in: ids }, status: 'ACTIVE' },
+          select: { id: true },
+        });
+        return new Set(rows.map((r) => r.id));
+      },
+    },
+    labour: {
+      filterEngagedAt: async (companyId, siteId, employeeIds) => {
+        if (employeeIds.length === 0) return new Set<string>();
+        const rows = await tx.labourEngagement.findMany({
+          where: {
+            companyId,
+            siteId,
+            employeeId: { in: employeeIds },
+            status: 'ACTIVE',
+          },
+          select: { employeeId: true },
+        });
+        return new Set(rows.map((r) => r.employeeId));
       },
     },
     incidents: {
@@ -344,6 +619,25 @@ export function makeSafetyRepos(tx: Prisma.TransactionClient): SafetyRepos {
         });
         if (res.count === 0) return null;
         return tx.safetyCorrectiveAction.findFirst({ where: { id, companyId } });
+      },
+    },
+    outbox: {
+      record: async (input) => {
+        await tx.outboxEvent.create({
+          data: {
+            companyId: input.companyId,
+            eventType: input.eventType,
+            aggregateType: input.aggregateType,
+            aggregateId: input.aggregateId,
+            eventKey: input.eventKey,
+            payload: {
+              recipientPrincipalIds: input.recipientPrincipalIds,
+              summary: input.summary,
+              ...(input.titles !== undefined ? { titles: input.titles } : {}),
+              ...(input.emails !== undefined ? { emails: input.emails } : {}),
+            },
+          },
+        });
       },
     },
     audit: {

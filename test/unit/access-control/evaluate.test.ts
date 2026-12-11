@@ -86,6 +86,7 @@ describe('AccessControlService.hasPermission', () => {
     chain: ScopeChain | null,
     principal: Principal | null = activePrincipal,
     hasFinanceMembership = false,
+    hasSafetyMembership = false,
   ) {
     const principalsRepo: PrincipalRepository = {
       findByLoginId: async () => null,
@@ -94,6 +95,7 @@ describe('AccessControlService.hasPermission', () => {
     const access: AccessRepository = {
       assignmentsForPrincipal: async () => assignments,
       hasActiveFinanceMembership: async () => hasFinanceMembership,
+      hasActiveSafetyMembership: async () => hasSafetyMembership,
       companyExists: async () => true,
       resolveSiteChain: async () => chain,
       resolveProjectChain: async () => chain,
@@ -231,6 +233,91 @@ describe('AccessControlService.hasPermission', () => {
     });
   });
 
+  describe('Safety-reviewer membership gate', () => {
+    // SAFETY_REVIEWER is SITE-scoped + placement-gated to a SAFETY dept —
+    // the reviewer designation used for hazard verify/return authority.
+    const reviewerAssignment = () =>
+      assignment({
+        scopeType: 'SITE',
+        siteId: 's1',
+        role: {
+          key: 'SAFETY_REVIEWER',
+          permissions: [{ permission: { key: 'SAFETY_HAZARD_REVIEW' } }],
+        },
+      });
+
+    it('grants SAFETY_HAZARD_REVIEW at the site while SAFETY membership is active', async () => {
+      const svc = serviceWith([reviewerAssignment()], siteChain, activePrincipal, false, true);
+      await expect(svc.hasPermission('p1', 'SAFETY_HAZARD_REVIEW', target)).resolves.toBe(true);
+    });
+
+    it('denies immediately once the last SAFETY membership is gone', async () => {
+      const svc = serviceWith([reviewerAssignment()], siteChain, activePrincipal, false, false);
+      await expect(svc.hasPermission('p1', 'SAFETY_HAZARD_REVIEW', target)).resolves.toBe(false);
+    });
+
+    it('a sibling-site reviewer grant does not cover this site', async () => {
+      const svc = serviceWith(
+        [
+          assignment({
+            scopeType: 'SITE',
+            siteId: 's-other',
+            role: {
+              key: 'SAFETY_REVIEWER',
+              permissions: [{ permission: { key: 'SAFETY_HAZARD_REVIEW' } }],
+            },
+          }),
+        ],
+        siteChain,
+        activePrincipal,
+        false,
+        true,
+      );
+      await expect(svc.hasPermission('p1', 'SAFETY_HAZARD_REVIEW', target)).resolves.toBe(false);
+    });
+
+    it('an ungated grant alongside a reviewer grant still passes without membership', async () => {
+      const svc = serviceWith(
+        [
+          reviewerAssignment(),
+          assignment({
+            scopeType: 'SITE',
+            siteId: 's1',
+            role: {
+              key: 'HO_ADMIN',
+              permissions: [{ permission: { key: 'SAFETY_HAZARD_REVIEW' } }],
+            },
+          }),
+        ],
+        siteChain,
+        activePrincipal,
+        false,
+        false,
+      );
+      await expect(svc.hasPermission('p1', 'SAFETY_HAZARD_REVIEW', target)).resolves.toBe(true);
+    });
+
+    it('reviewer role without placement grants nothing — even ungated keys', async () => {
+      const svc = serviceWith(
+        [
+          assignment({
+            scopeType: 'SITE',
+            siteId: 's1',
+            role: {
+              key: 'SAFETY_REVIEWER',
+              permissions: [{ permission: { key: 'ORG_SITE_READ' } }],
+            },
+          }),
+        ],
+        siteChain,
+        activePrincipal,
+        false,
+        false,
+      );
+      await expect(svc.hasPermission('p1', 'ORG_SITE_READ', target)).resolves.toBe(false);
+    });
+  });
+
   describe('hasAnyScopePermission', () => {
     it('allows a PROJECT-scoped holder without a COMPANY grant', async () => {
       const svc = serviceWith(
@@ -251,7 +338,9 @@ describe('AccessControlService.hasPermission', () => {
       );
       await expect(svc.hasAnyScopePermission('p1', 'ATTENDANCE_READ', 'co-1')).resolves.toBe(true);
       await expect(svc.hasAnyScopePermission('p1', 'LEAVE_APPLY', 'co-1')).resolves.toBe(true);
-      await expect(svc.hasAnyScopePermission('p1', 'ATTENDANCE_MANAGE', 'co-1')).resolves.toBe(false);
+      await expect(svc.hasAnyScopePermission('p1', 'ATTENDANCE_MANAGE', 'co-1')).resolves.toBe(
+        false,
+      );
     });
 
     it('denies when principal has no matching permission at any scope', async () => {
@@ -352,6 +441,7 @@ describe('AccessControlService.hasPermission', () => {
           companyExists: async () => true,
           assignmentsForPrincipal: async (pid: string) => byPrincipal[pid] ?? [],
           hasActiveFinanceMembership: async () => true,
+          hasActiveSafetyMembership: async () => false,
           resolveSiteChain: async () => siteChain,
           resolveProjectChain: async () => siteChain,
           resolveHeadOfficeChain: async () => siteChain,
@@ -370,7 +460,10 @@ describe('AccessControlService.hasPermission', () => {
         fm: [
           assignment({
             scopeType: 'COMPANY',
-            role: { key: 'FINANCE_MANAGER', permissions: [{ permission: { key: 'LEAVE_APPROVE' } }] },
+            role: {
+              key: 'FINANCE_MANAGER',
+              permissions: [{ permission: { key: 'LEAVE_APPROVE' } }],
+            },
           }),
         ],
       });
@@ -389,13 +482,19 @@ describe('AccessControlService.hasPermission', () => {
         fm1: [
           assignment({
             scopeType: 'COMPANY',
-            role: { key: 'FINANCE_MANAGER', permissions: [{ permission: { key: 'LEAVE_APPROVE' } }] },
+            role: {
+              key: 'FINANCE_MANAGER',
+              permissions: [{ permission: { key: 'LEAVE_APPROVE' } }],
+            },
           }),
         ],
         fm2: [
           assignment({
             scopeType: 'COMPANY',
-            role: { key: 'FINANCE_MANAGER', permissions: [{ permission: { key: 'LEAVE_APPROVE' } }] },
+            role: {
+              key: 'FINANCE_MANAGER',
+              permissions: [{ permission: { key: 'LEAVE_APPROVE' } }],
+            },
           }),
         ],
       });
@@ -415,7 +514,10 @@ describe('AccessControlService.hasPermission', () => {
           assignment({
             scopeType: 'PROJECT',
             projectId: 'proj-1',
-            role: { key: 'PROJECT_INCHARGE', permissions: [{ permission: { key: 'LEAVE_APPROVE' } }] },
+            role: {
+              key: 'PROJECT_INCHARGE',
+              permissions: [{ permission: { key: 'LEAVE_APPROVE' } }],
+            },
           }),
         ],
         dh: [

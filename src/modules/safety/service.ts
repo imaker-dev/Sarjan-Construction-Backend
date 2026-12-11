@@ -1,4 +1,17 @@
 import { ForbiddenError } from '../../common/errors/app-error.js';
+import type { ScopeTarget } from '../access-control/service.js';
+import type { DocumentService } from '../document/service.js';
+import {
+  EVT_SAFETY_HAZARD_ACCEPTED,
+  EVT_SAFETY_HAZARD_ASSIGNED,
+  EVT_SAFETY_HAZARD_CLOSED,
+  EVT_SAFETY_HAZARD_PROGRESS,
+  EVT_SAFETY_HAZARD_REOPENED,
+  EVT_SAFETY_HAZARD_RESOLUTION_SUBMITTED,
+  EVT_SAFETY_HAZARD_RETURNED,
+  EVT_SAFETY_HAZARD_SUBMITTED,
+} from '../notification/types.js';
+import { SAFETY_REVIEWER_ROLE_KEY } from '../setup/role-templates.js';
 import { auditEntry } from '../organization/service.js';
 import type { ActorContext } from '../organization/types.js';
 import {
@@ -9,6 +22,7 @@ import {
 } from './errors.js';
 import {
   OP_PROJECT_SAFETY_REPORT_VIEW,
+  OP_SAFETY_HAZARD_VIEW,
   OP_SAFETY_CAPA_ASSIGN,
   OP_SAFETY_CAPA_CLOSE,
   OP_SAFETY_CAPA_CREATE,
@@ -16,7 +30,10 @@ import {
   OP_SAFETY_CAPA_UPDATE,
   OP_SAFETY_CAPA_VERIFY,
   OP_SAFETY_HAZARD_REPORT,
+  OP_SAFETY_HAZARD_RESPOND,
+  OP_SAFETY_HAZARD_REOPEN,
   OP_SAFETY_HAZARD_REVIEW,
+  OP_SAFETY_HAZARD_CLOSE,
   OP_SAFETY_INCIDENT_CLOSE,
   OP_SAFETY_INCIDENT_INVESTIGATE,
   OP_SAFETY_INCIDENT_REPORT,
@@ -32,12 +49,14 @@ import {
   type SafetyCapaStatus,
   type SafetyCorrectiveAction,
   type SafetyHazard,
+  type SafetyHazardEvent,
   type SafetyHazardStatus,
   type SafetyIncident,
   type SafetyIncidentType,
   type SafetyInspection,
   type SafetyInspectionItemResult,
   type SafetyInspectionWithItems,
+  type HazardAudienceSpec,
   type SafetyListFilter,
   type SafetyPage,
   type SafetyRepos,
@@ -55,7 +74,39 @@ export class SafetyService {
       companyId: string,
       employeeId: string,
     ) => Promise<string[]>,
+    private readonly documentService?: DocumentService,
   ) {}
+
+  /** Scope resolver for route-level requirePermission — site from body, or
+   *  the hazard's site for entity routes. */
+  async resolveScope(companyId: string, kind: 'site' | 'hazard', id: string): Promise<ScopeTarget> {
+    return this.uow.run(async (repos) => {
+      if (kind === 'site') {
+        const site = await repos.sites.findById(companyId, id);
+        if (site === null) throw new SafetyEntityNotFoundError('Site');
+        return { companyId, scopeType: 'SITE', scopeId: site.id };
+      }
+      const hazard = await repos.hazards.findById(companyId, id);
+      if (hazard === null) throw new SafetyEntityNotFoundError('Hazard');
+      return { companyId, scopeType: 'SITE', scopeId: hazard.siteId };
+    });
+  }
+
+  /** Read-path actor resolution — no operation required. Recipients open
+   *  hazards through the audience predicate (assertHazardVisible / SQL filter),
+   *  not through an operation grant; the API permission on the route supplies
+   *  the capability check, boundary + audience decide the row. */
+  private async resolveReadActor(
+    repos: SafetyRepos,
+    actor: ActorContext,
+    companyId: string,
+  ): Promise<{ employeeId: string | null; isOwner: boolean }> {
+    const [isOwner, employee] = await Promise.all([
+      repos.access.hasRoleAssignment(companyId, actor.actorId, UNRESTRICTED_ROLE_KEYS, new Date()),
+      repos.employees.findByPrincipal(companyId, actor.actorId),
+    ]);
+    return { employeeId: employee?.id ?? null, isOwner };
+  }
 
   private async assertAnyOperation(
     repos: SafetyRepos,
@@ -120,10 +171,7 @@ export class SafetyService {
     if (site === null) throw new SafetyEntityNotFoundError('Site');
     if (isOwner) return site;
     const boundary = await this.getActorBoundary(repos, actor, companyId, employeeId, false);
-    if (
-      !boundary.siteIds.includes(site.id) &&
-      !boundary.projectIds.includes(site.projectId)
-    ) {
+    if (!boundary.siteIds.includes(site.id) && !boundary.projectIds.includes(site.projectId)) {
       throw new ForbiddenError('ACCESS_DENIED', 'Insufficient permission for this site scope');
     }
     return site;
@@ -148,6 +196,372 @@ export class SafetyService {
   }
 
   // ----------------------------------------------------------------- Hazards
+  /** States the legacy /review + /close routes may act on. New-lifecycle
+   *  states (ACCEPTED/IN_PROGRESS/RESOLUTION_SUBMITTED/RETURNED) are managed
+   *  exclusively by the lifecycle routes — legacy rows keep legacy semantics. */
+  private static readonly LEGACY_HAZARD_STATES: readonly string[] = [
+    'OPEN',
+    'UNDER_REVIEW',
+    'MITIGATED',
+  ];
+
+  /** Readers who bypass the audience clause (they still need boundary scope):
+   *  Safety reviewers/viewers and PI/PD leadership. Plain workforce reporters
+   *  see only what the audience permits. */
+  private static readonly HAZARD_PRIVILEGED_READ_OPS = [
+    OP_SAFETY_HAZARD_VIEW,
+    OP_SAFETY_HAZARD_REVIEW,
+    OP_SAFETY_REPORT_VIEW,
+    OP_PROJECT_SAFETY_REPORT_VIEW,
+  ] as const;
+
+  private async hazardVisibility(
+    repos: SafetyRepos,
+    actor: ActorContext,
+    companyId: string,
+    employeeId: string | null,
+    isOwner: boolean,
+  ): Promise<{ privileged: boolean; audienceDeptIds: string[] }> {
+    if (isOwner) return { privileged: true, audienceDeptIds: [] };
+    const [ops, isLeadership] = await Promise.all([
+      employeeId !== null ? this.resolveOperations(companyId, employeeId) : Promise.resolve([]),
+      repos.access.hasRoleAssignment(companyId, actor.actorId, LEADERSHIP_KEYS, new Date()),
+    ]);
+    const privileged =
+      isLeadership || SafetyService.HAZARD_PRIVILEGED_READ_OPS.some((k) => ops.includes(k));
+    const audienceDeptIds =
+      employeeId !== null
+        ? await repos.departments.listMemberDepartmentIds(companyId, employeeId)
+        : [];
+    return { privileged, audienceDeptIds };
+  }
+
+  /** Uniform denial: out-of-scope OR outside-audience both surface as
+   *  not-found — restricted hazards are never discoverable via error
+   *  differences. Boundary (current site/project authorization) is always
+   *  required first. */
+  private async assertHazardVisible(
+    repos: SafetyRepos,
+    actor: ActorContext,
+    companyId: string,
+    hazard: SafetyHazard,
+    employeeId: string | null,
+    isOwner: boolean,
+    visibility?: { privileged: boolean; audienceDeptIds: string[] },
+  ): Promise<void> {
+    if (!isOwner) {
+      const boundary = await this.getActorBoundary(repos, actor, companyId, employeeId, false);
+      if (
+        !boundary.siteIds.includes(hazard.siteId) &&
+        !boundary.projectIds.includes(hazard.projectId)
+      ) {
+        throw new SafetyEntityNotFoundError('Hazard');
+      }
+      const vis =
+        visibility ?? (await this.hazardVisibility(repos, actor, companyId, employeeId, false));
+      if (vis.privileged) return;
+      const audienceOk =
+        hazard.audienceMode === 'SITE' ||
+        hazard.reportedByPrincipalId === actor.actorId ||
+        // The active assignee retains read access — but only while the
+        // boundary check above still passes (a site transfer revokes it).
+        (employeeId !== null && hazard.assignedToEmployeeId === employeeId) ||
+        (hazard.audienceMode === 'DEPARTMENT' &&
+          hazard.audienceDepartmentId !== null &&
+          vis.audienceDeptIds.includes(hazard.audienceDepartmentId)) ||
+        (hazard.audienceMode === 'EMPLOYEES' &&
+          employeeId !== null &&
+          (await repos.hazardTargets.employeeIsTarget(companyId, employeeId, [hazard.id])).has(
+            hazard.id,
+          ));
+      if (!audienceOk) throw new SafetyEntityNotFoundError('Hazard');
+    }
+  }
+
+  private async validateHazardRefs(
+    repos: SafetyRepos,
+    companyId: string,
+    site: { id: string; projectId: string },
+    input: {
+      audience?: HazardAudienceSpec;
+      reportingDepartmentId?: string;
+      linkedEmployeeId?: string;
+      linkedLabourId?: string;
+      linkedContractorId?: string;
+      incidentId?: string;
+      documentIds?: string[];
+    },
+  ): Promise<{ audience: HazardAudienceSpec; targetIds: string[] }> {
+    const audience: HazardAudienceSpec = input.audience ?? { mode: 'SITE' };
+    let targetIds: string[] = [];
+
+    if (audience.mode === 'DEPARTMENT') {
+      if (audience.departmentId === undefined) {
+        throw new SafetyValidationError('audience.departmentId', 'required when mode=DEPARTMENT');
+      }
+      const dept = await repos.departments.findById(companyId, audience.departmentId);
+      if (dept?.status !== 'ACTIVE' || dept.siteId !== site.id) {
+        throw new SafetyValidationError(
+          'audience.departmentId',
+          'must be an ACTIVE department at this site',
+        );
+      }
+    } else if (audience.mode === 'EMPLOYEES') {
+      const ids = [...new Set(audience.employeeIds ?? [])];
+      if (ids.length === 0 || ids.length > 50) {
+        throw new SafetyValidationError('audience.employeeIds', 'must contain 1–50 employees');
+      }
+      const bound = await repos.employees.filterSiteBoundIds(companyId, site.id, ids);
+      const missing = ids.filter((i) => !bound.has(i));
+      if (missing.length > 0) {
+        throw new SafetyValidationError(
+          'audience.employeeIds',
+          'all targets must be ACTIVE employees bound to this site',
+        );
+      }
+      targetIds = ids;
+    }
+
+    if (input.reportingDepartmentId !== undefined) {
+      const dept = await repos.departments.findById(companyId, input.reportingDepartmentId);
+      if (dept?.status !== 'ACTIVE') {
+        throw new SafetyValidationError('reportingDepartmentId', 'must be an ACTIVE department');
+      }
+    }
+    if (input.linkedEmployeeId !== undefined) {
+      const bound = await repos.employees.filterSiteBoundIds(companyId, site.id, [
+        input.linkedEmployeeId,
+      ]);
+      if (!bound.has(input.linkedEmployeeId)) {
+        throw new SafetyValidationError(
+          'linkedEmployeeId',
+          'must be an ACTIVE employee bound to this site',
+        );
+      }
+    }
+    if (input.linkedLabourId !== undefined) {
+      const engaged = await repos.labour.filterEngagedAt(companyId, site.id, [
+        input.linkedLabourId,
+      ]);
+      if (!engaged.has(input.linkedLabourId)) {
+        throw new SafetyValidationError(
+          'linkedLabourId',
+          'must have an ACTIVE labour engagement at this site',
+        );
+      }
+    }
+    if (input.linkedContractorId !== undefined) {
+      const ok = await repos.contractors.filterActive(companyId, [input.linkedContractorId]);
+      if (!ok.has(input.linkedContractorId)) {
+        throw new SafetyValidationError('linkedContractorId', 'must be an ACTIVE contractor');
+      }
+    }
+    if (input.incidentId !== undefined) {
+      const inc = await repos.incidents.findById(companyId, input.incidentId);
+      if (inc === null) {
+        throw new SafetyValidationError('incidentId', 'incident not found in this company');
+      }
+    }
+    if ((input.documentIds?.length ?? 0) > 0) {
+      const usable = await repos.documents.filterUsable(
+        companyId,
+        site.id,
+        site.projectId,
+        input.documentIds ?? [],
+      );
+      const missing = (input.documentIds ?? []).filter((d) => !usable.has(d));
+      if (missing.length > 0) {
+        throw new SafetyValidationError(
+          'documentIds',
+          'every document must exist, be AVAILABLE, and cover this site scope',
+        );
+      }
+    }
+    return { audience, targetIds };
+  }
+
+  private async recordHazardEvent(
+    repos: SafetyRepos,
+    actor: ActorContext | null,
+    companyId: string,
+    hazardId: string,
+    type: SafetyHazardEvent['type'],
+    payload: Record<string, unknown>,
+  ): Promise<void> {
+    await repos.hazardEvents.create({
+      companyId,
+      hazardId,
+      type,
+      actorPrincipalId: actor?.actorId ?? null,
+      payload,
+    });
+  }
+
+  /** Notification recipient buckets for a hazard — resolved against CURRENT
+   *  scope only: live site bindings, live dept membership, live scoped role
+   *  assignments. A recipient that lost its boundary is simply absent, and
+   *  employees without a linked principal (account-less labourers) can never
+   *  appear — the queries exclude NULL principalIds. */
+  private async hazardRecipientBuckets(
+    repos: SafetyRepos,
+    companyId: string,
+    hazard: SafetyHazard,
+    include: {
+      audience?: boolean;
+      reviewers?: boolean;
+      leadership?: boolean;
+      reporter?: boolean;
+      assigneeEmployeeIds?: string[];
+    },
+  ): Promise<{
+    audience: Set<string>;
+    reviewers: Set<string>;
+    leadership: Set<string>;
+    reporter: Set<string>;
+    assignees: Set<string>;
+  }> {
+    const buckets = {
+      audience: new Set<string>(),
+      reviewers: new Set<string>(),
+      leadership: new Set<string>(),
+      reporter: new Set<string>(),
+      assignees: new Set<string>(),
+    };
+    const jobs: Promise<void>[] = [];
+    if (include.audience === true) {
+      if (hazard.audienceMode === 'DEPARTMENT' && hazard.audienceDepartmentId !== null) {
+        jobs.push(
+          repos.employees
+            .listMemberPrincipalIds(companyId, hazard.audienceDepartmentId)
+            .then((ids) => {
+              ids.forEach((i) => buckets.audience.add(i));
+            }),
+        );
+      } else if (hazard.audienceMode === 'EMPLOYEES') {
+        jobs.push(
+          (async () => {
+            const targetIds = await repos.hazardTargets.employeeIdsFor(companyId, hazard.id);
+            const principals = await repos.employees.principalIdsFor(companyId, targetIds);
+            for (const pid of principals.values()) buckets.audience.add(pid);
+          })(),
+        );
+      } else {
+        // SITE (or unset/legacy) — current authorized workforce at the site.
+        jobs.push(
+          repos.employees
+            .listBoundPrincipalIds(companyId, hazard.siteId, hazard.projectId)
+            .then((ids) => {
+              ids.forEach((i) => buckets.audience.add(i));
+            }),
+        );
+      }
+    }
+    if (include.reviewers === true) {
+      jobs.push(
+        repos.access
+          .listScopePrincipalIds(companyId, [SAFETY_REVIEWER_ROLE_KEY], {
+            siteId: hazard.siteId,
+          })
+          .then((ids) => {
+            ids.forEach((i) => buckets.reviewers.add(i));
+          }),
+      );
+    }
+    if (include.leadership === true) {
+      jobs.push(
+        repos.access
+          .listScopePrincipalIds(companyId, LEADERSHIP_KEYS, {
+            siteId: hazard.siteId,
+            projectId: hazard.projectId,
+          })
+          .then((ids) => {
+            ids.forEach((i) => buckets.leadership.add(i));
+          }),
+      );
+    }
+    if (include.reporter === true) buckets.reporter.add(hazard.reportedByPrincipalId);
+    if (include.assigneeEmployeeIds !== undefined && include.assigneeEmployeeIds.length > 0) {
+      jobs.push(
+        repos.employees.principalIdsFor(companyId, include.assigneeEmployeeIds).then((map) => {
+          map.forEach((pid) => buckets.assignees.add(pid));
+        }),
+      );
+    }
+    await Promise.all(jobs);
+    return buckets;
+  }
+
+  /** Record the durable notification intent inside the transition's
+   *  transaction. The eventKey is deterministic (hazard + transition +
+   *  post-transition version) so relay retries and replays dedupe on
+   *  (companyId, recipientPrincipalId, eventKey); the acting principal is
+   *  never a recipient of their own action. Payload = safe fields only —
+   *  the notification is a refresh signal, content comes via REST re-fetch. */
+  private async emitHazardNotification(
+    repos: SafetyRepos,
+    actor: ActorContext,
+    companyId: string,
+    hazard: SafetyHazard,
+    updated: { status: string; version: number },
+    eventType: string,
+    opts: {
+      audience?: boolean;
+      reviewers?: boolean;
+      leadership?: boolean;
+      reporter?: boolean;
+      assigneeEmployeeIds?: string[];
+      /** Buckets whose members also get a durable email intent. */
+      emailTo?: readonly ('reviewers' | 'leadership' | 'reporter' | 'assignees' | 'audience')[];
+      emailReason?: string;
+    },
+  ): Promise<void> {
+    const buckets = await this.hazardRecipientBuckets(repos, companyId, hazard, {
+      ...(opts.audience !== undefined ? { audience: opts.audience } : {}),
+      ...(opts.reviewers !== undefined ? { reviewers: opts.reviewers } : {}),
+      ...(opts.leadership !== undefined ? { leadership: opts.leadership } : {}),
+      ...(opts.reporter !== undefined ? { reporter: opts.reporter } : {}),
+      ...(opts.assigneeEmployeeIds !== undefined
+        ? { assigneeEmployeeIds: opts.assigneeEmployeeIds }
+        : {}),
+    });
+    const recipients = new Set<string>();
+    for (const bucket of Object.values(buckets)) {
+      for (const pid of bucket) recipients.add(pid);
+    }
+    recipients.delete(actor.actorId);
+    if (recipients.size === 0) return;
+
+    let emails: Record<string, { subject: string; bodyText: string; appPath: string }> | undefined;
+    if (opts.emailTo !== undefined) {
+      const emailSet = new Set<string>();
+      for (const bucketName of opts.emailTo) {
+        for (const pid of buckets[bucketName]) emailSet.add(pid);
+      }
+      emailSet.delete(actor.actorId);
+      const reason = opts.emailReason ?? 'updated';
+      for (const pid of emailSet) {
+        if (!recipients.has(pid)) continue;
+        (emails ??= {})[pid] = {
+          subject: `Safety hazard ${reason}: ${hazard.title}`,
+          bodyText:
+            'A safety hazard needs your attention. Sign in and open the hazard for details.',
+          appPath: `/safety/hazards/${hazard.id}`,
+        };
+      }
+    }
+
+    await repos.outbox.record({
+      companyId,
+      eventType,
+      aggregateType: 'SAFETY_HAZARD',
+      aggregateId: hazard.id,
+      eventKey: `hzd:${hazard.id}:${eventType}:v${updated.version}`,
+      recipientPrincipalIds: [...recipients],
+      summary: { hazardTitle: hazard.title, toStatus: updated.status },
+      ...(emails !== undefined ? { emails } : {}),
+    });
+  }
+
   async reportHazard(
     actor: ActorContext,
     companyId: string,
@@ -159,6 +573,21 @@ export class SafetyService {
       category?: string;
       severity?: SafetySeverity;
       documentIds?: string[];
+      reportingDepartmentId?: string;
+      floor?: string;
+      zone?: string;
+      gpsLat?: number;
+      gpsLng?: number;
+      observedAt?: Date;
+      observedTimezone?: string;
+      immediateAction?: string;
+      audience?: HazardAudienceSpec;
+      linkedEmployeeId?: string;
+      linkedLabourId?: string;
+      linkedContractorId?: string;
+      linkedEquipment?: string;
+      workActivity?: string;
+      incidentId?: string;
       idempotencyKey: string;
     },
   ): Promise<SafetyHazard> {
@@ -174,6 +603,19 @@ export class SafetyService {
         employeeId,
         isOwner,
       );
+      if ((input.gpsLat === undefined) !== (input.gpsLng === undefined)) {
+        throw new SafetyValidationError(
+          'location',
+          'latitude and longitude must be provided together',
+        );
+      }
+      if (
+        (input.gpsLat !== undefined && (input.gpsLat < -90 || input.gpsLat > 90)) ||
+        (input.gpsLng !== undefined && (input.gpsLng < -180 || input.gpsLng > 180))
+      ) {
+        throw new SafetyValidationError('location', 'coordinates out of range');
+      }
+      const { audience, targetIds } = await this.validateHazardRefs(repos, companyId, site, input);
       const hazard = await repos.hazards.create({
         companyId,
         projectId: site.projectId,
@@ -187,6 +629,44 @@ export class SafetyService {
         ...(employeeId !== null ? { reportedByEmployeeId: employeeId } : {}),
         documentIds: input.documentIds ?? [],
         idempotencyKey: input.idempotencyKey,
+        audienceMode: audience.mode,
+        ...(audience.mode === 'DEPARTMENT' && audience.departmentId !== undefined
+          ? { audienceDepartmentId: audience.departmentId }
+          : {}),
+        ...(input.reportingDepartmentId !== undefined
+          ? { reportingDepartmentId: input.reportingDepartmentId }
+          : {}),
+        ...(input.floor !== undefined ? { floor: input.floor.trim() } : {}),
+        ...(input.zone !== undefined ? { zone: input.zone.trim() } : {}),
+        ...(input.gpsLat !== undefined ? { gpsLat: input.gpsLat } : {}),
+        ...(input.gpsLng !== undefined ? { gpsLng: input.gpsLng } : {}),
+        ...(input.observedAt !== undefined ? { observedAt: input.observedAt } : {}),
+        ...(input.observedTimezone !== undefined
+          ? { observedTimezone: input.observedTimezone.trim() }
+          : {}),
+        ...(input.immediateAction !== undefined
+          ? { immediateAction: input.immediateAction.trim() }
+          : {}),
+        ...(input.linkedEmployeeId !== undefined
+          ? { linkedEmployeeId: input.linkedEmployeeId }
+          : {}),
+        ...(input.linkedLabourId !== undefined ? { linkedLabourId: input.linkedLabourId } : {}),
+        ...(input.linkedContractorId !== undefined
+          ? { linkedContractorId: input.linkedContractorId }
+          : {}),
+        ...(input.linkedEquipment !== undefined
+          ? { linkedEquipment: input.linkedEquipment.trim() }
+          : {}),
+        ...(input.workActivity !== undefined ? { workActivity: input.workActivity.trim() } : {}),
+        ...(input.incidentId !== undefined ? { incidentId: input.incidentId } : {}),
+      });
+      if (audience.mode === 'EMPLOYEES') {
+        await repos.hazardTargets.replaceForHazard(companyId, hazard.id, targetIds);
+      }
+      await this.recordHazardEvent(repos, actor, companyId, hazard.id, 'REPORTED', {
+        audienceMode: audience.mode,
+        severity: hazard.severity,
+        documentIds: hazard.documentIds,
       });
       await repos.audit.record(
         auditEntry(actor, {
@@ -197,7 +677,138 @@ export class SafetyService {
           statusAfter: hazard.status,
         }),
       );
+      await this.emitHazardNotification(
+        repos,
+        actor,
+        companyId,
+        hazard,
+        hazard,
+        EVT_SAFETY_HAZARD_SUBMITTED,
+        {
+          audience: true,
+          reviewers: true,
+          leadership: true,
+          emailTo: ['reviewers'],
+          emailReason: 'reported',
+        },
+      );
       return hazard;
+    });
+  }
+
+  async patchHazard(
+    actor: ActorContext,
+    companyId: string,
+    id: string,
+    input: {
+      title?: string;
+      description?: string;
+      location?: string;
+      category?: string;
+      severity?: SafetySeverity;
+      documentIds?: string[];
+      reportingDepartmentId?: string;
+      floor?: string;
+      zone?: string;
+      gpsLat?: number;
+      gpsLng?: number;
+      observedAt?: Date;
+      observedTimezone?: string;
+      immediateAction?: string;
+      audience?: HazardAudienceSpec;
+      linkedEmployeeId?: string;
+      linkedLabourId?: string;
+      linkedContractorId?: string;
+      linkedEquipment?: string;
+      workActivity?: string;
+      incidentId?: string;
+      expectedVersion: number;
+    },
+  ): Promise<SafetyHazard> {
+    return this.uow.run(async (repos) => {
+      const { employeeId, isOwner } = await this.assertAnyOperation(repos, actor, companyId, [
+        OP_SAFETY_HAZARD_REPORT,
+        OP_SAFETY_HAZARD_REVIEW,
+      ]);
+      const existing = await repos.hazards.findById(companyId, id);
+      if (existing === null) throw new SafetyEntityNotFoundError('Hazard');
+      await this.assertHazardVisible(repos, actor, companyId, existing, employeeId, isOwner);
+      // Editable while still pre-review (legacy OPEN = submitted/unreviewed);
+      // a non-reviewer may only edit their own report.
+      if (existing.status !== 'OPEN') {
+        throw new SafetyTransitionError('SafetyHazard', existing.status, 'EDIT');
+      }
+      const vis = await this.hazardVisibility(repos, actor, companyId, employeeId, isOwner);
+      if (!vis.privileged && existing.reportedByPrincipalId !== actor.actorId) {
+        throw new ForbiddenError('ACCESS_DENIED', 'only the reporter may edit this hazard');
+      }
+      if ((input.gpsLat === undefined) !== (input.gpsLng === undefined)) {
+        throw new SafetyValidationError(
+          'location',
+          'latitude and longitude must be provided together',
+        );
+      }
+      const site = { id: existing.siteId, projectId: existing.projectId };
+      const { audience, targetIds } = await this.validateHazardRefs(repos, companyId, site, input);
+      const data: Record<string, unknown> = {};
+      if (input.title !== undefined) data.title = input.title.trim();
+      if (input.description !== undefined) data.description = input.description.trim();
+      if (input.location !== undefined) data.location = input.location.trim();
+      if (input.category !== undefined) data.category = input.category.trim();
+      if (input.severity !== undefined) data.severity = input.severity;
+      if (input.documentIds !== undefined) data.documentIds = input.documentIds;
+      if (input.reportingDepartmentId !== undefined)
+        data.reportingDepartmentId = input.reportingDepartmentId;
+      if (input.floor !== undefined) data.floor = input.floor.trim();
+      if (input.zone !== undefined) data.zone = input.zone.trim();
+      if (input.gpsLat !== undefined) data.gpsLat = input.gpsLat;
+      if (input.gpsLng !== undefined) data.gpsLng = input.gpsLng;
+      if (input.observedAt !== undefined) data.observedAt = input.observedAt;
+      if (input.observedTimezone !== undefined)
+        data.observedTimezone = input.observedTimezone.trim();
+      if (input.immediateAction !== undefined) data.immediateAction = input.immediateAction.trim();
+      if (input.linkedEmployeeId !== undefined) data.linkedEmployeeId = input.linkedEmployeeId;
+      if (input.linkedLabourId !== undefined) data.linkedLabourId = input.linkedLabourId;
+      if (input.linkedContractorId !== undefined)
+        data.linkedContractorId = input.linkedContractorId;
+      if (input.linkedEquipment !== undefined) data.linkedEquipment = input.linkedEquipment.trim();
+      if (input.workActivity !== undefined) data.workActivity = input.workActivity.trim();
+      if (input.incidentId !== undefined) data.incidentId = input.incidentId;
+      if (input.audience !== undefined) {
+        data.audienceMode = audience.mode;
+        data.audienceDepartmentId =
+          audience.mode === 'DEPARTMENT' ? (audience.departmentId ?? null) : null;
+      }
+      if (Object.keys(data).length === 0) return existing;
+      const updated = await repos.hazards.updateIfVersion(
+        companyId,
+        id,
+        input.expectedVersion,
+        data,
+      );
+      if (updated === null) throw new SafetyConflictError();
+      if (input.audience !== undefined) {
+        await repos.hazardTargets.replaceForHazard(
+          companyId,
+          id,
+          audience.mode === 'EMPLOYEES' ? targetIds : [],
+        );
+      }
+      await this.recordHazardEvent(repos, actor, companyId, id, 'UPDATED', {
+        fields: Object.keys(data),
+      });
+      await repos.audit.record(
+        auditEntry(actor, {
+          action: 'SAFETY_HAZARD_UPDATED',
+          entityType: 'SAFETY_HAZARD',
+          entityId: id,
+          companyId,
+          statusBefore: existing.status,
+          statusAfter: updated.status,
+          metadata: { fields: Object.keys(data) },
+        }),
+      );
+      return updated;
     });
   }
 
@@ -207,37 +818,653 @@ export class SafetyService {
     filter: SafetyListFilter,
   ): Promise<SafetyPage<SafetyHazard>> {
     return this.uow.run(async (repos) => {
-      const { employeeId, isOwner } = await this.assertAnyOperation(repos, actor, companyId, [
-        OP_SAFETY_HAZARD_REPORT,
-        OP_SAFETY_HAZARD_REVIEW,
-        OP_SAFETY_REPORT_VIEW,
-        OP_PROJECT_SAFETY_REPORT_VIEW,
-      ]);
+      const { employeeId, isOwner } = await this.resolveReadActor(repos, actor, companyId);
       const boundary = await this.getActorBoundary(repos, actor, companyId, employeeId, isOwner);
-      if (!boundary.unrestricted && boundary.projectIds.length === 0 && boundary.siteIds.length === 0) {
+      if (
+        !boundary.unrestricted &&
+        boundary.projectIds.length === 0 &&
+        boundary.siteIds.length === 0
+      ) {
         return { items: [], nextCursor: null };
       }
+      const vis = await this.hazardVisibility(repos, actor, companyId, employeeId, isOwner);
       return repos.hazards.list(companyId, {
         ...filter,
         ...(boundary.unrestricted
           ? {}
           : { allowedProjectIds: boundary.projectIds, allowedSiteIds: boundary.siteIds }),
+        privilegedReader: isOwner || vis.privileged,
+        visibleForPrincipalId: actor.actorId,
+        visibleForEmployeeId: employeeId,
+        visibleAudienceDeptIds: vis.audienceDeptIds,
       });
     });
   }
 
   async getHazard(actor: ActorContext, companyId: string, id: string): Promise<SafetyHazard> {
     return this.uow.run(async (repos) => {
+      const { employeeId, isOwner } = await this.resolveReadActor(repos, actor, companyId);
+      const hazard = await repos.hazards.findById(companyId, id);
+      if (hazard === null) throw new SafetyEntityNotFoundError('Hazard');
+      await this.assertHazardVisible(repos, actor, companyId, hazard, employeeId, isOwner);
+      return hazard;
+    });
+  }
+
+  async listHazardEvents(
+    actor: ActorContext,
+    companyId: string,
+    id: string,
+  ): Promise<SafetyHazardEvent[]> {
+    return this.uow.run(async (repos) => {
+      const { employeeId, isOwner } = await this.resolveReadActor(repos, actor, companyId);
+      const hazard = await repos.hazards.findById(companyId, id);
+      if (hazard === null) throw new SafetyEntityNotFoundError('Hazard');
+      await this.assertHazardVisible(repos, actor, companyId, hazard, employeeId, isOwner);
+      return repos.hazardEvents.list(companyId, id);
+    });
+  }
+
+  /** Evidence download — gated by hazard visibility, then delegated to the
+   *  document service for the raw stream (no storage URLs are ever emitted). */
+  async getHazardDocument(actor: ActorContext, companyId: string, id: string, documentId: string) {
+    if (this.documentService === undefined) {
+      throw new SafetyValidationError('documents', 'document service unavailable');
+    }
+    await this.uow.run(async (repos) => {
+      const { employeeId, isOwner } = await this.resolveReadActor(repos, actor, companyId);
+      const h = await repos.hazards.findById(companyId, id);
+      // Report evidence + resolution evidence are both served through the
+      // same visibility-gated route.
+      if (!h?.documentIds.includes(documentId) && !h?.resolutionDocumentIds.includes(documentId)) {
+        throw new SafetyEntityNotFoundError('Hazard');
+      }
+      await this.assertHazardVisible(repos, actor, companyId, h, employeeId, isOwner);
+      await repos.audit.record(
+        auditEntry(actor, {
+          action: 'DOCUMENT_DOWNLOADED',
+          entityType: 'DOCUMENT',
+          entityId: documentId,
+          companyId,
+        }),
+      );
+      return h;
+    });
+    return this.documentService.getRawStream(companyId, documentId);
+  }
+
+  // --------------------------------------------------- Lifecycle (Slice 2)
+  /** Guarded transition with precise error semantics: stale version → 409
+   *  conflict, wrong state → 409 invalid-transition, gone → 404. */
+  private async transitionOrThrow(
+    repos: SafetyRepos,
+    companyId: string,
+    id: string,
+    expectedVersion: number,
+    from: readonly SafetyHazardStatus[],
+    to: SafetyHazardStatus,
+    data: Record<string, unknown>,
+    extraWhere?: Record<string, unknown>,
+  ): Promise<SafetyHazard> {
+    const updated = await repos.hazards.transitionIfVersion(
+      companyId,
+      id,
+      expectedVersion,
+      from,
+      data,
+      extraWhere,
+    );
+    if (updated !== null) return updated;
+    const current = await repos.hazards.findById(companyId, id);
+    if (current === null) throw new SafetyEntityNotFoundError('Hazard');
+    if (current.version !== expectedVersion) throw new SafetyConflictError();
+    if (!from.includes(current.status)) {
+      throw new SafetyTransitionError('SafetyHazard', current.status, to);
+    }
+    // Version + status still match, but the write lost the guard — a racing
+    // transition (e.g. a competing claim) landed between read and update.
+    throw new SafetyConflictError('Concurrent modification — retry the operation');
+  }
+
+  /** Responder gate: an ACTIVE employee with a CURRENT binding to the hazard's
+   *  site — project-level scope alone never qualifies a responder, and a stored
+   *  assignee id never survives a transfer (checked live every call). */
+  private async assertResponderEligible(
+    repos: SafetyRepos,
+    actor: ActorContext,
+    companyId: string,
+    hazard: SafetyHazard,
+    employeeId: string | null,
+  ): Promise<void> {
+    if (employeeId === null) {
+      throw new ForbiddenError('ACCESS_DENIED', 'only a site-bound employee may respond');
+    }
+    const boundary = await this.getActorBoundary(repos, actor, companyId, employeeId, false);
+    if (!boundary.siteIds.includes(hazard.siteId)) {
+      throw new ForbiddenError('ACCESS_DENIED', 'responder must be bound to the hazard site');
+    }
+  }
+
+  async acceptHazard(
+    actor: ActorContext,
+    companyId: string,
+    id: string,
+    input: { expectedVersion: number },
+  ): Promise<SafetyHazard> {
+    return this.uow.run(async (repos) => {
       const { employeeId, isOwner } = await this.assertAnyOperation(repos, actor, companyId, [
-        OP_SAFETY_HAZARD_REPORT,
+        OP_SAFETY_HAZARD_RESPOND,
+      ]);
+      const hazard = await repos.hazards.findById(companyId, id);
+      if (hazard === null) throw new SafetyEntityNotFoundError('Hazard');
+      // Claim requires audience eligibility — an EMPLOYEES-mode hazard can only
+      // be claimed by a pinned target; DEPARTMENT mode by a current member.
+      await this.assertHazardVisible(repos, actor, companyId, hazard, employeeId, isOwner);
+      await this.assertResponderEligible(repos, actor, companyId, hazard, employeeId);
+      const claimed = await this.transitionOrThrow(
+        repos,
+        companyId,
+        id,
+        input.expectedVersion,
+        ['OPEN'],
+        'ACCEPTED',
+        {
+          status: 'ACCEPTED',
+          assignedToEmployeeId: employeeId,
+          assignedByPrincipalId: actor.actorId,
+          assignedAt: new Date(),
+        },
+        // Concurrency guard: exactly one claim wins the unassigned OPEN row.
+        { assignedToEmployeeId: null },
+      );
+      await this.recordHazardEvent(repos, actor, companyId, id, 'ACCEPTED', {
+        assigneeEmployeeId: employeeId,
+        via: 'CLAIM',
+      });
+      await repos.audit.record(
+        auditEntry(actor, {
+          action: 'SAFETY_HAZARD_ACCEPTED',
+          entityType: 'SAFETY_HAZARD',
+          entityId: id,
+          companyId,
+          statusBefore: 'OPEN',
+          statusAfter: 'ACCEPTED',
+        }),
+      );
+      await this.emitHazardNotification(
+        repos,
+        actor,
+        companyId,
+        hazard,
+        claimed,
+        EVT_SAFETY_HAZARD_ACCEPTED,
+        { reviewers: true, leadership: true, reporter: true },
+      );
+      return claimed;
+    });
+  }
+
+  async assignHazard(
+    actor: ActorContext,
+    companyId: string,
+    id: string,
+    input: { employeeId: string; expectedVersion: number },
+  ): Promise<SafetyHazard> {
+    return this.uow.run(async (repos) => {
+      const { employeeId: actorEmployeeId, isOwner } = await this.resolveReadActor(
+        repos,
+        actor,
+        companyId,
+      );
+      const hazard = await repos.hazards.findById(companyId, id);
+      if (hazard === null) throw new SafetyEntityNotFoundError('Hazard');
+      await this.assertRecordScope(repos, actor, companyId, hazard, actorEmployeeId, isOwner);
+      if (!isOwner) {
+        // Assign authority: PI/PD leadership within scope, or a REVIEW op holder.
+        const [isLeadership, ops] = await Promise.all([
+          repos.access.hasRoleAssignment(companyId, actor.actorId, LEADERSHIP_KEYS, new Date()),
+          actorEmployeeId !== null
+            ? this.resolveOperations(companyId, actorEmployeeId)
+            : Promise.resolve([] as string[]),
+        ]);
+        if (!isLeadership && !ops.includes(OP_SAFETY_HAZARD_REVIEW)) {
+          throw new ForbiddenError(
+            'OPERATION_NOT_ASSIGNED',
+            'Required operation (SAFETY_HAZARD_REVIEW) is not assigned to the actor',
+          );
+        }
+      }
+      // Assignee: ACTIVE + site-bound + holds RESPOND + audience-eligible.
+      const bound = await repos.employees.filterSiteBoundIds(companyId, hazard.siteId, [
+        input.employeeId,
+      ]);
+      if (!bound.has(input.employeeId)) {
+        throw new SafetyValidationError(
+          'employeeId',
+          'must be an ACTIVE employee bound to this site',
+        );
+      }
+      const assigneeOps = await this.resolveOperations(companyId, input.employeeId);
+      if (!assigneeOps.includes(OP_SAFETY_HAZARD_RESPOND)) {
+        throw new SafetyValidationError(
+          'employeeId',
+          'assignee does not hold the SAFETY_HAZARD_RESPOND operation',
+        );
+      }
+      if (
+        hazard.audienceMode === 'DEPARTMENT' &&
+        hazard.audienceDepartmentId !== null &&
+        !(await repos.departments.listMemberDepartmentIds(companyId, input.employeeId)).includes(
+          hazard.audienceDepartmentId,
+        )
+      ) {
+        throw new SafetyValidationError(
+          'employeeId',
+          'assignee must be a current member of the audience department',
+        );
+      }
+      if (
+        hazard.audienceMode === 'EMPLOYEES' &&
+        !(await repos.hazardTargets.employeeIsTarget(companyId, input.employeeId, [id])).has(id)
+      ) {
+        throw new SafetyValidationError(
+          'employeeId',
+          'assignee must be a pinned audience target for this hazard',
+        );
+      }
+      const updated = await this.transitionOrThrow(
+        repos,
+        companyId,
+        id,
+        input.expectedVersion,
+        ['OPEN', 'ACCEPTED', 'IN_PROGRESS', 'RETURNED'],
+        'ACCEPTED',
+        {
+          status: 'ACCEPTED',
+          assignedToEmployeeId: input.employeeId,
+          assignedByPrincipalId: actor.actorId,
+          assignedAt: new Date(),
+        },
+      );
+      await this.recordHazardEvent(repos, actor, companyId, id, 'ASSIGNED', {
+        assigneeEmployeeId: input.employeeId,
+      });
+      await repos.audit.record(
+        auditEntry(actor, {
+          action: 'SAFETY_HAZARD_ASSIGNED',
+          entityType: 'SAFETY_HAZARD',
+          entityId: id,
+          companyId,
+          statusBefore: hazard.status,
+          statusAfter: 'ACCEPTED',
+        }),
+      );
+      await this.emitHazardNotification(
+        repos,
+        actor,
+        companyId,
+        hazard,
+        updated,
+        EVT_SAFETY_HAZARD_ASSIGNED,
+        {
+          reviewers: true,
+          leadership: true,
+          reporter: true,
+          assigneeEmployeeIds: [input.employeeId],
+          emailTo: ['assignees'],
+          emailReason: 'assigned',
+        },
+      );
+      return updated;
+    });
+  }
+
+  async progressHazard(
+    actor: ActorContext,
+    companyId: string,
+    id: string,
+    input: { note?: string; expectedVersion: number },
+  ): Promise<SafetyHazard> {
+    return this.uow.run(async (repos) => {
+      const { employeeId, isOwner } = await this.assertAnyOperation(repos, actor, companyId, [
+        OP_SAFETY_HAZARD_RESPOND,
+      ]);
+      const hazard = await repos.hazards.findById(companyId, id);
+      if (hazard === null) throw new SafetyEntityNotFoundError('Hazard');
+      await this.assertHazardVisible(repos, actor, companyId, hazard, employeeId, isOwner);
+      await this.assertResponderEligible(repos, actor, companyId, hazard, employeeId);
+      if (hazard.assignedToEmployeeId !== employeeId) {
+        throw new ForbiddenError('ACCESS_DENIED', 'only the active assignee may record progress');
+      }
+      const updated = await this.transitionOrThrow(
+        repos,
+        companyId,
+        id,
+        input.expectedVersion,
+        ['ACCEPTED', 'IN_PROGRESS', 'RETURNED'],
+        'IN_PROGRESS',
+        { status: 'IN_PROGRESS' },
+      );
+      await this.recordHazardEvent(repos, actor, companyId, id, 'PROGRESS', {
+        ...(input.note !== undefined ? { note: input.note.trim() } : {}),
+      });
+      await repos.audit.record(
+        auditEntry(actor, {
+          action: 'SAFETY_HAZARD_PROGRESS',
+          entityType: 'SAFETY_HAZARD',
+          entityId: id,
+          companyId,
+          statusBefore: hazard.status,
+          statusAfter: 'IN_PROGRESS',
+        }),
+      );
+      if (hazard.status !== 'IN_PROGRESS') {
+        // Work (re)started — useful signal; note-only progress stays quiet.
+        await this.emitHazardNotification(
+          repos,
+          actor,
+          companyId,
+          hazard,
+          updated,
+          EVT_SAFETY_HAZARD_PROGRESS,
+          { reviewers: true, reporter: true },
+        );
+      }
+      return updated;
+    });
+  }
+
+  async submitResolution(
+    actor: ActorContext,
+    companyId: string,
+    id: string,
+    input: { notes: string; documentIds?: string[]; expectedVersion: number },
+  ): Promise<SafetyHazard> {
+    return this.uow.run(async (repos) => {
+      const { employeeId, isOwner } = await this.assertAnyOperation(repos, actor, companyId, [
+        OP_SAFETY_HAZARD_RESPOND,
+      ]);
+      const hazard = await repos.hazards.findById(companyId, id);
+      if (hazard === null) throw new SafetyEntityNotFoundError('Hazard');
+      await this.assertHazardVisible(repos, actor, companyId, hazard, employeeId, isOwner);
+      await this.assertResponderEligible(repos, actor, companyId, hazard, employeeId);
+      if (hazard.assignedToEmployeeId !== employeeId) {
+        throw new ForbiddenError(
+          'ACCESS_DENIED',
+          'only the active assignee may submit a resolution',
+        );
+      }
+      const notes = input.notes.trim();
+      if (notes.length === 0) {
+        throw new SafetyValidationError('notes', 'resolution notes are required');
+      }
+      const documentIds = input.documentIds ?? [];
+      if (documentIds.length > 0) {
+        const usable = await repos.documents.filterUsable(
+          companyId,
+          hazard.siteId,
+          hazard.projectId,
+          documentIds,
+        );
+        if (documentIds.some((d) => !usable.has(d))) {
+          throw new SafetyValidationError(
+            'documentIds',
+            'every document must exist, be AVAILABLE, and cover this site scope',
+          );
+        }
+      }
+      const updated = await this.transitionOrThrow(
+        repos,
+        companyId,
+        id,
+        input.expectedVersion,
+        ['IN_PROGRESS'],
+        'RESOLUTION_SUBMITTED',
+        {
+          status: 'RESOLUTION_SUBMITTED',
+          resolutionNotes: notes,
+          resolutionDocumentIds: documentIds,
+          resolutionSubmittedByPrincipalId: actor.actorId,
+          resolutionSubmittedAt: new Date(),
+          returnReason: null,
+        },
+      );
+      await this.recordHazardEvent(repos, actor, companyId, id, 'RESOLUTION_SUBMITTED', {
+        documentIds,
+      });
+      await repos.audit.record(
+        auditEntry(actor, {
+          action: 'SAFETY_HAZARD_RESOLUTION_SUBMITTED',
+          entityType: 'SAFETY_HAZARD',
+          entityId: id,
+          companyId,
+          statusBefore: 'IN_PROGRESS',
+          statusAfter: 'RESOLUTION_SUBMITTED',
+        }),
+      );
+      await this.emitHazardNotification(
+        repos,
+        actor,
+        companyId,
+        hazard,
+        updated,
+        EVT_SAFETY_HAZARD_RESOLUTION_SUBMITTED,
+        {
+          reviewers: true,
+          leadership: true,
+          reporter: true,
+          emailTo: ['reviewers'],
+          emailReason: 'awaiting verification',
+        },
+      );
+      return updated;
+    });
+  }
+
+  async verifyHazardResolution(
+    actor: ActorContext,
+    companyId: string,
+    id: string,
+    input: {
+      decision: 'CLOSE' | 'RETURN';
+      reason?: string;
+      notes?: string;
+      expectedVersion: number;
+    },
+  ): Promise<SafetyHazard> {
+    return this.uow.run(async (repos) => {
+      const { employeeId, isOwner } = await this.assertAnyOperation(repos, actor, companyId, [
         OP_SAFETY_HAZARD_REVIEW,
-        OP_SAFETY_REPORT_VIEW,
-        OP_PROJECT_SAFETY_REPORT_VIEW,
       ]);
       const hazard = await repos.hazards.findById(companyId, id);
       if (hazard === null) throw new SafetyEntityNotFoundError('Hazard');
       await this.assertRecordScope(repos, actor, companyId, hazard, employeeId, isOwner);
-      return hazard;
+      if (input.decision === 'CLOSE' && !isOwner) {
+        const ops = employeeId !== null ? await this.resolveOperations(companyId, employeeId) : [];
+        if (!ops.includes(OP_SAFETY_HAZARD_CLOSE)) {
+          throw new ForbiddenError(
+            'OPERATION_NOT_ASSIGNED',
+            'Required operation (SAFETY_HAZARD_CLOSE) is not assigned to the actor',
+          );
+        }
+      }
+      // Separation of duties: the resolution submitter can never verify their
+      // own submission. Unrestricted roles (owner) are the only override.
+      if (!isOwner && hazard.resolutionSubmittedByPrincipalId === actor.actorId) {
+        throw new ForbiddenError(
+          'ACCESS_DENIED',
+          'the resolution submitter cannot verify their own submission',
+        );
+      }
+      if (input.decision === 'RETURN') {
+        const reason = (input.reason ?? '').trim();
+        if (reason.length === 0) {
+          throw new SafetyValidationError('reason', 'required when returning a resolution');
+        }
+        const updated = await this.transitionOrThrow(
+          repos,
+          companyId,
+          id,
+          input.expectedVersion,
+          ['RESOLUTION_SUBMITTED'],
+          'RETURNED',
+          {
+            status: 'RETURNED',
+            returnReason: reason,
+            returnCount: { increment: 1 },
+          },
+        );
+        await this.recordHazardEvent(repos, actor, companyId, id, 'RETURNED', { reason });
+        await repos.audit.record(
+          auditEntry(actor, {
+            action: 'SAFETY_HAZARD_RETURNED',
+            entityType: 'SAFETY_HAZARD',
+            entityId: id,
+            companyId,
+            statusBefore: 'RESOLUTION_SUBMITTED',
+            statusAfter: 'RETURNED',
+            metadata: { reason },
+          }),
+        );
+        await this.emitHazardNotification(
+          repos,
+          actor,
+          companyId,
+          hazard,
+          updated,
+          EVT_SAFETY_HAZARD_RETURNED,
+          {
+            reviewers: true,
+            reporter: true,
+            assigneeEmployeeIds:
+              hazard.assignedToEmployeeId !== null ? [hazard.assignedToEmployeeId] : [],
+            emailTo: ['assignees'],
+            emailReason: 'returned for more work',
+          },
+        );
+        return updated;
+      }
+      const updated = await this.transitionOrThrow(
+        repos,
+        companyId,
+        id,
+        input.expectedVersion,
+        ['RESOLUTION_SUBMITTED'],
+        'CLOSED',
+        {
+          status: 'CLOSED',
+          closedByPrincipalId: actor.actorId,
+          closedAt: new Date(),
+          ...(input.notes !== undefined ? { closureNotes: input.notes.trim() } : {}),
+        },
+      );
+      await this.recordHazardEvent(repos, actor, companyId, id, 'CLOSED', {
+        via: 'VERIFICATION',
+      });
+      await repos.audit.record(
+        auditEntry(actor, {
+          action: 'SAFETY_HAZARD_CLOSED',
+          entityType: 'SAFETY_HAZARD',
+          entityId: id,
+          companyId,
+          statusBefore: 'RESOLUTION_SUBMITTED',
+          statusAfter: 'CLOSED',
+          // Owner override: an unrestricted role closing their own submitted
+          // resolution bypasses separation of duties — flag it in audit.
+          ...(isOwner && hazard.resolutionSubmittedByPrincipalId === actor.actorId
+            ? { metadata: { sodOverride: 'unrestricted role verified own submission' } }
+            : {}),
+        }),
+      );
+      await this.emitHazardNotification(
+        repos,
+        actor,
+        companyId,
+        hazard,
+        updated,
+        EVT_SAFETY_HAZARD_CLOSED,
+        {
+          audience: true,
+          reviewers: true,
+          leadership: true,
+          reporter: true,
+          assigneeEmployeeIds:
+            hazard.assignedToEmployeeId !== null ? [hazard.assignedToEmployeeId] : [],
+          emailTo: ['reporter', 'assignees'],
+          emailReason: 'closed',
+        },
+      );
+      return updated;
+    });
+  }
+
+  async reopenHazard(
+    actor: ActorContext,
+    companyId: string,
+    id: string,
+    input: { reason: string; expectedVersion: number },
+  ): Promise<SafetyHazard> {
+    return this.uow.run(async (repos) => {
+      const { employeeId, isOwner } = await this.assertAnyOperation(repos, actor, companyId, [
+        OP_SAFETY_HAZARD_REOPEN,
+      ]);
+      const hazard = await repos.hazards.findById(companyId, id);
+      if (hazard === null) throw new SafetyEntityNotFoundError('Hazard');
+      await this.assertRecordScope(repos, actor, companyId, hazard, employeeId, isOwner);
+      const reason = input.reason.trim();
+      if (reason.length === 0) {
+        throw new SafetyValidationError('reason', 'required to reopen a hazard');
+      }
+      const priorAssignee = hazard.assignedToEmployeeId;
+      const updated = await this.transitionOrThrow(
+        repos,
+        companyId,
+        id,
+        input.expectedVersion,
+        ['CLOSED'],
+        'OPEN',
+        {
+          status: 'OPEN',
+          // Clear the active assignee — the hazard must be accepted again.
+          assignedToEmployeeId: null,
+          assignedByPrincipalId: null,
+          assignedAt: null,
+          reopenReason: reason,
+        },
+      );
+      await this.recordHazardEvent(repos, actor, companyId, id, 'REOPENED', {
+        reason,
+        priorAssigneeEmployeeId: priorAssignee,
+      });
+      await repos.audit.record(
+        auditEntry(actor, {
+          action: 'SAFETY_HAZARD_REOPENED',
+          entityType: 'SAFETY_HAZARD',
+          entityId: id,
+          companyId,
+          statusBefore: 'CLOSED',
+          statusAfter: 'OPEN',
+          metadata: { reason },
+        }),
+      );
+      await this.emitHazardNotification(
+        repos,
+        actor,
+        companyId,
+        hazard,
+        updated,
+        EVT_SAFETY_HAZARD_REOPENED,
+        {
+          audience: true,
+          reviewers: true,
+          leadership: true,
+          reporter: true,
+          assigneeEmployeeIds: priorAssignee !== null ? [priorAssignee] : [],
+          emailTo: ['reporter', 'assignees'],
+          emailReason: 'reopened',
+        },
+      );
+      return updated;
     });
   }
 
@@ -245,7 +1472,11 @@ export class SafetyService {
     actor: ActorContext,
     companyId: string,
     id: string,
-    input: { status: Extract<SafetyHazardStatus, 'UNDER_REVIEW' | 'MITIGATED'>; notes?: string; expectedVersion: number },
+    input: {
+      status: Extract<SafetyHazardStatus, 'UNDER_REVIEW' | 'MITIGATED'>;
+      notes?: string;
+      expectedVersion: number;
+    },
   ): Promise<SafetyHazard> {
     return this.uow.run(async (repos) => {
       const { employeeId, isOwner } = await this.assertAnyOperation(repos, actor, companyId, [
@@ -254,7 +1485,9 @@ export class SafetyService {
       const existing = await repos.hazards.findById(companyId, id);
       if (existing === null) throw new SafetyEntityNotFoundError('Hazard');
       await this.assertRecordScope(repos, actor, companyId, existing, employeeId, isOwner);
-      if (existing.status === 'CLOSED') {
+      // Legacy route — acts only on the legacy state set; new-lifecycle rows
+      // must flow through the claim/resolution/verification routes.
+      if (!SafetyService.LEGACY_HAZARD_STATES.includes(existing.status)) {
         throw new SafetyTransitionError('SafetyHazard', existing.status, input.status);
       }
       const updated = await repos.hazards.updateIfVersion(companyId, id, input.expectedVersion, {
@@ -264,6 +1497,9 @@ export class SafetyService {
         ...(input.notes !== undefined ? { reviewNotes: input.notes.trim() } : {}),
       });
       if (updated === null) throw new SafetyConflictError();
+      await this.recordHazardEvent(repos, actor, companyId, id, 'REVIEWED', {
+        to: input.status,
+      });
       await repos.audit.record(
         auditEntry(actor, {
           action: 'SAFETY_HAZARD_REVIEWED',
@@ -291,7 +1527,7 @@ export class SafetyService {
       const existing = await repos.hazards.findById(companyId, id);
       if (existing === null) throw new SafetyEntityNotFoundError('Hazard');
       await this.assertRecordScope(repos, actor, companyId, existing, employeeId, isOwner);
-      if (existing.status === 'CLOSED') {
+      if (!SafetyService.LEGACY_HAZARD_STATES.includes(existing.status)) {
         throw new SafetyTransitionError('SafetyHazard', existing.status, 'CLOSED');
       }
       const updated = await repos.hazards.updateIfVersion(companyId, id, input.expectedVersion, {
@@ -301,6 +1537,7 @@ export class SafetyService {
         ...(input.closureNotes !== undefined ? { closureNotes: input.closureNotes.trim() } : {}),
       });
       if (updated === null) throw new SafetyConflictError();
+      await this.recordHazardEvent(repos, actor, companyId, id, 'CLOSED', {});
       await repos.audit.record(
         auditEntry(actor, {
           action: 'SAFETY_HAZARD_CLOSED',
@@ -405,7 +1642,11 @@ export class SafetyService {
         OP_PROJECT_SAFETY_REPORT_VIEW,
       ]);
       const boundary = await this.getActorBoundary(repos, actor, companyId, employeeId, isOwner);
-      if (!boundary.unrestricted && boundary.projectIds.length === 0 && boundary.siteIds.length === 0) {
+      if (
+        !boundary.unrestricted &&
+        boundary.projectIds.length === 0 &&
+        boundary.siteIds.length === 0
+      ) {
         return { items: [], nextCursor: null };
       }
       return repos.incidents.list(companyId, {
@@ -624,7 +1865,11 @@ export class SafetyService {
         OP_PROJECT_SAFETY_REPORT_VIEW,
       ]);
       const boundary = await this.getActorBoundary(repos, actor, companyId, employeeId, isOwner);
-      if (!boundary.unrestricted && boundary.projectIds.length === 0 && boundary.siteIds.length === 0) {
+      if (
+        !boundary.unrestricted &&
+        boundary.projectIds.length === 0 &&
+        boundary.siteIds.length === 0
+      ) {
         return { items: [], nextCursor: null };
       }
       return repos.inspections.list(companyId, {
@@ -723,12 +1968,17 @@ export class SafetyService {
       if (existing.status !== 'DRAFT' && existing.status !== 'IN_PROGRESS') {
         throw new SafetyTransitionError('SafetyInspection', existing.status, 'SUBMITTED');
       }
-      const updated = await repos.inspections.updateIfVersion(companyId, id, input.expectedVersion, {
-        status: 'SUBMITTED',
-        conductedByPrincipalId: existing.conductedByPrincipalId ?? actor.actorId,
-        conductedAt: existing.conductedAt ?? new Date(),
-        ...(input.summary !== undefined ? { summary: input.summary.trim() } : {}),
-      });
+      const updated = await repos.inspections.updateIfVersion(
+        companyId,
+        id,
+        input.expectedVersion,
+        {
+          status: 'SUBMITTED',
+          conductedByPrincipalId: existing.conductedByPrincipalId ?? actor.actorId,
+          conductedAt: existing.conductedAt ?? new Date(),
+          ...(input.summary !== undefined ? { summary: input.summary.trim() } : {}),
+        },
+      );
       if (updated === null) throw new SafetyConflictError();
       await repos.audit.record(
         auditEntry(actor, {
@@ -760,12 +2010,17 @@ export class SafetyService {
       if (existing.status !== 'SUBMITTED') {
         throw new SafetyTransitionError('SafetyInspection', existing.status, 'REVIEWED');
       }
-      const updated = await repos.inspections.updateIfVersion(companyId, id, input.expectedVersion, {
-        status: 'REVIEWED',
-        reviewedByPrincipalId: actor.actorId,
-        reviewedAt: new Date(),
-        ...(input.reviewNotes !== undefined ? { reviewNotes: input.reviewNotes.trim() } : {}),
-      });
+      const updated = await repos.inspections.updateIfVersion(
+        companyId,
+        id,
+        input.expectedVersion,
+        {
+          status: 'REVIEWED',
+          reviewedByPrincipalId: actor.actorId,
+          reviewedAt: new Date(),
+          ...(input.reviewNotes !== undefined ? { reviewNotes: input.reviewNotes.trim() } : {}),
+        },
+      );
       if (updated === null) throw new SafetyConflictError();
       await repos.audit.record(
         auditEntry(actor, {
@@ -797,11 +2052,16 @@ export class SafetyService {
       if (existing.status !== 'REVIEWED') {
         throw new SafetyTransitionError('SafetyInspection', existing.status, 'CLOSED');
       }
-      const updated = await repos.inspections.updateIfVersion(companyId, id, input.expectedVersion, {
-        status: 'CLOSED',
-        closedByPrincipalId: actor.actorId,
-        closedAt: new Date(),
-      });
+      const updated = await repos.inspections.updateIfVersion(
+        companyId,
+        id,
+        input.expectedVersion,
+        {
+          status: 'CLOSED',
+          closedByPrincipalId: actor.actorId,
+          closedAt: new Date(),
+        },
+      );
       if (updated === null) throw new SafetyConflictError();
       await repos.audit.record(
         auditEntry(actor, {
@@ -903,7 +2163,11 @@ export class SafetyService {
         OP_PROJECT_SAFETY_REPORT_VIEW,
       ]);
       const boundary = await this.getActorBoundary(repos, actor, companyId, employeeId, isOwner);
-      if (!boundary.unrestricted && boundary.projectIds.length === 0 && boundary.siteIds.length === 0) {
+      if (
+        !boundary.unrestricted &&
+        boundary.projectIds.length === 0 &&
+        boundary.siteIds.length === 0
+      ) {
         return { items: [], nextCursor: null };
       }
       return repos.capas.list(companyId, {

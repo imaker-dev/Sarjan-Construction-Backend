@@ -1050,3 +1050,93 @@ describe('EmployeeAccessService.scopedInvite', () => {
     });
   });
 });
+
+describe('EmployeeAccessService.grant — Safety reviewer placement', () => {
+  function safStore(memberships: Record<string, unknown>[] = []) {
+    const s = store();
+    first(s.employees).principalId = 'pri-9';
+    s.principals.push({ id: 'pri-9', status: 'ACTIVE', type: 'USER' });
+    s.departments.push(
+      { id: 'd-safety', companyId: COMPANY, category: 'SAFETY', status: 'ACTIVE' },
+      { id: 'd-safety-inactive', companyId: COMPANY, category: 'SAFETY', status: 'INACTIVE' },
+    );
+    s.roles.push({
+      id: 'r-sr',
+      companyId: COMPANY,
+      key: 'SAFETY_REVIEWER',
+      isSystem: true,
+    });
+    s.memberships = memberships;
+    return s;
+  }
+
+  const membership = (departmentId: string, over: Record<string, unknown> = {}) => ({
+    id: `mem-${departmentId}`,
+    companyId: COMPANY,
+    employeeId: 'e-1',
+    departmentId,
+    startedAt: new Date('2020-01-01'),
+    endedAt: null,
+    ...over,
+  });
+
+  const grant = () => ({
+    employeeId: 'e-1',
+    roleKey: 'SAFETY_REVIEWER',
+    scopeType: 'SITE' as const,
+    scopeId: 'st-1',
+  });
+
+  it('allows SAFETY_REVIEWER with an active SAFETY-dept membership', async () => {
+    const s = safStore([membership('d-safety')]);
+    const svc = new EmployeeAccessService(fakePrisma(s));
+    const a = await svc.grant(ACTOR, COMPANY, grant());
+    expect((a as Record<string, unknown>).roleId).toBe('r-sr');
+  });
+
+  it('denies when the employee has no SAFETY membership', async () => {
+    const svc = new EmployeeAccessService(fakePrisma(safStore()));
+    await expect(svc.grant(ACTOR as never, COMPANY, grant())).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'SAFETY_MEMBERSHIP_REQUIRED',
+    });
+  });
+
+  it('denies a FINANCE-only membership — categories are not interchangeable', async () => {
+    const s = safStore([membership('d-fin')]);
+    const svc = new EmployeeAccessService(fakePrisma(s));
+    await expect(svc.grant(ACTOR as never, COMPANY, grant())).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'SAFETY_MEMBERSHIP_REQUIRED',
+    });
+  });
+
+  it('denies when the SAFETY membership already ended', async () => {
+    const s = safStore([membership('d-safety', { endedAt: new Date('2021-01-01') })]);
+    const svc = new EmployeeAccessService(fakePrisma(s));
+    await expect(svc.grant(ACTOR as never, COMPANY, grant())).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'SAFETY_MEMBERSHIP_REQUIRED',
+    });
+  });
+
+  it('denies when the SAFETY department itself is inactive', async () => {
+    const s = safStore([membership('d-safety-inactive')]);
+    const svc = new EmployeeAccessService(fakePrisma(s));
+    await expect(svc.grant(ACTOR as never, COMPANY, grant())).rejects.toMatchObject({
+      statusCode: 409,
+    });
+  });
+
+  it('rejects a non-SITE scope — the template is site-bound', async () => {
+    const s = safStore([membership('d-safety')]);
+    const svc = new EmployeeAccessService(fakePrisma(s));
+    await expect(
+      svc.grant(ACTOR as never, COMPANY, {
+        employeeId: 'e-1',
+        roleKey: 'SAFETY_REVIEWER',
+        scopeType: 'COMPANY',
+      }),
+    ).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+  });
+});

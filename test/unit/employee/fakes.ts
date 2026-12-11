@@ -12,7 +12,6 @@ import {
   DuplicateCodeError,
   VersionConflictError,
 } from '../../../src/modules/organization/errors.js';
-import { FINANCE_ROLE_KEYS } from '../../../src/modules/setup/role-templates.js';
 
 export { fakeEmployee };
 
@@ -147,13 +146,14 @@ export function makeEmployeeTestRepos(store: EmpStore): EmployeeRepos {
         for (const r of rows) r.revokedAt = at;
         return rows.map((r) => r.id);
       },
-      revokeFinanceRoleAssignments: async (companyId, principalId, at) => {
+      revokeRoleAssignmentsForKeys: async (companyId, principalId, roleKeys, at) => {
+        const gated = new Set(roleKeys);
         const rows = store.roleAssignments.filter(
           (a) =>
             a.companyId === companyId &&
             a.principalId === principalId &&
             a.revokedAt === null &&
-            FINANCE_ROLE_KEYS.has(a.roleKey ?? ''),
+            gated.has(a.roleKey ?? ''),
         );
         for (const r of rows) r.revokedAt = at;
         return rows.map((r) => r.id);
@@ -270,7 +270,7 @@ export function makeEmployeeTestRepos(store: EmpStore): EmployeeRepos {
         store.memberships.filter(
           (m) => m.companyId === companyId && m.employeeId === employeeId && m.endedAt === null,
         ),
-      activeFinanceCount: async (companyId, employeeId, at) =>
+      activeCategoryCount: async (companyId, employeeId, category, at) =>
         store.memberships.filter((m) => {
           if (
             m.companyId !== companyId ||
@@ -281,7 +281,7 @@ export function makeEmployeeTestRepos(store: EmpStore): EmployeeRepos {
             return false;
           }
           const dept = store.departments.find((d) => d.id === m.departmentId);
-          return dept?.category === 'FINANCE' && dept.status === 'ACTIVE';
+          return dept?.category === category && dept.status === 'ACTIVE';
         }).length,
       create: async (d) => {
         const m = {

@@ -6,6 +6,17 @@ export const EVT_APPROVAL_TASK_DECIDED = 'APPROVAL_TASK_DECIDED';
 export const EVT_DOCUMENT_APPROVED = 'DOCUMENT_APPROVED';
 export const EVT_DOCUMENT_REJECTED = 'DOCUMENT_REJECTED';
 
+// Hazard lifecycle — emitted inside the hazard transaction; recipients are
+// re-resolved against current scope/boundary at emit time, never stored.
+export const EVT_SAFETY_HAZARD_SUBMITTED = 'SAFETY_HAZARD_SUBMITTED';
+export const EVT_SAFETY_HAZARD_ACCEPTED = 'SAFETY_HAZARD_ACCEPTED';
+export const EVT_SAFETY_HAZARD_ASSIGNED = 'SAFETY_HAZARD_ASSIGNED';
+export const EVT_SAFETY_HAZARD_PROGRESS = 'SAFETY_HAZARD_PROGRESS';
+export const EVT_SAFETY_HAZARD_RESOLUTION_SUBMITTED = 'SAFETY_HAZARD_RESOLUTION_SUBMITTED';
+export const EVT_SAFETY_HAZARD_RETURNED = 'SAFETY_HAZARD_RETURNED';
+export const EVT_SAFETY_HAZARD_CLOSED = 'SAFETY_HAZARD_CLOSED';
+export const EVT_SAFETY_HAZARD_REOPENED = 'SAFETY_HAZARD_REOPENED';
+
 /** Payload fields are safe identifiers/statuses only — never record values. */
 export interface OutboxEmitInput {
   companyId: string;

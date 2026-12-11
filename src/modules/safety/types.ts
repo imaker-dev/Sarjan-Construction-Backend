@@ -1,4 +1,5 @@
 import type { AuditRecord } from '../organization/types.js';
+import type { OutboxEmitInput } from '../notification/types.js';
 import type {
   SafetyCapaStatus,
   SafetyCorrectiveAction,
@@ -31,7 +32,11 @@ export type {
 
 // Phase 2A Operation Keys
 export const OP_SAFETY_HAZARD_REPORT = 'SAFETY_HAZARD_REPORT';
+export const OP_SAFETY_HAZARD_VIEW = 'SAFETY_HAZARD_VIEW';
 export const OP_SAFETY_HAZARD_REVIEW = 'SAFETY_HAZARD_REVIEW';
+export const OP_SAFETY_HAZARD_RESPOND = 'SAFETY_HAZARD_RESPOND';
+export const OP_SAFETY_HAZARD_CLOSE = 'SAFETY_HAZARD_CLOSE';
+export const OP_SAFETY_HAZARD_REOPEN = 'SAFETY_HAZARD_REOPEN';
 export const OP_SAFETY_INCIDENT_REPORT = 'SAFETY_INCIDENT_REPORT';
 export const OP_SAFETY_NEAR_MISS_REPORT = 'SAFETY_NEAR_MISS_REPORT';
 export const OP_SAFETY_INCIDENT_INVESTIGATE = 'SAFETY_INCIDENT_INVESTIGATE';
@@ -66,6 +71,14 @@ export interface SafetyListFilter {
   assignedToEmployeeId?: string;
   allowedProjectIds?: readonly string[];
   allowedSiteIds?: readonly string[];
+  audienceMode?: SafetyHazardAudience;
+  /** Visibility composition (hazards): when `privilegedReader` is false the
+   *  repo adds the audience clause — reporter, SITE mode, member of the
+   *  audience department, or explicit employee target. */
+  privilegedReader?: boolean;
+  visibleForPrincipalId?: string;
+  visibleForEmployeeId?: string | null;
+  visibleAudienceDeptIds?: readonly string[];
   cursor?: string;
   limit: number;
 }
@@ -73,6 +86,42 @@ export interface SafetyListFilter {
 export type SafetyInspectionWithItems = SafetyInspection & {
   items: SafetyInspectionItem[];
 };
+
+export type SafetyHazardAudience = 'SITE' | 'DEPARTMENT' | 'EMPLOYEES';
+export type SafetyHazardEventType =
+  | 'REPORTED'
+  | 'UPDATED'
+  | 'REVIEWED'
+  | 'CLOSED'
+  | 'ACCEPTED'
+  | 'ASSIGNED'
+  | 'PROGRESS'
+  | 'RESOLUTION_SUBMITTED'
+  | 'RETURNED'
+  | 'REOPENED';
+
+export interface HazardAudienceSpec {
+  mode: SafetyHazardAudience;
+  departmentId?: string; // required when mode = DEPARTMENT — the TARGET dept
+  employeeIds?: string[]; // required when mode = EMPLOYEES
+}
+
+export interface HazardLocationInput {
+  floor?: string;
+  zone?: string;
+  latitude?: number;
+  longitude?: number;
+}
+
+export interface SafetyHazardEvent {
+  id: string;
+  companyId: string;
+  hazardId: string;
+  type: SafetyHazardEventType;
+  actorPrincipalId: string | null;
+  payload: Record<string, unknown>;
+  createdAt: Date;
+}
 
 export interface CreateHazardRecord {
   companyId: string;
@@ -87,6 +136,22 @@ export interface CreateHazardRecord {
   reportedByEmployeeId?: string;
   documentIds: string[];
   idempotencyKey: string;
+  audienceMode?: SafetyHazardAudience;
+  audienceDepartmentId?: string;
+  reportingDepartmentId?: string;
+  floor?: string;
+  zone?: string;
+  gpsLat?: number;
+  gpsLng?: number;
+  observedAt?: Date;
+  observedTimezone?: string;
+  immediateAction?: string;
+  linkedEmployeeId?: string;
+  linkedLabourId?: string;
+  linkedContractorId?: string;
+  linkedEquipment?: string;
+  workActivity?: string;
+  incidentId?: string;
 }
 
 export interface CreateIncidentRecord {
@@ -150,6 +215,23 @@ export interface SafetyRepos {
       companyId: string,
       employeeId: string,
     ): Promise<{ projectIds: string[]; siteIds: string[] }>;
+    /** Which of the given employees are ACTIVE and bound to the site via an
+     *  active site-scoped department membership or LabourEngagement. */
+    filterSiteBoundIds(
+      companyId: string,
+      siteId: string,
+      employeeIds: string[],
+    ): Promise<Set<string>>;
+    /** Notification recipients for a SITE-audience hazard: ACTIVE employees
+     *  bound to the site (site-scoped dept membership or ACTIVE
+     *  LabourEngagement) or bound via a project-scoped dept membership.
+     *  Employees without a linked principal (account-less labourers) are
+     *  never returned — they can never receive inbox/WS/email delivery. */
+    listBoundPrincipalIds(companyId: string, siteId: string, projectId: string): Promise<string[]>;
+    /** Principal ids of the department's current ACTIVE members. */
+    listMemberPrincipalIds(companyId: string, departmentId: string): Promise<string[]>;
+    /** employeeId → principalId for ACTIVE employees with a linked account. */
+    principalIdsFor(companyId: string, employeeIds: string[]): Promise<Map<string, string>>;
   };
   access: {
     hasRoleAssignment(
@@ -164,6 +246,14 @@ export interface SafetyRepos {
       roleKeys: readonly string[],
       at: Date,
     ): Promise<string[]>;
+    /** Distinct ACTIVE principals holding any of roleKeys via assignments at
+     *  SITE(siteId) and/or PROJECT(projectId) scope — used to resolve Safety
+     *  reviewers and PI/PD oversight for notification fanout. */
+    listScopePrincipalIds(
+      companyId: string,
+      roleKeys: readonly string[],
+      scope: { siteId?: string; projectId?: string },
+    ): Promise<string[]>;
   };
   hazards: {
     create(data: CreateHazardRecord): Promise<SafetyHazard>;
@@ -175,6 +265,70 @@ export interface SafetyRepos {
       expectedVersion: number,
       data: Record<string, unknown>,
     ): Promise<SafetyHazard | null>;
+    /** Guarded lifecycle transition: single UPDATE ... WHERE id + company +
+     *  version + status IN (from) + extraWhere. Returns the fresh row, or null
+     *  when the guard matched nothing (stale version OR wrong state). */
+    transitionIfVersion(
+      companyId: string,
+      id: string,
+      expectedVersion: number,
+      from: readonly SafetyHazardStatus[],
+      data: Record<string, unknown>,
+      extraWhere?: Record<string, unknown>,
+    ): Promise<SafetyHazard | null>;
+  };
+  hazardTargets: {
+    /** Replace the EMPLOYEES-audience target set (empty array clears). */
+    replaceForHazard(companyId: string, hazardId: string, employeeIds: string[]): Promise<void>;
+    employeeIdsFor(companyId: string, hazardId: string): Promise<string[]>;
+    /** True when the given employee is a target of any of these hazards — used
+     *  by the visibility predicate. */
+    employeeIsTarget(
+      companyId: string,
+      employeeId: string,
+      hazardIds: string[],
+    ): Promise<Set<string>>;
+  };
+  hazardEvents: {
+    create(data: {
+      companyId: string;
+      hazardId: string;
+      type: SafetyHazardEventType;
+      actorPrincipalId: string | null;
+      payload: Record<string, unknown>;
+    }): Promise<SafetyHazardEvent>;
+    list(companyId: string, hazardId: string): Promise<SafetyHazardEvent[]>;
+  };
+  departments: {
+    /** Same-company dept row (status + site for boundary validation). */
+    findById(
+      companyId: string,
+      id: string,
+    ): Promise<{
+      id: string;
+      status: string;
+      siteId: string | null;
+      projectId: string | null;
+    } | null>;
+    /** Active departments the employee currently belongs to (live membership). */
+    listMemberDepartmentIds(companyId: string, employeeId: string): Promise<string[]>;
+  };
+  documents: {
+    /** Subset of ids that exist, are AVAILABLE, and whose scope covers the
+     *  given site (site-scoped, project-scoped, or company-scoped). */
+    filterUsable(
+      companyId: string,
+      siteId: string,
+      projectId: string,
+      ids: string[],
+    ): Promise<Set<string>>;
+  };
+  contractors: {
+    filterActive(companyId: string, ids: string[]): Promise<Set<string>>;
+  };
+  labour: {
+    /** Employee ids with an ACTIVE LabourEngagement at this site. */
+    filterEngagedAt(companyId: string, siteId: string, employeeIds: string[]): Promise<Set<string>>;
   };
   incidents: {
     create(data: CreateIncidentRecord): Promise<SafetyIncident>;
@@ -223,6 +377,13 @@ export interface SafetyRepos {
   };
   audit: {
     record(entry: AuditRecord): Promise<unknown>;
+  };
+  /** Durable notification intent — recorded in the SAME transaction as the
+   *  hazard transition, domain event, and audit row. The outbox relay fans
+   *  out to per-user inbox rows, realtime frames, and verified-email
+   *  deliveries; payload stays limited to safe identifiers/statuses. */
+  outbox: {
+    record(input: OutboxEmitInput): Promise<void>;
   };
 }
 

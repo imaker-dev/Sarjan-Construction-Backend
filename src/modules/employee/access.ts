@@ -6,7 +6,7 @@ import { OrgEntityNotFoundError, OrgValidationError } from '../organization/erro
 import { AppError } from '../../common/errors/app-error.js';
 import {
   findRoleTemplate,
-  FINANCE_ROLE_KEYS,
+  PLACEMENT_ROLE_CATEGORY,
   PROJECT_LEADERSHIP_KEYS,
 } from '../setup/role-templates.js';
 import { AccessDeniedError } from '../access-control/errors.js';
@@ -559,26 +559,28 @@ export class EmployeeAccessService {
       if (principal?.status !== 'ACTIVE' || principal.type !== 'USER') {
         throw new AppError(409, 'PRINCIPAL_INACTIVE', 'linked account must be an active user');
       }
-      // Finance roles bind to placement: the employee must hold an effective
-      // membership in an ACTIVE FINANCE-category department of this company.
-      // Category is authoritative — name/baseHeadOfficeId never identify it.
-      if (FINANCE_ROLE_KEYS.has(tpl.key)) {
+      // Placement-gated roles bind to placement: the employee must hold an
+      // effective membership in an ACTIVE department of the required category
+      // (FINANCE → finance ops, SAFETY → hazard reviewers). Category is
+      // authoritative — name/baseHeadOfficeId never identify it.
+      const placementCategory = PLACEMENT_ROLE_CATEGORY[tpl.key];
+      if (placementCategory !== undefined) {
         const now = new Date();
-        const finMembership = await tx.departmentMembership.findFirst({
+        const membership = await tx.departmentMembership.findFirst({
           where: {
             companyId,
             employeeId: emp.id,
             startedAt: { lte: now },
             OR: [{ endedAt: null }, { endedAt: { gt: now } }],
-            department: { is: { category: 'FINANCE', status: 'ACTIVE' } },
+            department: { is: { category: placementCategory, status: 'ACTIVE' } },
           },
           select: { id: true },
         });
-        if (finMembership === null) {
+        if (membership === null) {
           throw new AppError(
             409,
-            'FINANCE_MEMBERSHIP_REQUIRED',
-            'finance roles require an active membership in an active FINANCE department',
+            `${placementCategory}_MEMBERSHIP_REQUIRED`,
+            `${placementCategory.toLowerCase()} roles require an active membership in an active ${placementCategory} department`,
           );
         }
       }

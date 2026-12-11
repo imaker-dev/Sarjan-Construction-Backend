@@ -3,7 +3,6 @@ import { makeDepartmentRepos } from '../department/repository.js';
 import type { DepartmentRepos } from '../department/repository.js';
 import { scopedUpdate } from '../organization/repository.js';
 import { mapOrgWriteError } from '../organization/errors.js';
-import { FINANCE_ROLE_KEYS } from '../setup/role-templates.js';
 
 type Tx = Prisma.TransactionClient;
 
@@ -66,7 +65,14 @@ export interface EmployeeRowRepository {
    * Membership-end cascade — revokes only FINANCE_* role assignments,
    * same tx as the membership end. Returns revoked assignment ids for audit.
    */
-  revokeFinanceRoleAssignments(companyId: string, principalId: string, at: Date): Promise<string[]>;
+  /** Revoke active assignments for the given role keys — placement-gated
+   *  cascade when the last membership in the gated category ends. */
+  revokeRoleAssignmentsForKeys(
+    companyId: string,
+    principalId: string,
+    roleKeys: readonly string[],
+    at: Date,
+  ): Promise<string[]>;
   clearHeadReferences(companyId: string, employeeId: string): Promise<{ id: string }[]>;
   /** Last-admin guard: distinct active principals holding any of the keys. */
   activeHoldersOfKeys(companyId: string, keys: string[], at: Date): Promise<string[]>;
@@ -227,7 +233,13 @@ export interface EmployeeRepos extends DepartmentRepos {
      * the same predicate as role-grant eligibility (started, not ended,
      * department still active).
      */
-    activeFinanceCount(companyId: string, employeeId: string, at: Date): Promise<number>;
+    /** Effective memberships in an ACTIVE department of the given category. */
+    activeCategoryCount(
+      companyId: string,
+      employeeId: string,
+      category: 'FINANCE' | 'SAFETY',
+      at: Date,
+    ): Promise<number>;
     create(data: {
       companyId: string;
       employeeId: string;
@@ -544,13 +556,13 @@ export function makeEmployeeRepos(tx: Tx): EmployeeRepos {
       }
       return rows.map((r) => r.id);
     },
-    revokeFinanceRoleAssignments: async (companyId, principalId, at) => {
+    revokeRoleAssignmentsForKeys: async (companyId, principalId, roleKeys, at) => {
       const rows = await tx.roleAssignment.findMany({
         where: {
           companyId,
           principalId,
           revokedAt: null,
-          role: { is: { key: { in: [...FINANCE_ROLE_KEYS] } } },
+          role: { is: { key: { in: [...roleKeys] } } },
         },
         select: { id: true },
       });
@@ -627,14 +639,19 @@ export function makeEmployeeRepos(tx: Tx): EmployeeRepos {
       }),
     activeForEmployee: (companyId: string, employeeId: string) =>
       tx.departmentMembership.findMany({ where: { companyId, employeeId, endedAt: null } }),
-    activeFinanceCount: (companyId: string, employeeId: string, at: Date) =>
+    activeCategoryCount: (
+      companyId: string,
+      employeeId: string,
+      category: 'FINANCE' | 'SAFETY',
+      at: Date,
+    ) =>
       tx.departmentMembership.count({
         where: {
           companyId,
           employeeId,
           startedAt: { lte: at },
           OR: [{ endedAt: null }, { endedAt: { gt: at } }],
-          department: { is: { category: 'FINANCE', status: 'ACTIVE' } },
+          department: { is: { category, status: 'ACTIVE' } },
         },
       }),
     create: async (data: {

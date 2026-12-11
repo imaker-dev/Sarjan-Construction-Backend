@@ -1885,8 +1885,10 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   await app.register(walletRoutes(walletService), { prefix: '/api/v1' });
   const safetyService =
     services.safetyService ??
-    new SafetyService(new PrismaSafetyUnitOfWork(app.prisma), (companyId, employeeId) =>
-      opAssignment.getEffectiveOperations(companyId, employeeId),
+    new SafetyService(
+      new PrismaSafetyUnitOfWork(app.prisma),
+      (companyId, employeeId) => opAssignment.getEffectiveOperations(companyId, employeeId),
+      documentService,
     );
   await app.register(safetyRoutes(safetyService), { prefix: '/api/v1' });
   const labourService =

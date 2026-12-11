@@ -21,6 +21,11 @@ export const HO_ADMIN_PERMISSIONS: readonly string[] = [
   'ATTENDANCE_READ',
   'ATTENDANCE_MANAGE',
   'TVT_SESSION_READ',
+  'SAFETY_HAZARD_CREATE',
+  'SAFETY_HAZARD_READ',
+  'SAFETY_HAZARD_RESPOND',
+  'SAFETY_HAZARD_MANAGE',
+  'SAFETY_HAZARD_REVIEW',
   'TVT_SESSION_MANAGE',
   'TVT_SESSION_CONDUCT',
   'TVT_ATTENDANCE_RECORD',
@@ -53,6 +58,30 @@ export const PROJECT_LEADERSHIP_KEYS: ReadonlySet<string> = new Set([
  * the tenant admin keeps Finance access without department placement.
  */
 export const FINANCE_ROLE_KEYS: ReadonlySet<string> = new Set(['FINANCE_MANAGER', 'FINANCE_STAFF']);
+
+/**
+ * Roles whose assignment requires an active membership in an ACTIVE
+ * SAFETY-category department. The only safety-placement role —
+ * SAFETY_REVIEWER is how a Safety Department employee is designated as a
+ * hazard reviewer (verify/return, plus SAFETY_HAZARD_CLOSE operation for
+ * close authority). Review stays distinct from report/respond authority.
+ */
+export const SAFETY_REVIEWER_ROLE_KEY = 'SAFETY_REVIEWER';
+export const SAFETY_ROLE_KEYS: ReadonlySet<string> = new Set([SAFETY_REVIEWER_ROLE_KEY]);
+
+/**
+ * Placement-gated roles → required ACTIVE department category. A permission
+ * granted only through these roles applies while the principal holds a live
+ * membership in a matching ACTIVE department; ending the membership cuts
+ * the grant (and the membership-end cascade revokes the assignment).
+ * Any role key absent from this map is ungated — never treat a missing key
+ * as "finance", or a new gated role would silently become unrestricted.
+ */
+export const PLACEMENT_ROLE_CATEGORY: Readonly<Record<string, 'FINANCE' | 'SAFETY'>> = {
+  FINANCE_MANAGER: 'FINANCE',
+  FINANCE_STAFF: 'FINANCE',
+  SAFETY_REVIEWER: 'SAFETY',
+};
 
 /**
  * Catalogue domains covered by Finance role assignments (COMPANY scope):
@@ -170,6 +199,10 @@ export const PROJECT_DIRECTOR_PERMISSIONS: readonly string[] = [
   'DOCUMENT_REVIEW',
   'ATTENDANCE_READ',
   'TVT_SESSION_READ',
+  'SAFETY_HAZARD_CREATE',
+  'SAFETY_HAZARD_READ',
+  'SAFETY_HAZARD_MANAGE',
+  'SAFETY_HAZARD_REVIEW',
   'WORK_SCHEDULE_READ',
   'LEAVE_READ',
   'LEAVE_APPROVE',
@@ -213,6 +246,10 @@ export const PROJECT_INCHARGE_PERMISSIONS: readonly string[] = [
   'ATTENDANCE_READ',
   'ATTENDANCE_MANAGE',
   'TVT_SESSION_READ',
+  'SAFETY_HAZARD_CREATE',
+  'SAFETY_HAZARD_READ',
+  'SAFETY_HAZARD_MANAGE',
+  'SAFETY_HAZARD_REVIEW',
   'TVT_SESSION_MANAGE',
   'TVT_SESSION_CONDUCT',
   'TVT_ATTENDANCE_RECORD',
@@ -273,6 +310,10 @@ export const TENANT_ROLE_TEMPLATES: readonly TenantRoleTemplate[] = [
       'ATTENDANCE_READ',
       'ATTENDANCE_MANAGE',
       'TVT_SESSION_READ',
+      'SAFETY_HAZARD_CREATE',
+      'SAFETY_HAZARD_READ',
+      'SAFETY_HAZARD_RESPOND',
+      'SAFETY_HAZARD_MANAGE',
       'TVT_SESSION_MANAGE',
       'TVT_SESSION_CONDUCT',
       'TVT_ATTENDANCE_RECORD',
@@ -298,6 +339,10 @@ export const TENANT_ROLE_TEMPLATES: readonly TenantRoleTemplate[] = [
       'ATTENDANCE_READ',
       'ATTENDANCE_MANAGE',
       'TVT_SESSION_READ',
+      'SAFETY_HAZARD_CREATE',
+      'SAFETY_HAZARD_READ',
+      'SAFETY_HAZARD_RESPOND',
+      'SAFETY_HAZARD_MANAGE',
       'TVT_SESSION_MANAGE',
       'TVT_SESSION_CONDUCT',
       'TVT_ATTENDANCE_RECORD',
@@ -380,6 +425,8 @@ export const TENANT_ROLE_TEMPLATES: readonly TenantRoleTemplate[] = [
       'LEAVE_APPLY',
       'LEAVE_READ',
       'LEAVE_APPROVE',
+      'SAFETY_HAZARD_READ',
+      'SAFETY_HAZARD_RESPOND',
     ],
   },
   {
@@ -399,7 +446,21 @@ export const TENANT_ROLE_TEMPLATES: readonly TenantRoleTemplate[] = [
       'WORK_SCHEDULE_READ',
       'LEAVE_APPLY',
       'LEAVE_READ',
+      'SAFETY_HAZARD_READ',
+      'SAFETY_HAZARD_RESPOND',
     ],
+  },
+  {
+    // Least-privilege hazard reviewer: SITE-scoped, placement-gated to an
+    // ACTIVE SAFETY department. READ+RESPOND let the reviewer open and (when
+    // in the audience) respond at their site; REVIEW gates verify/return.
+    // No MANAGE (assignment stays with PI/PD/Safety management) and no
+    // CREATE. Close/reopen additionally need the SAFETY_HAZARD_CLOSE /
+    // SAFETY_HAZARD_REOPEN operation — non-inheritable, per-employee grants.
+    key: SAFETY_REVIEWER_ROLE_KEY,
+    name: 'Safety Reviewer',
+    scopeShape: 'SITE',
+    permissions: ['SAFETY_HAZARD_READ', 'SAFETY_HAZARD_RESPOND', 'SAFETY_HAZARD_REVIEW'],
   },
 ];
 const ROLE_KEY_ALIASES: Record<string, string> = {
@@ -420,6 +481,8 @@ const ROLE_KEY_ALIASES: Record<string, string> = {
   FINANCE_MANAGER: 'FINANCE_MANAGER',
   'FINANCE STAFF': 'FINANCE_STAFF',
   FINANCE_STAFF: 'FINANCE_STAFF',
+  'SAFETY REVIEWER': 'SAFETY_REVIEWER',
+  SAFETY_REVIEWER: 'SAFETY_REVIEWER',
   EMPLOYEE: 'EMPLOYEE',
 };
 

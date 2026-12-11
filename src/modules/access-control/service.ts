@@ -2,7 +2,7 @@ import type { RoleAssignment, ScopeType } from '@prisma/client';
 import type { PrincipalRepository } from '../auth/repository.js';
 import type { AccessRepository, ScopeChain } from './repository.js';
 import { AccessDeniedError } from './errors.js';
-import { FINANCE_ROLE_KEYS, HO_ADMIN_ROLE_KEY } from '../setup/role-templates.js';
+import { HO_ADMIN_ROLE_KEY, PLACEMENT_ROLE_CATEGORY } from '../setup/role-templates.js';
 
 const TOP_APPROVER_ROLE_KEYS: ReadonlySet<string> = new Set(['COMPANY_OWNER', HO_ADMIN_ROLE_KEY]);
 const UNRESTRICTED_TENANT_ROLE_KEYS: ReadonlySet<string> = new Set([
@@ -19,6 +19,15 @@ function hasUnrestrictedTenantRole(
     !permissionKey.startsWith('PLATFORM_') &&
     assignments.some((a) => UNRESTRICTED_TENANT_ROLE_KEYS.has(a.role.key))
   );
+}
+
+type PlacementCategory = 'FINANCE' | 'SAFETY';
+
+/** Category a placement-gated role assignment must be backed by, or
+ *  undefined when the role is ungated. Never special-case a single key —
+ *  a missing entry would silently ungate a new placement-bound role. */
+function gatedCategory(roleKey: string): PlacementCategory | undefined {
+  return PLACEMENT_ROLE_CATEGORY[roleKey];
 }
 
 export interface ScopeTarget {
@@ -77,7 +86,7 @@ export class AccessControlService {
   constructor(
     private readonly deps: AccessServiceDeps,
     private readonly now: () => Date = () => new Date(),
-  ) { }
+  ) {}
 
   /**
    * Deny-by-default permission evaluation. Resolves the target's ancestor
@@ -106,16 +115,49 @@ export class AccessControlService {
         scopeCovers(a, chain) &&
         a.role.permissions.some((rp) => rp.permission.key === permissionKey),
     );
-    // A non-Finance grant (e.g. COMPANY_OWNER — no placement requirement)
+    // An ungated grant (e.g. COMPANY_OWNER — no placement requirement)
     // satisfies the permission immediately.
-    if (granted.some((a) => !FINANCE_ROLE_KEYS.has(a.role.key))) return true;
+    if (granted.some((a) => gatedCategory(a.role.key) === undefined)) return true;
     if (granted.length === 0) return false;
-    // Finance-role assignments additionally require current placement in an
-    // ACTIVE FINANCE department — fail-closed when the last such membership
-    // has ended or the department has left ACTIVE status.
-    return this.deps.access.hasActiveFinanceMembership(principalId, target.companyId, this.now());
+    // Placement-gated assignments additionally require current membership in
+    // an ACTIVE department of the matching category — fail-closed when the
+    // last such membership has ended or the department has left ACTIVE status.
+    return this.hasAnyActivePlacement(
+      principalId,
+      target.companyId,
+      granted.map((a) => a.role.key),
+    );
   }
 
+  /** Any placement category required by the given role keys is currently
+   *  backed by a live dept membership. */
+  private async hasAnyActivePlacement(
+    principalId: string,
+    companyId: string,
+    roleKeys: readonly string[],
+  ): Promise<boolean> {
+    const categories = [
+      ...new Set(
+        roleKeys
+          .map((k) => gatedCategory(k))
+          .filter((c): c is PlacementCategory => c !== undefined),
+      ),
+    ];
+    for (const category of categories) {
+      if (await this.hasActivePlacementCategory(principalId, companyId, category)) return true;
+    }
+    return false;
+  }
+
+  private hasActivePlacementCategory(
+    principalId: string,
+    companyId: string,
+    category: PlacementCategory,
+  ): Promise<boolean> {
+    return category === 'FINANCE'
+      ? this.deps.access.hasActiveFinanceMembership(principalId, companyId, this.now())
+      : this.deps.access.hasActiveSafetyMembership(principalId, companyId, this.now());
+  }
   async assertPermission(
     principalId: string,
     permissionKey: string,
@@ -150,9 +192,13 @@ export class AccessControlService {
     const granted = assignments.filter((a) =>
       a.role.permissions.some((rp) => rp.permission.key === permissionKey),
     );
-    if (granted.some((a) => !FINANCE_ROLE_KEYS.has(a.role.key))) return true;
+    if (granted.some((a) => gatedCategory(a.role.key) === undefined)) return true;
     if (granted.length === 0) return false;
-    return this.deps.access.hasActiveFinanceMembership(principalId, companyId, this.now());
+    return this.hasAnyActivePlacement(
+      principalId,
+      companyId,
+      granted.map((a) => a.role.key),
+    );
   }
 
   async assertAnyScopePermission(
@@ -193,14 +239,27 @@ export class AccessControlService {
     );
     if (granted.length === 0) return null;
 
-    const hasNonFinance = granted.some((a) => !FINANCE_ROLE_KEYS.has(a.role.key));
-    const hasActiveFinance = hasNonFinance
-      ? false
-      : await this.deps.access.hasActiveFinanceMembership(principalId, companyId, this.now());
+    const hasUngated = granted.some((a) => gatedCategory(a.role.key) === undefined);
+    const activeCategories = new Set<PlacementCategory>();
+    if (!hasUngated) {
+      const categories = [
+        ...new Set(
+          granted
+            .map((a) => gatedCategory(a.role.key))
+            .filter((c): c is PlacementCategory => c !== undefined),
+        ),
+      ];
+      for (const category of categories) {
+        if (await this.hasActivePlacementCategory(principalId, companyId, category)) {
+          activeCategories.add(category);
+        }
+      }
+    }
 
-    const effective = granted.filter((a) =>
-      FINANCE_ROLE_KEYS.has(a.role.key) ? hasNonFinance || hasActiveFinance : true,
-    );
+    const effective = granted.filter((a) => {
+      const category = gatedCategory(a.role.key);
+      return category === undefined || hasUngated || activeCategories.has(category);
+    });
     if (effective.length === 0) return null;
 
     if (effective.some((a) => a.scopeType === 'COMPANY')) {

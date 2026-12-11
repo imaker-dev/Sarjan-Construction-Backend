@@ -138,6 +138,17 @@ const TITLES: Record<string, (s: Record<string, string>) => string> = {
     `Daily Onboarding Digest (${s.siteName ?? 'site'}): ${s.incompleteWorkers ?? '0'} worker(s), ${s.incompleteContractors ?? '0'} contractor(s) pending`.trim(),
   TVT_SESSION_REMINDER: (s) =>
     `Toolbox Talk: ${s.title ?? 'Toolbox Talk'} at ${s.siteName ?? 'site'} starts at ${s.startTime ?? ''} (${s.localDate ?? ''})`.trim(),
+  // Hazard lifecycle — hazardTitle + toStatus are the only summary fields the
+  // emitter sends; descriptions/GPS/notes/linked-person data never reach here.
+  SAFETY_HAZARD_SUBMITTED: (s) => `Hazard reported: ${s.hazardTitle ?? 'safety hazard'}`,
+  SAFETY_HAZARD_ACCEPTED: (s) => `Hazard claimed: ${s.hazardTitle ?? 'safety hazard'}`,
+  SAFETY_HAZARD_ASSIGNED: (s) => `Hazard assigned to a responder: ${s.hazardTitle ?? 'safety hazard'}`,
+  SAFETY_HAZARD_PROGRESS: (s) => `Hazard work started: ${s.hazardTitle ?? 'safety hazard'}`,
+  SAFETY_HAZARD_RESOLUTION_SUBMITTED: (s) =>
+    `Hazard resolution submitted: ${s.hazardTitle ?? 'safety hazard'}`,
+  SAFETY_HAZARD_RETURNED: (s) => `Hazard resolution returned: ${s.hazardTitle ?? 'safety hazard'}`,
+  SAFETY_HAZARD_CLOSED: (s) => `Hazard closed: ${s.hazardTitle ?? 'safety hazard'}`,
+  SAFETY_HAZARD_REOPENED: (s) => `Hazard reopened: ${s.hazardTitle ?? 'safety hazard'}`,
 };
 
 function titleFor(eventType: string, summary: Record<string, string>): string {

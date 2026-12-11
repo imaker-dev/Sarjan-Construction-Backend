@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { PERMISSIONS } from '../../../src/modules/access-control/catalogue.js';
 import {
   TENANT_ROLE_TEMPLATES,
+  PLACEMENT_ROLE_CATEGORY,
   FINANCE_API_PERMISSIONS,
   FINANCE_STAFF_API_PERMISSIONS,
 } from '../../../src/modules/setup/role-templates.js';
@@ -120,5 +121,46 @@ describe('Finance permission provisioning', () => {
         expect(key.startsWith('PLATFORM_')).toBe(false);
       }
     }
+  });
+});
+
+describe('Safety reviewer template', () => {
+  it('SAFETY_REVIEWER exists, is SITE-scoped, and holds exactly read+respond+review', () => {
+    const tpl = template('SAFETY_REVIEWER');
+    expect(tpl.scopeShape).toBe('SITE');
+    expect(new Set(tpl.permissions)).toEqual(
+      new Set(['SAFETY_HAZARD_READ', 'SAFETY_HAZARD_RESPOND', 'SAFETY_HAZARD_REVIEW']),
+    );
+  });
+
+  it('SAFETY_REVIEWER never grants create/manage/close/reopen authority', () => {
+    const perms = new Set(template('SAFETY_REVIEWER').permissions);
+    for (const key of [
+      'SAFETY_HAZARD_CREATE',
+      'SAFETY_HAZARD_MANAGE',
+      'SAFETY_HAZARD_CLOSE',
+      'SAFETY_HAZARD_REOPEN',
+    ]) {
+      expect(perms.has(key)).toBe(false);
+    }
+  });
+
+  it('ordinary recipient templates (EMPLOYEE, DEPT_HEAD) get read/respond only', () => {
+    for (const key of ['EMPLOYEE', 'DEPT_HEAD']) {
+      const perms = new Set(template(key).permissions);
+      expect(perms.has('SAFETY_HAZARD_READ')).toBe(true);
+      expect(perms.has('SAFETY_HAZARD_RESPOND')).toBe(true);
+      for (const denied of [
+        'SAFETY_HAZARD_REVIEW',
+        'SAFETY_HAZARD_MANAGE',
+        'SAFETY_HAZARD_CREATE',
+      ]) {
+        expect(perms.has(denied), `${key} unexpectedly holds ${denied}`).toBe(false);
+      }
+    }
+  });
+
+  it('SAFETY_REVIEWER is placement-gated to SAFETY-category departments', () => {
+    expect(PLACEMENT_ROLE_CATEGORY.SAFETY_REVIEWER).toBe('SAFETY');
   });
 });

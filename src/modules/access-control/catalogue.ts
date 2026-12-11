@@ -86,6 +86,13 @@ export const PERMISSIONS = [
   // Post-close roster corrections — never on field-role templates; an
   // explicit grant is required (owner + HO_ADMIN hold it by default).
   'TVT_ATTENDANCE_CORRECT',
+  // Hazard API keys — separate from the SAFETY_HAZARD_* operation-catalogue
+  // keys (view ≠ report ≠ review).
+  'SAFETY_HAZARD_CREATE',
+  'SAFETY_HAZARD_READ',
+  'SAFETY_HAZARD_RESPOND',
+  'SAFETY_HAZARD_MANAGE',
+  'SAFETY_HAZARD_REVIEW',
   'WORK_SCHEDULE_READ',
   'WORK_SCHEDULE_MANAGE',
   'LEAVE_APPLY',
