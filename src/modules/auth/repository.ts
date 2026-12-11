@@ -16,6 +16,7 @@ export interface PrincipalDetails extends Principal {
       code: string;
       name: string;
       isPlatform: boolean;
+      logoDocumentId?: string | null;
     };
   }[];
   roleAssignments?: {
@@ -58,6 +59,7 @@ export interface FullPrincipalDetails extends Principal {
       code: string;
       name: string;
       isPlatform: boolean;
+      logoDocumentId?: string | null;
     };
     memberships: {
       id: string;

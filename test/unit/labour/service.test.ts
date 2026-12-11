@@ -177,6 +177,15 @@ interface StubState {
   depts?: Record<string, typeof deptRow>;
   dept?: typeof deptRow | null;
   site?: typeof siteRow | null;
+  profile?: { bloodGroup?: string | null; currentAddress?: string | null } | null;
+  attendanceSessions?: Array<{
+    employeeId: string;
+    siteId: string | null;
+    businessDate: string;
+    status: string;
+    punchInAt: Date;
+    punchOutAt: Date | null;
+  }>;
   exitCoversSite?: boolean;
   serial?: bigint;
 }
@@ -367,6 +376,12 @@ function makeStubUow(state: StubState = {}): LabourUnitOfWork {
     companies: {
       findById: async () => ({ id: COMPANY_ID, name: 'Test Builders', code: 'TB' }),
     },
+    attendance: {
+      findSessionsByEmployeesAndDates: async (_c, employeeIds, businessDates) =>
+        (state.attendanceSessions ?? []).filter(
+          (s) => employeeIds.includes(s.employeeId) && businessDates.includes(s.businessDate),
+        ),
+    },
     cards: {
       findActiveForEmployee: async (_c, employeeId) =>
         cards.find((c) => c.employeeId === employeeId && c.status === 'ACTIVE') ?? null,
@@ -398,7 +413,22 @@ function makeStubUow(state: StubState = {}): LabourUnitOfWork {
       allocate: async () => ++serial,
     },
     profiles: {
-      findForEmployee: async () => null,
+      findForEmployee: async (_c, employeeId) =>
+        state.profile
+          ? {
+              id: 'prof-1',
+              companyId: COMPANY_ID,
+              employeeId,
+              dateOfBirth: null,
+              gender: null,
+              bloodGroup: state.profile.bloodGroup ?? null,
+              currentAddress: state.profile.currentAddress ?? null,
+              permanentAddress: null,
+              version: 0,
+              createdAt: new Date(),
+              updatedAt: new Date(),
+            }
+          : null,
       upsert: async (_c, employeeId, data) => ({
         id: 'prof-1',
         companyId: COMPANY_ID,
@@ -842,6 +872,7 @@ describe('LabourService — sensitive-field redaction', () => {
   const state: StubState = {
     engagements: [makeEngagement()],
     cards: [makeCard()],
+    profile: { bloodGroup: 'B+' },
   };
 
   it('detail masks contact and omits the sensitive block without the grant', async () => {
@@ -876,14 +907,22 @@ describe('LabourService — sensitive-field redaction', () => {
     const without = await svc(
       state,
       ALL_OPS.filter((o) => o !== 'LABOUR_SENSITIVE_VIEW'),
-    ).getCardPdfData(actor, COMPANY_ID, WORKER_ID, { includeContact: true });
+    ).getCardPdfData(actor, COMPANY_ID, WORKER_ID, {
+      includeContact: true,
+      includeBloodGroup: true,
+    });
     expect(without.contactPhone).toBeNull();
+    expect(without.bloodGroup).toBeNull();
     const withGrant = await svc(state).getCardPdfData(actor, COMPANY_ID, WORKER_ID, {
       includeContact: true,
+      includeBloodGroup: true,
     });
     expect(withGrant.contactPhone).toBe('+91 90000 12345');
+    expect(withGrant.bloodGroup).toBe('B+');
+    expect(withGrant.joiningDate).toBeInstanceOf(Date);
     const notRequested = await svc(state).getCardPdfData(actor, COMPANY_ID, WORKER_ID, {});
     expect(notRequested.contactPhone).toBeNull();
+    expect(notRequested.bloodGroup).toBeNull();
   });
 });
 
@@ -891,6 +930,7 @@ describe('renderLabourCardPdf — field allowlist', () => {
   it('renders a PDF from allowlisted fields only', async () => {
     const buf = await renderLabourCardPdf({
       companyName: 'Test Builders',
+      companyLogo: null,
       labourId: 'LAB-00007',
       displayName: 'Ramesh Example',
       skillCategory: 'SKILLED',
@@ -901,10 +941,77 @@ describe('renderLabourCardPdf — field allowlist', () => {
       siteCode: 'S-A',
       contractorName: null,
       issuedAt: new Date('2026-12-15T00:00:00.000Z'),
+      joiningDate: new Date('2026-12-08T00:00:00.000Z'),
       qrValue: 'opaque-qr-value-1',
       contactPhone: null,
       address: null,
+      bloodGroup: null,
     });
     expect(buf.subarray(0, 5).toString()).toBe('%PDF-');
+  });
+
+  it('renders a PDF with restricted fields populated and invalid logo fallback', async () => {
+    const buf = await renderLabourCardPdf({
+      companyName: 'Sarjan Construction Pvt. Ltd.',
+      companyLogo: Buffer.from('not-an-image'),
+      labourId: 'LAB-0007',
+      displayName: 'Ravi Kumar',
+      skillCategory: 'SKILLED',
+      skillLevel: 'Grade A',
+      tradeCategory: 'Masonry',
+      jobRole: 'Mason',
+      siteName: 'Shree Skyline',
+      siteCode: 'GNR-SKY-SITE-001',
+      contractorName: null,
+      issuedAt: new Date('2026-12-08T00:00:00.000Z'),
+      joiningDate: new Date('2026-12-08T00:00:00.000Z'),
+      qrValue: 'opaque-qr-value-2',
+      contactPhone: '+91 98765 43210',
+      address: 'Vill. Parsa, P.O. Gopalpur, Dist. Patna, Bihar - 800001',
+      bloodGroup: 'O+',
+      photo: Buffer.from('not-a-photo'),
+    });
+    expect(buf.subarray(0, 5).toString()).toBe('%PDF-');
+  });
+});
+
+describe('listLabours — todayAttendance enrichment', () => {
+  it('marks workers PRESENT when a session exists for today and ABSENT otherwise', async () => {
+    const { getBusinessDate } = await import('../../../src/modules/attendance/types.js');
+    const todayDate = getBusinessDate(new Date(), 'Asia/Kolkata');
+    const punchIn = new Date();
+    const res = await svc({
+      engagements: [
+        makeEngagement({ id: 'eng-present', employeeId: WORKER_ID }),
+        makeEngagement({ id: 'eng-absent', employeeId: '66666666-6666-4666-8666-666666666666' }),
+      ],
+      attendanceSessions: [
+        {
+          employeeId: WORKER_ID,
+          siteId: SITE_A,
+          businessDate: todayDate,
+          status: 'IN_PROGRESS',
+          punchInAt: punchIn,
+          punchOutAt: null,
+        },
+      ],
+    }).listLabours(actor, COMPANY_ID, { limit: 20 });
+
+    const presentRow = res.items.find((i) => i.employeeId === WORKER_ID);
+    const absentRow = res.items.find((i) => i.employeeId === '66666666-6666-4666-8666-666666666666');
+    expect(presentRow?.todayAttendance).toEqual({
+      businessDate: todayDate,
+      status: 'PRESENT',
+      sessionStatus: 'IN_PROGRESS',
+      punchInAt: punchIn,
+      punchOutAt: null,
+    });
+    expect(absentRow?.todayAttendance).toEqual({
+      businessDate: todayDate,
+      status: 'ABSENT',
+      sessionStatus: null,
+      punchInAt: null,
+      punchOutAt: null,
+    });
   });
 });

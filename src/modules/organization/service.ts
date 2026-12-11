@@ -82,6 +82,8 @@ export interface OrganizationServiceDeps {
    * budgets fail closed.
    */
   assertInitialBudgetAuthority?: (actor: ActorContext, companyId: string) => Promise<void>;
+  /** Optional signed URL builder for dynamic company logo streaming. */
+  signCompanyLogoUrl?: (companyId: string, documentId: string) => string;
 }
 
 export function auditEntry(
@@ -120,6 +122,16 @@ export class OrganizationService {
     private readonly uow: OrgUnitOfWork,
     private readonly deps?: OrganizationServiceDeps,
   ) {}
+
+  private withCompanyLogo<T extends { id: string; logoDocumentId?: string | null }>(company: T) {
+    const logoDocumentId = company.logoDocumentId ?? null;
+    const logoUrl =
+      logoDocumentId !== null
+        ? (this.deps?.signCompanyLogoUrl?.(company.id, logoDocumentId) ??
+          '/api/v1/org/company/logo')
+        : null;
+    return { ...company, logoDocumentId, logoUrl };
+  }
 
   // ------------------------------------------------------------------ Company
 
@@ -204,7 +216,7 @@ export class OrganizationService {
       const existing = await companies.findById(companyId, companyId);
       if (!existing) throw new OrgEntityNotFoundError('COMPANY');
       // Empty patch: no write, no version bump, no audit row.
-      if (Object.keys(data).length === 0) return existing;
+      if (Object.keys(data).length === 0) return this.withCompanyLogo(existing);
       const updated = await companies.update(companyId, companyId, data, expectedVersion);
       await this.recordMutation(
         audit,
@@ -215,7 +227,43 @@ export class OrganizationService {
         updated,
         data,
       );
-      return updated;
+      return this.withCompanyLogo(updated);
+    });
+  }
+
+  async setCompanyLogo(actor: ActorContext, companyId: string, documentId: string) {
+    return this.uow.run(async ({ companies, audit }) => {
+      const existing = await companies.findById(companyId, companyId);
+      if (!existing) throw new OrgEntityNotFoundError('COMPANY');
+      const updated = await companies.update(companyId, companyId, { logoDocumentId: documentId });
+      await this.recordMutation(
+        audit,
+        actor,
+        'COMPANY',
+        'ORG_COMPANY_LOGO_UPDATED',
+        existing,
+        updated,
+        { logoDocumentId: documentId },
+      );
+      return this.withCompanyLogo(updated);
+    });
+  }
+
+  async clearCompanyLogo(actor: ActorContext, companyId: string) {
+    return this.uow.run(async ({ companies, audit }) => {
+      const existing = await companies.findById(companyId, companyId);
+      if (!existing) throw new OrgEntityNotFoundError('COMPANY');
+      const updated = await companies.update(companyId, companyId, { logoDocumentId: null });
+      await this.recordMutation(
+        audit,
+        actor,
+        'COMPANY',
+        'ORG_COMPANY_LOGO_REMOVED',
+        existing,
+        updated,
+        { logoDocumentId: null },
+      );
+      return this.withCompanyLogo(updated);
     });
   }
 
@@ -909,8 +957,9 @@ export class OrganizationService {
 
   // -------------------------------------------------------------------- reads
 
-  getCompany(companyId: string, id: string) {
-    return this.uow.run(({ companies }) => companies.findById(companyId, id));
+  async getCompany(companyId: string, id: string) {
+    const company = await this.uow.run(({ companies }) => companies.findById(companyId, id));
+    return company ? this.withCompanyLogo(company) : null;
   }
 
   listHeadOffices(companyId: string, filter?: { status?: OrgNodeStatus }) {

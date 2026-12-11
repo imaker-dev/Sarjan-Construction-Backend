@@ -55,8 +55,10 @@ export async function processDailyOnboardingDigest(
           scopeType: 'SITE',
           siteId: site.id,
           revokedAt: null,
-          effectiveFrom: { lte: now },
-          OR: [{ effectiveTo: null }, { effectiveTo: { gt: now } }],
+          AND: [
+            { OR: [{ effectiveFrom: null }, { effectiveFrom: { lte: now } }] },
+            { OR: [{ effectiveTo: null }, { effectiveTo: { gt: now } }] },
+          ],
           role: { key: 'SITE_ENGINEER' },
         },
         select: { principalId: true },

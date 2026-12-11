@@ -107,6 +107,13 @@ function toExpectation(row: Prisma.SafetyTvtExpectationGetPayload<object>): TvtE
 function buildRepos(tx: Tx): TvtRepos {
   const now = () => new Date();
   return {
+    projects: {
+      findById: (companyId, projectId) =>
+        tx.project.findFirst({
+          where: { id: projectId, companyId },
+          select: { id: true, code: true, name: true },
+        }),
+    },
     sites: {
       findById: async (companyId, siteId): Promise<TvtSite | null> => {
         const row = await tx.site.findFirst({
@@ -139,6 +146,20 @@ function buildRepos(tx: Tx): TvtRepos {
           where: { companyId, principalId },
           select: { id: true },
         }),
+      findNamesByPrincipalIds: async (companyId, principalIds) => {
+        const map = new Map<string, { employeeCode: string; displayName: string }>();
+        if (principalIds.length === 0) return map;
+        const rows = await tx.employee.findMany({
+          where: { companyId, principalId: { in: [...principalIds] } },
+          select: { principalId: true, employeeCode: true, displayName: true },
+        });
+        for (const r of rows) {
+          if (r.principalId !== null) {
+            map.set(r.principalId, { employeeCode: r.employeeCode, displayName: r.displayName });
+          }
+        }
+        return map;
+      },
       listActiveScopeIds: async (companyId, employeeId) => {
         const at = now();
         const departments = await tx.department.findMany({
@@ -414,7 +435,9 @@ function buildRepos(tx: Tx): TvtRepos {
         return row === null ? null : toSchedule(row);
       },
       list: async (companyId, filter) => {
-        const limit = Math.min(Math.max(filter.limit, 1), 100);
+        const rawLimit =
+          typeof filter.limit === 'number' && Number.isFinite(filter.limit) ? filter.limit : 50;
+        const limit = Math.min(Math.max(Math.trunc(rawLimit), 1), 100);
         const rows = await tx.safetyTvtRecurringSchedule.findMany({
           where: {
             companyId,
@@ -504,6 +527,36 @@ function buildRepos(tx: Tx): TvtRepos {
           }),
           nextCursor: page.nextCursor,
         };
+      },
+      listAllForExport: async (companyId, sessionId) => {
+        const rows = await tx.safetyTvtExpectation.findMany({
+          where: { companyId, sessionId },
+          orderBy: [{ expected: 'desc' }, { id: 'asc' }],
+          take: 5000,
+        });
+        const empIds = [...new Set(rows.map((r) => r.employeeId))];
+        if (empIds.length === 0) return [];
+        const [info, cards] = await Promise.all([
+          tx.employee.findMany({
+            where: { companyId, id: { in: empIds } },
+            select: { id: true, employeeCode: true, displayName: true },
+          }),
+          tx.labourCard.findMany({
+            where: { companyId, employeeId: { in: empIds }, status: 'ACTIVE' },
+            select: { employeeId: true, cardSerialNo: true },
+          }),
+        ]);
+        const infoMap = new Map(info.map((r) => [r.id, r]));
+        const cardMap = new Map(cards.map((c) => [c.employeeId, c.cardSerialNo]));
+        return rows.map((r): TvtRosterEntry => {
+          const meta = infoMap.get(r.employeeId);
+          return {
+            ...toExpectation(r),
+            employeeCode: meta?.employeeCode ?? '',
+            displayName: meta?.displayName ?? '',
+            labourId: cardMap.get(r.employeeId) ?? null,
+          };
+        });
       },
       counts: async (companyId, sessionId) => {
         const grouped = await tx.safetyTvtExpectation.groupBy({
@@ -757,8 +810,10 @@ function buildRepos(tx: Tx): TvtRepos {
             companyId,
             principalId,
             revokedAt: null,
-            effectiveFrom: { lte: at },
-            OR: [{ effectiveTo: null }, { effectiveTo: { gt: at } }],
+            AND: [
+              { OR: [{ effectiveFrom: null }, { effectiveFrom: { lte: at } }] },
+              { OR: [{ effectiveTo: null }, { effectiveTo: { gt: at } }] },
+            ],
             role: { key: { in: [...roleKeys] } },
           },
           select: { id: true },
@@ -773,8 +828,10 @@ function buildRepos(tx: Tx): TvtRepos {
             scopeType: 'PROJECT',
             projectId: { not: null },
             revokedAt: null,
-            effectiveFrom: { lte: at },
-            OR: [{ effectiveTo: null }, { effectiveTo: { gt: at } }],
+            AND: [
+              { OR: [{ effectiveFrom: null }, { effectiveFrom: { lte: at } }] },
+              { OR: [{ effectiveTo: null }, { effectiveTo: { gt: at } }] },
+            ],
             role: { key: { in: [...roleKeys] } },
           },
           select: { projectId: true },

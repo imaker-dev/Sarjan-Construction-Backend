@@ -25,6 +25,7 @@ const Uuid = Type.String({ format: 'uuid' });
 const IdemKey = Type.String({ minLength: 1, maxLength: 80 });
 const DateOnly = Type.String({ format: 'date' });
 const IdParams = Type.Object({ id: Uuid });
+const DocParams = Type.Object({ id: Uuid, docId: Uuid });
 const EngagementParams = Type.Object({ id: Uuid, eid: Uuid });
 
 const SourceSchema = Type.Union([
@@ -153,7 +154,13 @@ const ContractorListQuery = Type.Object({
   status: Type.Optional(Type.Union([Type.Literal('ACTIVE'), Type.Literal('INACTIVE')])),
   type: Type.Optional(ContractorTypeSchema),
   siteId: Type.Optional(Uuid),
+  projectId: Type.Optional(Uuid),
+  tradeCategory: Type.Optional(Type.String({ maxLength: 60 })),
+  city: Type.Optional(Type.String({ maxLength: 100 })),
+  state: Type.Optional(Type.String({ maxLength: 100 })),
+  q: Type.Optional(Type.String({ maxLength: 120 })),
   onlyIncomplete: Type.Optional(Type.Boolean()),
+  page: Type.Optional(Type.Integer({ minimum: 1 })),
   cursor: Type.Optional(Uuid),
   limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
 });
@@ -202,11 +209,20 @@ const RegisterLabourBody = Type.Object(
 const LabourListQuery = Type.Object({
   siteId: Type.Optional(Uuid),
   projectId: Type.Optional(Uuid),
+  departmentId: Type.Optional(Uuid),
   status: Type.Optional(Type.Union([Type.Literal('ACTIVE'), Type.Literal('ENDED')])),
+  source: Type.Optional(SourceSchema),
   skillCategory: Type.Optional(SkillCategorySchema),
-  contractorId: Type.Optional(Uuid),
+  tradeCategory: Type.Optional(Type.String({ maxLength: 100 })),
+  contractorId: Type.Optional(
+    Type.Union([Type.Array(Type.String({ maxLength: 2000 }), { maxItems: 50 }), Type.String({ maxLength: 2000 })]),
+  ),
+  contractorIds: Type.Optional(
+    Type.Union([Type.Array(Uuid, { maxItems: 50 }), Type.String({ maxLength: 2000 })]),
+  ),
   q: Type.Optional(Type.String({ maxLength: 120 })),
   onlyIncomplete: Type.Optional(Type.Boolean()),
+  page: Type.Optional(Type.Integer({ minimum: 1 })),
   cursor: Type.Optional(Uuid),
   limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
 });
@@ -296,6 +312,7 @@ const CardPdfQuery = Type.Object(
   {
     includeContact: Type.Optional(Type.Boolean()),
     includeAddress: Type.Optional(Type.Boolean()),
+    includeBloodGroup: Type.Optional(Type.Boolean()),
   },
   { additionalProperties: false },
 );
@@ -320,9 +337,71 @@ const EngagementListQuery = Type.Object({
   limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
 });
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function parseContractorIdsQuery(contractorId: unknown, contractorIds: unknown): string[] {
+  const raw: string[] = [];
+  const collect = (val: unknown) => {
+    if (typeof val === 'string') {
+      for (const part of val.split(',')) {
+        const trimmed = part.trim();
+        if (trimmed.length > 0) raw.push(trimmed);
+      }
+    } else if (Array.isArray(val)) {
+      for (const item of val) {
+        if (typeof item === 'string') collect(item);
+      }
+    }
+  };
+  collect(contractorId);
+  collect(contractorIds);
+  const unique = [...new Set(raw)];
+  for (const id of unique) {
+    if (!UUID_RE.test(id)) {
+      throw new LabourValidationError('contractorIds', `invalid UUID: ${id}`);
+    }
+  }
+  return unique;
+}
+
 export function labourRoutes(service: LabourService) {
   return async function routes(app: FastifyInstance) {
     const guarded = { preHandler: [app.authenticate, app.tenantCompanyGuard] };
+    const signedOrGuarded = {
+      preHandler: async (req: FastifyRequest) => {
+        const q = req.query as { sig?: string } | undefined;
+        if (typeof q?.sig === 'string' && q.sig.length > 0) return;
+        await app.authenticate(req);
+        await app.tenantCompanyGuard(req);
+      },
+    };
+    const parseMultipartDoc = async (req: FastifyRequest) => {
+      if (!req.isMultipart()) {
+        throw new LabourValidationError('file', 'multipart/form-data required for document upload');
+      }
+      const part = await req.file();
+      if (!part) {
+        throw new LabourValidationError('file', 'file is required');
+      }
+      const buffer = await part.toBuffer();
+      const fields = part.fields as Record<string, { value?: string } | undefined>;
+      const documentType = fields.documentType?.value?.trim() ?? '';
+      if (documentType.length === 0) {
+        throw new LabourValidationError('documentType', 'documentType is required');
+      }
+      const title = fields.title?.value;
+      const documentNumber = fields.documentNumber?.value;
+      const expiryDate = fields.expiryDate?.value;
+      return {
+        body: buffer,
+        fileName: part.filename,
+        declaredContentType: part.mimetype,
+        documentType,
+        ...(title !== undefined ? { title } : {}),
+        ...(documentNumber !== undefined ? { documentNumber } : {}),
+        ...(expiryDate !== undefined ? { expiryDate } : {}),
+      };
+    };
 
     // --------------------------------------------------------- Contractors
     app.post(
@@ -347,7 +426,13 @@ export function labourRoutes(service: LabourService) {
           ...(q.status !== undefined ? { status: q.status as string } : {}),
           ...(q.type !== undefined ? { type: q.type as 'CONTRACTOR' | 'SUBCONTRACTOR' } : {}),
           ...(q.siteId !== undefined ? { siteId: q.siteId as string } : {}),
+          ...(q.projectId !== undefined ? { projectId: q.projectId as string } : {}),
+          ...(q.tradeCategory !== undefined ? { tradeCategory: q.tradeCategory as string } : {}),
+          ...(q.city !== undefined ? { city: q.city as string } : {}),
+          ...(q.state !== undefined ? { state: q.state as string } : {}),
+          ...(q.q !== undefined ? { q: q.q as string } : {}),
           ...(q.onlyIncomplete !== undefined ? { onlyIncomplete: q.onlyIncomplete as boolean } : {}),
+          ...(typeof q.page === 'number' ? { page: q.page } : {}),
           ...(q.cursor !== undefined ? { cursor: q.cursor as string } : {}),
           limit: typeof q.limit === 'number' ? q.limit : 50,
         });
@@ -388,6 +473,59 @@ export function labourRoutes(service: LabourService) {
         ),
     );
 
+    app.post(
+      '/labour-contractors/:id/documents',
+      { schema: { tags: ['Labour'], params: IdParams }, ...guarded },
+      async (req, reply) => {
+        const doc = await parseMultipartDoc(req);
+        const res = await service.uploadContractorDocument(
+          actorOf(req),
+          companyIdOf(req),
+          (req.params as { id: string }).id,
+          doc,
+        );
+        return reply.code(201).send(res);
+      },
+    );
+
+    app.get(
+      '/labour-contractors/:id/documents',
+      { schema: { tags: ['Labour'], params: IdParams }, ...guarded },
+      async (req) =>
+        service.listContractorDocuments(
+          actorOf(req),
+          companyIdOf(req),
+          (req.params as { id: string }).id,
+        ),
+    );
+
+    app.get(
+      '/labour-contractors/:id/documents/:docId',
+      {
+        schema: { tags: ['Labour'], params: DocParams, querystring: PhotoQuery },
+        ...signedOrGuarded,
+      },
+      async (req, reply) => {
+        const q = req.query as { companyId?: string; doc?: string; exp?: string; sig?: string };
+        const { id, docId } = req.params as { id: string; docId: string };
+        const file =
+          typeof q.sig === 'string' && q.sig.length > 0
+            ? await service.getSignedLabourPhoto({
+                companyId: q.companyId ?? '',
+                employeeId: id,
+                documentId: q.doc ?? '',
+                exp: Number(q.exp ?? ''),
+                sig: q.sig,
+              })
+            : await service.getContractorDocumentStream(actorOf(req), companyIdOf(req), id, docId);
+        return reply
+          .header('content-type', file.contentType)
+          .header('content-disposition', `inline; filename="${file.fileName}"`)
+          .header('cache-control', 'private, max-age=300')
+          .send(file.stream);
+      },
+    );
+
     // ------------------------------------------------------------- Labour
     app.get(
       '/labours/lookup',
@@ -422,13 +560,25 @@ export function labourRoutes(service: LabourService) {
         return service.listLabours(actorOf(req), companyIdOf(req), {
           ...(q.siteId !== undefined ? { siteId: q.siteId as string } : {}),
           ...(q.projectId !== undefined ? { projectId: q.projectId as string } : {}),
+          ...(q.departmentId !== undefined ? { departmentId: q.departmentId as string } : {}),
           ...(q.status !== undefined ? { status: q.status as 'ACTIVE' | 'ENDED' } : {}),
+          ...(q.source !== undefined
+            ? { source: q.source as 'INDIVIDUAL' | 'CONTRACTOR' | 'SUBCONTRACTOR' }
+            : {}),
           ...(q.skillCategory !== undefined
             ? { skillCategory: q.skillCategory as 'SKILLED' | 'UNSKILLED' | 'ALL_ROUNDER' }
             : {}),
-          ...(q.contractorId !== undefined ? { contractorId: q.contractorId as string } : {}),
+          ...(q.tradeCategory !== undefined ? { tradeCategory: q.tradeCategory as string } : {}),
+          ...(() => {
+            const cIds = parseContractorIdsQuery(q.contractorId, q.contractorIds);
+            if (cIds.length === 0) return {};
+            return cIds.length === 1
+              ? { contractorId: cIds[0]!, contractorIds: cIds }
+              : { contractorIds: cIds };
+          })(),
           ...(q.q !== undefined ? { q: q.q as string } : {}),
           ...(q.onlyIncomplete !== undefined ? { onlyIncomplete: q.onlyIncomplete as boolean } : {}),
+          ...(typeof q.page === 'number' ? { page: q.page } : {}),
           ...(q.cursor !== undefined ? { cursor: q.cursor as string } : {}),
           limit: typeof q.limit === 'number' ? q.limit : 50,
         });
@@ -527,6 +677,59 @@ export function labourRoutes(service: LabourService) {
           .header('content-disposition', `inline; filename="${photo.fileName}"`)
           .header('cache-control', 'private, max-age=300')
           .send(photo.stream);
+      },
+    );
+
+    app.post(
+      '/labours/:id/documents',
+      { schema: { tags: ['Labour'], params: IdParams }, ...guarded },
+      async (req, reply) => {
+        const doc = await parseMultipartDoc(req);
+        const res = await service.uploadLabourDocument(
+          actorOf(req),
+          companyIdOf(req),
+          (req.params as { id: string }).id,
+          doc,
+        );
+        return reply.code(201).send(res);
+      },
+    );
+
+    app.get(
+      '/labours/:id/documents',
+      { schema: { tags: ['Labour'], params: IdParams }, ...guarded },
+      async (req) =>
+        service.listLabourDocuments(
+          actorOf(req),
+          companyIdOf(req),
+          (req.params as { id: string }).id,
+        ),
+    );
+
+    app.get(
+      '/labours/:id/documents/:docId',
+      {
+        schema: { tags: ['Labour'], params: DocParams, querystring: PhotoQuery },
+        ...signedOrGuarded,
+      },
+      async (req, reply) => {
+        const q = req.query as { companyId?: string; doc?: string; exp?: string; sig?: string };
+        const { id, docId } = req.params as { id: string; docId: string };
+        const file =
+          typeof q.sig === 'string' && q.sig.length > 0
+            ? await service.getSignedLabourPhoto({
+                companyId: q.companyId ?? '',
+                employeeId: id,
+                documentId: q.doc ?? '',
+                exp: Number(q.exp ?? ''),
+                sig: q.sig,
+              })
+            : await service.getLabourDocumentStream(actorOf(req), companyIdOf(req), id, docId);
+        return reply
+          .header('content-type', file.contentType)
+          .header('content-disposition', `inline; filename="${file.fileName}"`)
+          .header('cache-control', 'private, max-age=300')
+          .send(file.stream);
       },
     );
 
@@ -635,6 +838,9 @@ export function labourRoutes(service: LabourService) {
               : {}),
             ...(q.includeAddress !== undefined
               ? { includeAddress: q.includeAddress as boolean }
+              : {}),
+            ...(q.includeBloodGroup !== undefined
+              ? { includeBloodGroup: q.includeBloodGroup as boolean }
               : {}),
           },
         );

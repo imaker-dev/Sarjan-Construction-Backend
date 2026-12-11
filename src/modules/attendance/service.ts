@@ -13,6 +13,7 @@ import type { ReadableScopes, ScopeTarget } from '../access-control/service.js';
 import { AccessDeniedError } from '../access-control/errors.js';
 import { SYSTEM_PRINCIPAL_ID } from '../setup/bootstrap.js';
 import type { ActorContext, AuditRecord } from '../organization/types.js';
+import { classifyWithOverrides, type ScheduleWeekSpec } from '../schedule/classify.js';
 import {
   ActiveSessionExistsError,
   AttendanceEntityNotFoundError,
@@ -77,6 +78,9 @@ import {
   type PunchOutInput,
   type RegularizeSessionInput,
   type RejectDailyReportInput,
+  type SiteRegisterDayStatus,
+  type SiteRegisterFilter,
+  type SiteRegisterResult,
   type StartBreakInput,
   type TriggerReportExportInput,
   type UpdateDailyReportInput,
@@ -2505,6 +2509,219 @@ export class AttendanceService {
         to: resolvedTo,
       }),
     );
+  }
+
+  // -------------------------------------------------------------------------
+  // Monthly Site Attendance Register (P/A/L/H/W Matrix)
+  // -------------------------------------------------------------------------
+
+  async getSiteRegister(
+    actor: ActorContext,
+    companyId: string,
+    filter: SiteRegisterFilter,
+  ): Promise<SiteRegisterResult> {
+    await this.authorizer.assertPermission(
+      actor.actorId,
+      ATTENDANCE_READ,
+      siteTarget(companyId, filter.siteId),
+    );
+
+    const year = Number(filter.month.slice(0, 4));
+    const monthNum = Number(filter.month.slice(5, 7));
+    const daysInMonth = new Date(Date.UTC(year, monthNum, 0)).getUTCDate();
+    const monthStartStr = `${filter.month}-01`;
+    const monthEndStr = `${filter.month}-${String(daysInMonth).padStart(2, '0')}`;
+    const limit = Math.min(Math.max(filter.limit ?? 50, 1), 100);
+
+    return this.uow.run(async (repos) => {
+      const site = await repos.sites.findById(companyId, filter.siteId);
+      if (!site) throw new AttendanceEntityNotFoundError('Site', filter.siteId);
+      const timezone = site.timezone ?? site.project.timezone;
+
+      const todayStr = new Intl.DateTimeFormat('en-CA', {
+        timeZone: timezone,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(new Date());
+
+      let excludeEmployeeId: string | undefined;
+      if (filter.excludeSelf !== false) {
+        const callerEmp = await repos.employees.findByPrincipal(companyId, actor.actorId);
+        excludeEmployeeId = callerEmp?.id;
+      }
+
+      const data = repos.siteRegister
+        ? await repos.siteRegister.loadMonthData({
+            companyId,
+            siteId: filter.siteId,
+            projectId: site.projectId,
+            monthStartStr,
+            monthEndStr,
+            workerType: filter.workerType,
+            ...(filter.search !== undefined ? { search: filter.search } : {}),
+            ...(excludeEmployeeId !== undefined ? { excludeEmployeeId } : {}),
+            ...(filter.cursor !== undefined ? { cursor: filter.cursor } : {}),
+            limit,
+          })
+        : {
+            workers: [],
+            nextCursor: null,
+            sessions: [],
+            leaves: [],
+            holidays: [],
+            schedules: [],
+          };
+
+      const presentSet = new Set<string>();
+      for (const s of data.sessions) {
+        presentSet.add(`${s.employeeId}:${s.businessDate}`);
+      }
+
+      const leavesByEmp = new Map<string, Array<{ start: string; end: string }>>();
+      for (const l of data.leaves) {
+        const arr = leavesByEmp.get(l.employeeId) ?? [];
+        arr.push({
+          start: l.startDate.toISOString().slice(0, 10),
+          end: l.endDate.toISOString().slice(0, 10),
+        });
+        leavesByEmp.set(l.employeeId, arr);
+      }
+
+      const holidaysByCalendar = new Map<string, Set<string>>();
+      const allCompanyHolidays = new Set<string>();
+      for (const h of data.holidays) {
+        const dStr = h.date.toISOString().slice(0, 10);
+        allCompanyHolidays.add(dStr);
+        let calSet = holidaysByCalendar.get(h.calendarId);
+        if (!calSet) {
+          calSet = new Set<string>();
+          holidaysByCalendar.set(h.calendarId, calSet);
+        }
+        calSet.add(dStr);
+      }
+
+      const scopeRank = (scopeType: string): number => {
+        switch (scopeType) {
+          case 'EMPLOYEE':
+            return 4;
+          case 'SITE':
+            return 3;
+          case 'PROJECT':
+            return 2;
+          default:
+            return 1;
+        }
+      };
+
+      const sortedSchedules = [...data.schedules].sort(
+        (a, b) => scopeRank(b.scopeType) - scopeRank(a.scopeType),
+      );
+
+      const overrideMapBySchedule = new Map<
+        string,
+        Map<string, 'WORKING' | 'OFF'>
+      >();
+      for (const sch of sortedSchedules) {
+        const m = new Map<string, 'WORKING' | 'OFF'>();
+        for (const ov of sch.overrides) {
+          m.set(ov.date.toISOString().slice(0, 10), ov.disposition);
+        }
+        overrideMapBySchedule.set(sch.id, m);
+      }
+
+      const classifyScheduleDay = (employeeId: string, dateStr: string): 'H' | 'W' | null => {
+        for (const sch of sortedSchedules) {
+          if (sch.scopeType === 'EMPLOYEE' && sch.employeeId !== employeeId) continue;
+          const effFrom = sch.effectiveFrom.toISOString().slice(0, 10);
+          const effTo = sch.effectiveTo ? sch.effectiveTo.toISOString().slice(0, 10) : null;
+          if (effFrom > dateStr || (effTo !== null && effTo < dateStr)) continue;
+          const rev = sch.revisions.find((r) => r.effectiveFrom.toISOString().slice(0, 10) <= dateStr);
+          if (!rev) continue;
+
+          const spec: ScheduleWeekSpec = {
+            workingWeekdays: rev.workingWeekdays,
+            offNthWeekdays: (rev.offNthWeekdays as ScheduleWeekSpec['offNthWeekdays']) ?? null,
+            rotation:
+              rev.rotationAnchor !== null && rev.rotationLengthDays !== null
+                ? {
+                    anchor: rev.rotationAnchor.toISOString().slice(0, 10),
+                    lengthDays: rev.rotationLengthDays,
+                    workingOffsets: rev.rotationWorkingOffsets,
+                    offOffsets: rev.rotationOffOffsets,
+                  }
+                : null,
+          };
+          const calHolidays = rev.holidayCalendarId
+            ? (holidaysByCalendar.get(rev.holidayCalendarId) ?? new Set<string>())
+            : allCompanyHolidays;
+          const ov = overrideMapBySchedule.get(sch.id)?.get(dateStr) ?? null;
+          const classified = classifyWithOverrides(spec, dateStr, calHolidays, ov);
+          if (classified.day === 'HOLIDAY') return 'H';
+          if (classified.day === 'WEEKLY_OFF') return 'W';
+          return null;
+        }
+        return allCompanyHolidays.has(dateStr) ? 'H' : null;
+      };
+
+      const items = data.workers.map((w) => {
+        const days: Record<string, SiteRegisterDayStatus> = {};
+        const totals = { present: 0, absent: 0, leave: 0, holiday: 0, weekOff: 0 };
+        const joiningDateStr = w.joiningDate ? w.joiningDate.toISOString().slice(0, 10) : null;
+        const empLeaves = leavesByEmp.get(w.employeeId) ?? [];
+
+        for (let d = 1; d <= daysInMonth; d++) {
+          const dd = String(d).padStart(2, '0');
+          const dateStr = `${filter.month}-${dd}`;
+
+          if (dateStr > todayStr || (joiningDateStr !== null && dateStr < joiningDateStr)) {
+            days[dd] = null;
+            continue;
+          }
+          if (presentSet.has(`${w.employeeId}:${dateStr}`)) {
+            days[dd] = 'P';
+            totals.present += 1;
+            continue;
+          }
+          if (empLeaves.some((l) => l.start <= dateStr && dateStr <= l.end)) {
+            days[dd] = 'L';
+            totals.leave += 1;
+            continue;
+          }
+          const nonWorking = classifyScheduleDay(w.employeeId, dateStr);
+          if (nonWorking === 'H') {
+            days[dd] = 'H';
+            totals.holiday += 1;
+          } else if (nonWorking === 'W') {
+            days[dd] = 'W';
+            totals.weekOff += 1;
+          } else {
+            days[dd] = 'A';
+            totals.absent += 1;
+          }
+        }
+
+        return {
+          employeeId: w.employeeId,
+          displayName: w.displayName,
+          employeeCode: w.employeeCode,
+          labourId: w.labourId,
+          designation: w.designation,
+          days,
+          totals,
+        };
+      });
+
+      return {
+        siteId: filter.siteId,
+        month: filter.month,
+        workerType: filter.workerType,
+        daysInMonth,
+        timezone,
+        items,
+        nextCursor: data.nextCursor,
+      };
+    });
   }
 
   // -------------------------------------------------------------------------

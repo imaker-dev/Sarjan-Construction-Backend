@@ -247,4 +247,57 @@ describe('Contractor onboarding fields', () => {
       }),
     ).rejects.toThrow(LabourEntityNotFoundError);
   });
+
+  it('enriches contractor list with todayAttendance active/present/absent counts', async () => {
+    const { getBusinessDate } = await import('../../../src/modules/attendance/types.js');
+    const todayDate = getBusinessDate(new Date(), 'Asia/Kolkata');
+    const { uow } = makeContractorUow();
+    const adminSvc = new LabourService(uow, async () => ['LABOUR_CONTRACTOR_MANAGE']);
+    await adminSvc.createContractor(actor, COMPANY_ID, {
+      code: 'CON-ATT',
+      name: 'Attendance Test Co',
+      type: 'CONTRACTOR',
+      siteIds: [SITE_ID],
+    });
+
+    // Attach batched engagement & attendance lookups on the same UoW
+    const origRead = uow.read.bind(uow);
+    uow.read = (fn) =>
+      origRead((repos) =>
+        fn({
+          ...repos,
+          sites: {
+            ...repos.sites,
+            findByIds: async () =>
+              new Map([[SITE_ID, { id: SITE_ID, code: 'S-1', name: 'Site 1', timezone: 'Asia/Kolkata' }]]),
+          },
+          engagements: {
+            ...repos.engagements,
+            findActiveByContractors: async () => [
+              { contractorId: CONTRACTOR_ID, employeeId: 'emp-1', siteId: SITE_ID },
+              { contractorId: CONTRACTOR_ID, employeeId: 'emp-2', siteId: SITE_ID },
+            ],
+          },
+          attendance: {
+            findSessionsByEmployeesAndDates: async () => [
+              {
+                employeeId: 'emp-1',
+                siteId: SITE_ID,
+                businessDate: todayDate,
+                status: 'IN_PROGRESS',
+                punchInAt: new Date(),
+                punchOutAt: null,
+              },
+            ],
+          },
+        }),
+      );
+
+    const list = await adminSvc.listContractors(actor, COMPANY_ID, { limit: 20 });
+    expect(list.items[0]?.todayAttendance).toEqual({
+      activeWorkersCount: 2,
+      presentTodayCount: 1,
+      absentTodayCount: 1,
+    });
+  });
 });

@@ -12,11 +12,15 @@ function isUniqueViolation(err: unknown): boolean {
   return err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002';
 }
 
-function paginate<T extends { id: string }>(rows: T[], limit: number): LabourPage<T> {
+function paginate<T extends { id: string }>(
+  rows: T[],
+  limit: number,
+  total?: number,
+): LabourPage<T> {
   const hasMore = rows.length > limit;
   const items = hasMore ? rows.slice(0, limit) : rows;
   const nextCursor = hasMore ? (items[items.length - 1]?.id ?? null) : null;
-  return { items, nextCursor };
+  return { items, nextCursor, ...(total !== undefined ? { total } : {}) };
 }
 
 function buildEngagementWhere(
@@ -26,11 +30,31 @@ function buildEngagementWhere(
   const where: Prisma.LabourEngagementWhereInput = { companyId };
   if (filter.siteId !== undefined) where.siteId = filter.siteId;
   if (filter.projectId !== undefined) where.projectId = filter.projectId;
+  if (filter.departmentId !== undefined) where.departmentId = filter.departmentId;
   if (filter.status !== undefined) where.status = filter.status;
+  if (filter.source !== undefined) where.source = filter.source;
   if (filter.skillCategory !== undefined) where.skillCategory = filter.skillCategory;
-  if (filter.contractorId !== undefined) where.contractorId = filter.contractorId;
+  if (filter.tradeCategory !== undefined && filter.tradeCategory.trim().length > 0) {
+    where.tradeCategory = { equals: filter.tradeCategory.trim(), mode: 'insensitive' };
+  }
+  const contractorIds = [
+    ...(filter.contractorIds ?? []),
+    ...(filter.contractorId !== undefined ? [filter.contractorId] : []),
+  ];
+  if (contractorIds.length === 1) {
+    where.contractorId = contractorIds[0]!;
+  } else if (contractorIds.length > 1) {
+    where.contractorId = { in: [...new Set(contractorIds)] };
+  }
   if (filter.q !== undefined && filter.q.trim().length > 0) {
-    where.employee = { displayName: { contains: filter.q.trim(), mode: 'insensitive' } };
+    const q = filter.q.trim();
+    where.employee = {
+      OR: [
+        { displayName: { contains: q, mode: 'insensitive' } },
+        { employeeCode: { contains: q, mode: 'insensitive' } },
+        { contactPhone: { contains: q, mode: 'insensitive' } },
+      ],
+    };
   }
 
   const orClauses: Prisma.LabourEngagementWhereInput[] = [];
@@ -57,11 +81,14 @@ export function makeLabourRepos(tx: Prisma.TransactionClient): LabourRepos {
           select: { id: true, projectId: true, code: true, name: true, status: true },
         }),
       findByIds: async (companyId, siteIds) => {
-        const result = new Map<string, { id: string; code: string; name: string }>();
+        const result = new Map<
+          string,
+          { id: string; code: string; name: string; timezone?: string | null }
+        >();
         if (siteIds.length === 0) return result;
         const rows = await tx.site.findMany({
           where: { companyId, id: { in: [...siteIds] } },
-          select: { id: true, code: true, name: true },
+          select: { id: true, code: true, name: true, timezone: true },
         });
         for (const r of rows) result.set(r.id, r);
         return result;
@@ -289,6 +316,59 @@ export function makeLabourRepos(tx: Prisma.TransactionClient): LabourRepos {
           },
           select: { id: true },
         }),
+      attachDocument: (companyId, employeeId, data) =>
+        tx.employeeDocument.create({
+          data: {
+            companyId,
+            employeeId,
+            documentId: data.documentId,
+            documentType: data.documentType as never,
+            title: data.title,
+            ...(data.documentNumber !== undefined ? { documentNumber: data.documentNumber } : {}),
+            ...(data.expiryDate !== undefined ? { expiryDate: data.expiryDate } : {}),
+          },
+          select: {
+            id: true,
+            documentId: true,
+            documentType: true,
+            title: true,
+            documentNumber: true,
+            expiryDate: true,
+            createdAt: true,
+          },
+        }),
+      listDocuments: (companyId, employeeId) =>
+        tx.employeeDocument.findMany({
+          where: { companyId, employeeId },
+          orderBy: { createdAt: 'desc' },
+          take: 100,
+          select: {
+            id: true,
+            documentId: true,
+            documentType: true,
+            title: true,
+            documentNumber: true,
+            expiryDate: true,
+            createdAt: true,
+          },
+        }),
+      findDocumentById: (companyId, employeeId, docRowId) =>
+        tx.employeeDocument.findFirst({
+          where: {
+            companyId,
+            employeeId,
+            OR: [{ id: docRowId }, { documentId: docRowId }],
+          },
+          select: {
+            id: true,
+            documentId: true,
+            documentType: true,
+            title: true,
+            documentNumber: true,
+            expiryDate: true,
+            createdAt: true,
+          },
+        }),
     },
     access: {
       hasRoleAssignment: async (companyId, principalId, roleKeys, at) => {
@@ -297,8 +377,10 @@ export function makeLabourRepos(tx: Prisma.TransactionClient): LabourRepos {
             companyId,
             principalId,
             revokedAt: null,
-            effectiveFrom: { lte: at },
-            OR: [{ effectiveTo: null }, { effectiveTo: { gt: at } }],
+            AND: [
+              { OR: [{ effectiveFrom: null }, { effectiveFrom: { lte: at } }] },
+              { OR: [{ effectiveTo: null }, { effectiveTo: { gt: at } }] },
+            ],
             role: { key: { in: [...roleKeys] } },
           },
           select: { id: true },
@@ -313,8 +395,10 @@ export function makeLabourRepos(tx: Prisma.TransactionClient): LabourRepos {
             scopeType: 'PROJECT',
             projectId: { not: null },
             revokedAt: null,
-            effectiveFrom: { lte: at },
-            OR: [{ effectiveTo: null }, { effectiveTo: { gt: at } }],
+            AND: [
+              { OR: [{ effectiveFrom: null }, { effectiveFrom: { lte: at } }] },
+              { OR: [{ effectiveTo: null }, { effectiveTo: { gt: at } }] },
+            ],
             role: { key: { in: [...roleKeys] } },
           },
           select: { projectId: true },
@@ -329,8 +413,10 @@ export function makeLabourRepos(tx: Prisma.TransactionClient): LabourRepos {
             scopeType: 'SITE',
             siteId: { not: null },
             revokedAt: null,
-            effectiveFrom: { lte: at },
-            OR: [{ effectiveTo: null }, { effectiveTo: { gt: at } }],
+            AND: [
+              { OR: [{ effectiveFrom: null }, { effectiveFrom: { lte: at } }] },
+              { OR: [{ effectiveTo: null }, { effectiveTo: { gt: at } }] },
+            ],
           },
           select: { siteId: true },
         });
@@ -345,8 +431,10 @@ export function makeLabourRepos(tx: Prisma.TransactionClient): LabourRepos {
               scopeType: 'SITE',
               siteId: { in: [...siteIds] },
               revokedAt: null,
-              effectiveFrom: { lte: at },
-              OR: [{ effectiveTo: null }, { effectiveTo: { gt: at } }],
+              AND: [
+                { OR: [{ effectiveFrom: null }, { effectiveFrom: { lte: at } }] },
+                { OR: [{ effectiveTo: null }, { effectiveTo: { gt: at } }] },
+              ],
               role: { key: 'SITE_ENGINEER' },
             },
             select: { principalId: true },
@@ -379,10 +467,10 @@ export function makeLabourRepos(tx: Prisma.TransactionClient): LabourRepos {
           where: {
             companyId,
             revokedAt: null,
-            effectiveFrom: { lte: at },
-            OR: [{ effectiveTo: null }, { effectiveTo: { gt: at } }],
             role: { key: 'PROJECT_INCHARGE' },
             AND: [
+              { OR: [{ effectiveFrom: null }, { effectiveFrom: { lte: at } }] },
+              { OR: [{ effectiveTo: null }, { effectiveTo: { gt: at } }] },
               {
                 OR: [
                   { scopeType: 'SITE', siteId },
@@ -432,16 +520,49 @@ export function makeLabourRepos(tx: Prisma.TransactionClient): LabourRepos {
         const where: Prisma.ContractorWhereInput = { companyId };
         if (filter.status !== undefined) where.status = filter.status as never;
         if (filter.type !== undefined) where.type = filter.type;
-        if (filter.siteId !== undefined) {
-          where.OR = [{ siteIds: { isEmpty: true } }, { siteIds: { has: filter.siteId } }];
+        if (filter.projectId !== undefined) where.projectId = filter.projectId;
+        if (filter.tradeCategory !== undefined && filter.tradeCategory.trim().length > 0) {
+          where.tradeCategories = { has: filter.tradeCategory.trim() };
         }
-        const rows = await tx.contractor.findMany({
-          where,
-          orderBy: { id: 'asc' },
-          take: filter.limit + 1,
-          ...(filter.cursor !== undefined ? { cursor: { id: filter.cursor }, skip: 1 } : {}),
-        });
-        return paginate(rows, filter.limit);
+        if (filter.city !== undefined && filter.city.trim().length > 0) {
+          where.city = { contains: filter.city.trim(), mode: 'insensitive' };
+        }
+        if (filter.state !== undefined && filter.state.trim().length > 0) {
+          where.state = { contains: filter.state.trim(), mode: 'insensitive' };
+        }
+        const andClauses: Prisma.ContractorWhereInput[] = [];
+        if (filter.siteId !== undefined) {
+          andClauses.push({ OR: [{ siteIds: { isEmpty: true } }, { siteIds: { has: filter.siteId } }] });
+        }
+        if (filter.q !== undefined && filter.q.trim().length > 0) {
+          const q = filter.q.trim();
+          andClauses.push({
+            OR: [
+              { code: { contains: q, mode: 'insensitive' } },
+              { name: { contains: q, mode: 'insensitive' } },
+              { gstNumber: { contains: q, mode: 'insensitive' } },
+              { contactName: { contains: q, mode: 'insensitive' } },
+              { contactPhone: { contains: q, mode: 'insensitive' } },
+            ],
+          });
+        }
+        if (andClauses.length > 0) where.AND = andClauses;
+
+        const page = filter.page !== undefined && filter.page >= 1 ? filter.page : 1;
+        const [total, rows] = await Promise.all([
+          tx.contractor.count({ where }),
+          tx.contractor.findMany({
+            where,
+            orderBy: { id: 'asc' },
+            take: filter.limit + 1,
+            ...(filter.cursor !== undefined
+              ? { cursor: { id: filter.cursor }, skip: 1 }
+              : page > 1
+                ? { skip: (page - 1) * filter.limit }
+                : {}),
+          }),
+        ]);
+        return paginate(rows, filter.limit, total);
       },
       updateIfVersion: async (companyId, id, expectedVersion, data) => {
         const res = await tx.contractor.updateMany({
@@ -451,6 +572,59 @@ export function makeLabourRepos(tx: Prisma.TransactionClient): LabourRepos {
         if (res.count === 0) return null;
         return tx.contractor.findFirst({ where: { id, companyId } });
       },
+      attachDocument: (companyId, contractorId, data) =>
+        tx.contractorDocument.create({
+          data: {
+            companyId,
+            contractorId,
+            documentId: data.documentId,
+            documentType: data.documentType as never,
+            title: data.title,
+            ...(data.documentNumber !== undefined ? { documentNumber: data.documentNumber } : {}),
+            ...(data.expiryDate !== undefined ? { expiryDate: data.expiryDate } : {}),
+          },
+          select: {
+            id: true,
+            documentId: true,
+            documentType: true,
+            title: true,
+            documentNumber: true,
+            expiryDate: true,
+            createdAt: true,
+          },
+        }),
+      listDocuments: (companyId, contractorId) =>
+        tx.contractorDocument.findMany({
+          where: { companyId, contractorId },
+          orderBy: { createdAt: 'desc' },
+          take: 100,
+          select: {
+            id: true,
+            documentId: true,
+            documentType: true,
+            title: true,
+            documentNumber: true,
+            expiryDate: true,
+            createdAt: true,
+          },
+        }),
+      findDocumentById: (companyId, contractorId, docRowId) =>
+        tx.contractorDocument.findFirst({
+          where: {
+            companyId,
+            contractorId,
+            OR: [{ id: docRowId }, { documentId: docRowId }],
+          },
+          select: {
+            id: true,
+            documentId: true,
+            documentType: true,
+            title: true,
+            documentNumber: true,
+            expiryDate: true,
+            createdAt: true,
+          },
+        }),
     },
     engagements: {
       create: async (data): Promise<LabourEngagement> => {
@@ -526,13 +700,37 @@ export function makeLabourRepos(tx: Prisma.TransactionClient): LabourRepos {
         return tx.labourEngagement.findFirst({ where: { id, companyId } });
       },
       list: async (companyId, filter) => {
+        const where = buildEngagementWhere(companyId, filter);
+        const page = filter.page !== undefined && filter.page >= 1 ? filter.page : 1;
+        const [total, rows] = await Promise.all([
+          tx.labourEngagement.count({ where }),
+          tx.labourEngagement.findMany({
+            where,
+            orderBy: { id: 'asc' },
+            take: filter.limit + 1,
+            ...(filter.cursor !== undefined
+              ? { cursor: { id: filter.cursor }, skip: 1 }
+              : page > 1
+                ? { skip: (page - 1) * filter.limit }
+                : {}),
+          }),
+        ]);
+        return paginate(rows, filter.limit, total);
+      },
+      findActiveByContractors: async (companyId, contractorIds) => {
+        if (contractorIds.length === 0) return [];
         const rows = await tx.labourEngagement.findMany({
-          where: buildEngagementWhere(companyId, filter),
-          orderBy: { id: 'asc' },
-          take: filter.limit + 1,
-          ...(filter.cursor !== undefined ? { cursor: { id: filter.cursor }, skip: 1 } : {}),
+          where: {
+            companyId,
+            status: 'ACTIVE',
+            contractorId: { in: [...contractorIds] },
+          },
+          select: { contractorId: true, employeeId: true, siteId: true },
         });
-        return paginate(rows, filter.limit);
+        return rows.filter(
+          (r): r is { contractorId: string; employeeId: string; siteId: string } =>
+            r.contractorId !== null,
+        );
       },
     },
     memberships: {
@@ -624,7 +822,7 @@ export function makeLabourRepos(tx: Prisma.TransactionClient): LabourRepos {
       findById: (companyId) =>
         tx.company.findFirst({
           where: { id: companyId },
-          select: { id: true, name: true, code: true },
+          select: { id: true, name: true, code: true, logoDocumentId: true },
         }),
     },
     cards: {
@@ -689,6 +887,28 @@ export function makeLabourRepos(tx: Prisma.TransactionClient): LabourRepos {
             version: { increment: 1 },
           },
         }),
+    },
+    attendance: {
+      findSessionsByEmployeesAndDates: async (companyId, employeeIds, businessDates) => {
+        if (employeeIds.length === 0 || businessDates.length === 0) return [];
+        return tx.attendanceSession.findMany({
+          where: {
+            companyId,
+            employeeId: { in: [...employeeIds] },
+            businessDate: { in: [...businessDates] },
+            status: { not: 'REJECTED' },
+          },
+          select: {
+            employeeId: true,
+            siteId: true,
+            businessDate: true,
+            status: true,
+            punchInAt: true,
+            punchOutAt: true,
+          },
+          orderBy: { punchInAt: 'desc' },
+        });
+      },
     },
     audit: {
       record: (entry) =>

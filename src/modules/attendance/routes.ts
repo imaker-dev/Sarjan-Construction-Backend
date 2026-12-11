@@ -32,6 +32,7 @@ import {
   PunchOutBody,
   RegularizeSessionBody,
   RejectDailyReportBody,
+  SiteRegisterQuery,
   StartBreakBody,
   TriggerReportExportBody,
   UpdateDailyReportBody,
@@ -58,6 +59,7 @@ import {
   type PunchOutInput,
   type RegularizeSessionInput,
   type RejectDailyReportInput,
+  type SiteRegisterFilter,
   type StartBreakInput,
   type TriggerReportExportInput,
   type UpdateDailyReportInput,
@@ -617,6 +619,18 @@ export function attendanceRoutes(service: AttendanceService) {
           actorOf(req),
           companyIdOf(req),
           req.query as MusterRollRangeFilter,
+        );
+      },
+    );
+
+    app.get(
+      '/attendance/site-register',
+      { schema: { querystring: SiteRegisterQuery }, ...perm(ATTENDANCE_READ, queryScope) },
+      async (req) => {
+        return service.getSiteRegister(
+          actorOf(req),
+          companyIdOf(req),
+          req.query as SiteRegisterFilter,
         );
       },
     );

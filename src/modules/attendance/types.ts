@@ -888,6 +888,50 @@ export const MusterRollRangeQuery = Type.Object({
   ),
 });
 
+export const SiteRegisterWorkerTypeEnum = Type.Union([
+  Type.Literal('EMPLOYEE'),
+  Type.Literal('LABOUR'),
+]);
+
+export const SiteRegisterQuery = Type.Object({
+  siteId: Type.String({ format: 'uuid' }),
+  month: Type.String({ pattern: '^\\d{4}-(?:0[1-9]|1[0-2])$' }),
+  workerType: SiteRegisterWorkerTypeEnum,
+  search: Type.Optional(Type.String({ maxLength: 120 })),
+  excludeSelf: Type.Optional(Type.Boolean({ default: true })),
+  cursor: Type.Optional(Type.String({ format: 'uuid' })),
+  limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100, default: 50 })),
+});
+
+export type SiteRegisterFilter = Static<typeof SiteRegisterQuery>;
+export type SiteRegisterDayStatus = 'P' | 'A' | 'L' | 'H' | 'W' | null;
+
+export interface SiteRegisterRow {
+  employeeId: string;
+  displayName: string;
+  employeeCode: string;
+  labourId: string | null;
+  designation: string | null;
+  days: Record<string, SiteRegisterDayStatus>;
+  totals: {
+    present: number;
+    absent: number;
+    leave: number;
+    holiday: number;
+    weekOff: number;
+  };
+}
+
+export interface SiteRegisterResult {
+  siteId: string;
+  month: string;
+  workerType: 'EMPLOYEE' | 'LABOUR';
+  daysInMonth: number;
+  timezone: string;
+  items: SiteRegisterRow[];
+  nextCursor: string | null;
+}
+
 export type CreatePolicyInput = Static<typeof CreatePolicyBody>;
 export type UpdatePolicyInput = Static<typeof UpdatePolicyBody>;
 export type PunchInInput = Static<typeof PunchInBody>;

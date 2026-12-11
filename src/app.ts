@@ -93,6 +93,7 @@ import { labourRoutes } from './modules/labour/routes.js';
 import { LabourService } from './modules/labour/service.js';
 import { PrismaLabourUnitOfWork } from './modules/labour/repository.js';
 import {
+  buildSignedLabourDocumentUrl,
   buildSignedLabourPhotoUrl,
   verifySignedLabourPhotoUrl,
 } from './modules/labour/photo-url.js';
@@ -813,6 +814,10 @@ const OPERATION_DOCS: Record<
   },
   'GET /attendance/muster-roll': {
     summary: 'Range muster roll period settlement export',
+    permission: 'ATTENDANCE_READ',
+  },
+  'GET /attendance/site-register': {
+    summary: 'Monthly site attendance register (P/A/L/H/W matrix) for employees or labours',
     permission: 'ATTENDANCE_READ',
   },
   'POST /attendance/daily-reports/calculate': {
@@ -1543,6 +1548,12 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     userProfileCache,
     mfaService,
     (companyId) => delegationService.getFlagsForCompany(companyId),
+    (companyId, documentId) =>
+      buildSignedLabourDocumentUrl(
+        { baseUrl: app.config.APP_BASE_URL, secret: app.config.JWT_SECRET },
+        '/api/v1/org/company/logo',
+        { companyId, targetId: companyId, documentId },
+      ),
   );
   accessControl ??= new AccessControlService({
     principals: makeAuthRepos(app.prisma).principals,
@@ -1657,8 +1668,24 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
             delegationService.isEnabled(companyId, flag),
           assertInitialBudgetAuthority: (actor, companyId) =>
             financeService.assertInitialBudgetAuthority(actor, companyId),
+          signCompanyLogoUrl: (companyId, documentId) =>
+            buildSignedLabourDocumentUrl(
+              { baseUrl: app.config.APP_BASE_URL, secret: app.config.JWT_SECRET },
+              '/api/v1/org/company/logo',
+              { companyId, targetId: companyId, documentId },
+            ),
         }),
-      { documentService },
+      {
+        documentService,
+        verifyCompanyLogoUrl: ({ companyId, documentId, exp, sig }) =>
+          verifySignedLabourPhotoUrl(app.config.JWT_SECRET, {
+            companyId,
+            employeeId: companyId,
+            documentId,
+            exp,
+            sig,
+          }),
+      },
     ),
     {
       prefix: '/api/v1',
@@ -1880,7 +1907,10 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           body: file.body,
           fileName: file.fileName,
           declaredContentType: file.declaredContentType,
-          scope: { scopeType: 'SITE', siteId: file.siteId },
+          scope:
+            file.siteId !== undefined
+              ? { scopeType: 'SITE', siteId: file.siteId }
+              : { scopeType: 'COMPANY' },
           autoApprove: true,
         });
         return {
@@ -1908,6 +1938,12 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           params,
         ),
       (params) => verifySignedLabourPhotoUrl(app.config.JWT_SECRET, params),
+      (path, params) =>
+        buildSignedLabourDocumentUrl(
+          { baseUrl: app.config.APP_BASE_URL, secret: app.config.JWT_SECRET },
+          path,
+          params,
+        ),
     );
   await app.register(labourRoutes(labourService), { prefix: '/api/v1' });
   await app.register(onboardingReminderWorkerPlugin, {

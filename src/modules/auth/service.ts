@@ -42,6 +42,8 @@ export interface UserAggregatedProfileResponse {
     code: string;
     name: string;
     isPlatform: boolean;
+    logoDocumentId?: string | null;
+    logoUrl?: string | null;
   } | null;
   primaryRole: string | null;
   roles: string[];
@@ -175,7 +177,36 @@ export class AuthService {
     private readonly cache: UserProfileCache = new InMemoryUserProfileCache(),
     readonly mfaService?: MfaService | undefined,
     private readonly resolveDelegations?: (companyId: string) => Promise<DelegationPolicyDto>,
+    private readonly signCompanyLogoUrl?: (companyId: string, documentId: string) => string,
   ) {}
+
+  private buildCompanySummary(
+    company:
+      | {
+          id: string;
+          code: string;
+          name: string;
+          isPlatform: boolean;
+          logoDocumentId?: string | null;
+        }
+      | null
+      | undefined,
+  ) {
+    if (!company) return null;
+    const logoDocumentId = company.logoDocumentId ?? null;
+    const logoUrl =
+      logoDocumentId !== null
+        ? (this.signCompanyLogoUrl?.(company.id, logoDocumentId) ?? '/api/v1/org/company/logo')
+        : null;
+    return {
+      id: company.id,
+      code: company.code,
+      name: company.name,
+      isPlatform: company.isPlatform,
+      logoDocumentId,
+      logoUrl,
+    };
+  }
 
   get userCache(): UserProfileCache {
     return this.cache;
@@ -731,14 +762,7 @@ export class AuthService {
       contactPhone: emp?.contactPhone ?? null,
       contactEmail: emp?.contactEmail ?? null,
       joiningDate: emp?.joiningDate ? emp.joiningDate.toISOString().slice(0, 10) : null,
-      company: company
-        ? {
-            id: company.id,
-            code: company.code,
-            name: company.name,
-            isPlatform: company.isPlatform,
-          }
-        : null,
+      company: this.buildCompanySummary(company),
       role: primaryRoleKey,
       roleName,
       functionalCategory,
@@ -985,14 +1009,7 @@ export class AuthService {
             status: emp.status,
           }
         : null,
-      company: company
-        ? {
-            id: company.id,
-            code: company.code,
-            name: company.name,
-            isPlatform: company.isPlatform,
-          }
-        : null,
+      company: this.buildCompanySummary(company),
       primaryRole: roles[0] ?? null,
       roles,
       permissions,

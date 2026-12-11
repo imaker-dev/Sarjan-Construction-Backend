@@ -50,6 +50,7 @@ model Company {
   regNumber          String?
   website            String?
   description        String?
+  logoDocumentId     String?            @db.Uuid
   regAddressLine1    String?
   regAddressLine2    String?
   regLocality        String?
@@ -135,6 +136,7 @@ model Company {
   dailySiteReportLabours      DailySiteReportLabour[]
   dailyReportAuditLogs        DailyReportAuditLog[]
   employeeDocuments           EmployeeDocument[]
+  contractorDocuments         ContractorDocument[]
   projectLandParcels          ProjectLandParcel[]
   projectDocuments            ProjectDocument[]
   siteDocuments               SiteDocument[]
@@ -1659,6 +1661,7 @@ model Document {
   links                DocumentLink[]
   complianceRecords    ComplianceRecord[]
   employeeDocuments    EmployeeDocument[]
+  contractorDocuments  ContractorDocument[]
   signedWalletVouchers WalletCashVoucher[]
   landParcels          ProjectLandParcel[]
   projectDocuments     ProjectDocument[]
@@ -4208,12 +4211,45 @@ model Contractor {
 
   company           Company            @relation(fields: [companyId], references: [id], onDelete: Restrict)
   parentContractor  Contractor?        @relation("ContractorHierarchy", fields: [parentContractorId, companyId], references: [id, companyId], onDelete: Restrict)
-  subcontractors    Contractor[]       @relation("ContractorHierarchy")
+  subcontractors    Contractor[]         @relation("ContractorHierarchy")
   labourEngagements LabourEngagement[]
+  documents         ContractorDocument[]
 
   @@unique([companyId, code])
   @@unique([id, companyId])
   @@index([companyId, status, type])
+}
+
+enum ContractorDocumentType {
+  LABOUR_LICENCE
+  WC_POLICY
+  GST_CERTIFICATE
+  PAN_CARD
+  WORK_ORDER
+  BANK_PROOF
+  PF_REGISTRATION
+  ESIC_REGISTRATION
+  OTHER
+}
+
+model ContractorDocument {
+  id             String                 @id @default(uuid()) @db.Uuid
+  companyId      String                 @db.Uuid
+  contractorId   String                 @db.Uuid
+  documentId     String                 @db.Uuid
+  documentType   ContractorDocumentType
+  title          String                 @db.VarChar(200)
+  documentNumber String?                @db.VarChar(80)
+  expiryDate     DateTime?              @db.Date
+  createdAt      DateTime               @default(now()) @db.Timestamptz
+  updatedAt      DateTime               @updatedAt @db.Timestamptz
+
+  company    Company    @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  contractor Contractor @relation(fields: [contractorId, companyId], references: [id, companyId], onDelete: Restrict)
+  document   Document   @relation(fields: [documentId, companyId], references: [id, companyId], onDelete: Restrict)
+
+  @@unique([id, companyId])
+  @@index([companyId, contractorId, documentType])
 }
 
 // Time-bounded site engagement — the labour counterpart of an employment

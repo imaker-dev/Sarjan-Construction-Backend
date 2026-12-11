@@ -28,10 +28,11 @@ function computeSignature(
     .digest('base64url');
 }
 
-/** Builds a short-lived HMAC-signed labour photo URL using APP_BASE_URL. */
-export function buildSignedLabourPhotoUrl(
+/** Builds a short-lived HMAC-signed URL for any labour/contractor document path. */
+export function buildSignedLabourDocumentUrl(
   config: PhotoUrlSignerConfig,
-  params: { companyId: string; employeeId: string; documentId: string; nowSeconds?: number },
+  path: string,
+  params: { companyId: string; targetId: string; documentId: string; nowSeconds?: number },
 ): string {
   const ttl = config.ttlSeconds ?? DEFAULT_PHOTO_URL_TTL_SECONDS;
   const now = params.nowSeconds ?? Math.floor(Date.now() / 1000);
@@ -39,7 +40,7 @@ export function buildSignedLabourPhotoUrl(
   const sig = computeSignature(
     config.secret,
     params.companyId,
-    params.employeeId,
+    params.targetId,
     params.documentId,
     exp,
   );
@@ -50,7 +51,24 @@ export function buildSignedLabourPhotoUrl(
     exp: String(exp),
     sig,
   });
-  return `${base}/api/v1/labours/${params.employeeId}/photo?${qs.toString()}`;
+  return `${base}${path}?${qs.toString()}`;
+}
+
+/** Builds a short-lived HMAC-signed labour photo URL using APP_BASE_URL. */
+export function buildSignedLabourPhotoUrl(
+  config: PhotoUrlSignerConfig,
+  params: { companyId: string; employeeId: string; documentId: string; nowSeconds?: number },
+): string {
+  return buildSignedLabourDocumentUrl(
+    config,
+    `/api/v1/labours/${params.employeeId}/photo`,
+    {
+      companyId: params.companyId,
+      targetId: params.employeeId,
+      documentId: params.documentId,
+      ...(params.nowSeconds !== undefined ? { nowSeconds: params.nowSeconds } : {}),
+    },
+  );
 }
 
 /** Constant-time verification of signed labour photo query parameters. */

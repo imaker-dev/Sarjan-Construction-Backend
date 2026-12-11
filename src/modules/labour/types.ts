@@ -49,18 +49,24 @@ export const LABOUR_DEPARTMENT_CATEGORIES = [
 export interface LabourPage<T> {
   items: T[];
   nextCursor: string | null;
+  total?: number;
 }
 
 export interface LabourListFilter {
   siteId?: string;
   projectId?: string;
+  departmentId?: string;
   status?: LabourEngagementStatus;
+  source?: LabourEngagementSource;
   skillCategory?: LabourSkillCategory;
+  tradeCategory?: string;
   contractorId?: string;
+  contractorIds?: readonly string[];
   q?: string;
   onlyIncomplete?: boolean;
   allowedProjectIds?: readonly string[];
   allowedSiteIds?: readonly string[];
+  page?: number;
   cursor?: string;
   limit: number;
 }
@@ -93,6 +99,16 @@ export interface LabourLookupCandidate {
   employeeStatus: string;
   currentSiteIds: string[];
   activeEngagementCount: number;
+}
+
+export interface AttachedDocumentRecord {
+  id: string;
+  documentId: string;
+  documentType: string;
+  title: string;
+  documentNumber: string | null;
+  expiryDate: Date | null;
+  createdAt: Date;
 }
 
 export interface CreateContractorRecord {
@@ -149,7 +165,7 @@ export interface LabourRepos {
     findByIds?: (
       companyId: string,
       siteIds: readonly string[],
-    ) => Promise<Map<string, { id: string; code: string; name: string }>>;
+    ) => Promise<Map<string, { id: string; code: string; name: string; timezone?: string | null }>>;
   };
   departments: {
     findById(
@@ -248,6 +264,23 @@ export interface LabourRepos {
       documentId: string,
       title: string,
     ) => Promise<{ id: string }>;
+    attachDocument?: (
+      companyId: string,
+      employeeId: string,
+      data: {
+        documentId: string;
+        documentType: string;
+        title: string;
+        documentNumber?: string;
+        expiryDate?: Date;
+      },
+    ) => Promise<AttachedDocumentRecord>;
+    listDocuments?: (companyId: string, employeeId: string) => Promise<AttachedDocumentRecord[]>;
+    findDocumentById?: (
+      companyId: string,
+      employeeId: string,
+      docRowId: string,
+    ) => Promise<AttachedDocumentRecord | null>;
   };
   access: {
     hasRoleAssignment(
@@ -294,7 +327,13 @@ export interface LabourRepos {
         status?: string;
         type?: ContractorType;
         siteId?: string;
+        projectId?: string;
+        tradeCategory?: string;
+        city?: string;
+        state?: string;
+        q?: string;
         onlyIncomplete?: boolean;
+        page?: number;
         cursor?: string;
         limit: number;
       },
@@ -305,6 +344,23 @@ export interface LabourRepos {
       expectedVersion: number,
       data: Record<string, unknown>,
     ): Promise<Contractor | null>;
+    attachDocument?: (
+      companyId: string,
+      contractorId: string,
+      data: {
+        documentId: string;
+        documentType: string;
+        title: string;
+        documentNumber?: string;
+        expiryDate?: Date;
+      },
+    ) => Promise<AttachedDocumentRecord>;
+    listDocuments?: (companyId: string, contractorId: string) => Promise<AttachedDocumentRecord[]>;
+    findDocumentById?: (
+      companyId: string,
+      contractorId: string,
+      docRowId: string,
+    ) => Promise<AttachedDocumentRecord | null>;
   };
   engagements: {
     create(data: Record<string, unknown>): Promise<LabourEngagement>;
@@ -345,6 +401,10 @@ export interface LabourRepos {
       data: Record<string, unknown>,
     ): Promise<LabourEngagement | null>;
     list(companyId: string, filter: LabourListFilter): Promise<LabourPage<LabourEngagement>>;
+    findActiveByContractors?: (
+      companyId: string,
+      contractorIds: readonly string[],
+    ) => Promise<Array<{ contractorId: string; employeeId: string; siteId: string }>>;
   };
   memberships: {
     hasActive(companyId: string, employeeId: string, departmentId: string): Promise<boolean>;
@@ -392,7 +452,9 @@ export interface LabourRepos {
     }): Promise<{ id: string }>;
   };
   companies: {
-    findById(companyId: string): Promise<{ id: string; name: string; code: string } | null>;
+    findById(
+      companyId: string,
+    ): Promise<{ id: string; name: string; code: string; logoDocumentId?: string | null } | null>;
   };
   cards: {
     findActiveForEmployee(companyId: string, employeeId: string): Promise<LabourCard | null>;
@@ -430,6 +492,22 @@ export interface LabourRepos {
       employeeId: string,
       data: Record<string, unknown>,
     ): Promise<LabourProfile>;
+  };
+  attendance?: {
+    findSessionsByEmployeesAndDates(
+      companyId: string,
+      employeeIds: readonly string[],
+      businessDates: readonly string[],
+    ): Promise<
+      Array<{
+        employeeId: string;
+        siteId: string | null;
+        businessDate: string;
+        status: string;
+        punchInAt: Date;
+        punchOutAt: Date | null;
+      }>
+    >;
   };
   audit: {
     record(entry: AuditRecord): Promise<unknown>;

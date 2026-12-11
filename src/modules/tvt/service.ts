@@ -10,10 +10,17 @@ import {
   TvtValidationError,
 } from './errors.js';
 import { localDateFor, localDateTimeToUtc, nextLocalDate } from './zoned-time.js';
+import {
+  buildTvtExportFileName,
+  renderTvtExportCsv,
+  renderTvtExportPdf,
+} from './tvt-exporter.js';
 import type {
   TvtAudienceSpec,
   TvtCorrection,
   TvtExpectationStatus,
+  TvtExportFormat,
+  TvtExportRosterFilter,
   TvtListFilter,
   TvtPage,
   TvtQrOutcome,
@@ -107,6 +114,17 @@ export class TvtService {
       const ops = await this.resolveOperations(companyId, employee.id);
       if (operationKeys.some((k) => ops.includes(k))) {
         return { employeeId: employee.id, isOwner: false };
+      }
+    }
+    if (operationKeys.includes(OP_TVT_SESSION_VIEW)) {
+      const hasViewRole = await repos.access.hasRoleAssignment(
+        companyId,
+        actor.actorId,
+        [...LEADERSHIP_KEYS, 'SITE_ENGINEER', 'FINANCE_STAFF'],
+        new Date(),
+      );
+      if (hasViewRole) {
+        return { employeeId: employee?.id ?? null, isOwner: false };
       }
     }
     throw new ForbiddenError(
@@ -774,6 +792,164 @@ export class TvtService {
     });
   }
 
+  private formatExportInstant(date: Date | null | undefined, timeZone: string): string {
+    if (!date) return '-';
+    try {
+      const parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+      }).formatToParts(date);
+      const get = (t: string) => parts.find((p) => p.type === t)?.value ?? '00';
+      const hh = String(Number(get('hour')) % 24).padStart(2, '0');
+      return `${get('year')}-${get('month')}-${get('day')} ${hh}:${get('minute')}`;
+    } catch {
+      return date.toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
+    }
+  }
+
+  async exportSession(
+    actor: ActorContext,
+    companyId: string,
+    sessionId: string,
+    opts: { format: TvtExportFormat; status: TvtExportRosterFilter },
+  ): Promise<{ buffer: Buffer; contentType: string; fileName: string }> {
+    const payload = await this.uow.run(async (repos) => {
+      const access = await this.assertAnyOperation(repos, actor, companyId, [OP_TVT_SESSION_VIEW]);
+      const session = await this.loadSession(repos, actor, companyId, sessionId, access);
+      if (session.scheduledStartAt === null) {
+        throw new TvtEntityNotFoundError('TVT session');
+      }
+
+      const [site, project, allRoster, corrections, reminders] = await Promise.all([
+        repos.sites.findById(companyId, session.siteId),
+        session.projectId !== null && repos.projects !== undefined
+          ? repos.projects.findById(companyId, session.projectId)
+          : Promise.resolve(null),
+        repos.expectations.listAllForExport !== undefined
+          ? repos.expectations.listAllForExport(companyId, session.id)
+          : repos.expectations.list(companyId, session.id, { limit: 1000 }).then((p) => p.items),
+        repos.corrections.list(companyId, session.id),
+        repos.reminderDispatches.list(companyId, session.id),
+      ]);
+
+      const principalIds = new Set<string>();
+      if (session.startedByPrincipalId) principalIds.add(session.startedByPrincipalId);
+      if (session.closedByPrincipalId) principalIds.add(session.closedByPrincipalId);
+      if (session.cancelledByPrincipalId) principalIds.add(session.cancelledByPrincipalId);
+      for (const r of allRoster) {
+        if (r.markedByPrincipalId) principalIds.add(r.markedByPrincipalId);
+      }
+      for (const c of corrections) {
+        principalIds.add(c.correctedByPrincipalId);
+      }
+
+      const principalMap =
+        principalIds.size > 0 && repos.employees.findNamesByPrincipalIds !== undefined
+          ? await repos.employees.findNamesByPrincipalIds(companyId, [...principalIds])
+          : new Map<string, { employeeCode: string; displayName: string }>();
+
+      const resolvePrincipal = (pid: string | null): string => {
+        if (!pid) return '-';
+        const info = principalMap.get(pid);
+        return info ? `${info.displayName} (${info.employeeCode})` : pid;
+      };
+
+      const tz = session.timezone ?? site?.timezone ?? site?.projectTimezone ?? 'UTC';
+      const rosterByEmpId = new Map(allRoster.map((r) => [r.employeeId, r]));
+
+      let expectedCount = 0;
+      let presentCount = 0;
+      let absentCount = 0;
+      let pendingCount = 0;
+      let walkInCount = 0;
+      for (const r of allRoster) {
+        if (r.expected) expectedCount += 1;
+        else walkInCount += 1;
+        if (r.status === 'PRESENT') presentCount += 1;
+        else if (r.status === 'ABSENT') absentCount += 1;
+        else pendingCount += 1;
+      }
+
+      const filteredRoster =
+        opts.status === 'ALL' ? allRoster : allRoster.filter((r) => r.status === opts.status);
+
+      return {
+        sessionId: session.id,
+        title: session.title ?? session.topic,
+        topic: session.topic,
+        description: session.description,
+        status: session.status,
+        scheduleId: session.scheduleId,
+        siteLabel: site ? `${site.name} (${site.code})` : session.siteId,
+        projectLabel: project ? `${project.name} (${project.code})` : (session.projectId ?? '-'),
+        timezone: tz,
+        businessDate: session.businessDate,
+        scheduledStart: this.formatExportInstant(session.scheduledStartAt, tz),
+        scheduledEnd: this.formatExportInstant(session.scheduledEndAt, tz),
+        startMode: session.startMode,
+        attendanceMethod: session.attendanceMethod,
+        trainerName: session.trainerName,
+        meetingPoint: session.meetingPoint,
+        startedAt: this.formatExportInstant(session.startedAt, tz),
+        startedBy: resolvePrincipal(session.startedByPrincipalId),
+        closedAt: this.formatExportInstant(session.closedAt, tz),
+        closedBy: resolvePrincipal(session.closedByPrincipalId),
+        cancelledAt: this.formatExportInstant(session.cancelledAt, tz),
+        cancelledBy: resolvePrincipal(session.cancelledByPrincipalId),
+        cancelReason: session.cancelReason,
+        counts: {
+          expectedCount,
+          presentCount,
+          absentCount,
+          pendingCount,
+          walkInCount,
+        },
+        roster: filteredRoster.map((r) => ({
+          displayName: r.displayName,
+          employeeCode: r.employeeCode,
+          labourId: r.labourId ?? null,
+          status: r.status,
+          expected: r.expected,
+          method: r.method,
+          markedAt: this.formatExportInstant(r.markedAt, tz),
+          markedBy: resolvePrincipal(r.markedByPrincipalId),
+        })),
+        corrections: corrections.map((c) => {
+          const worker = rosterByEmpId.get(c.employeeId);
+          return {
+            displayName: worker?.displayName ?? c.employeeId,
+            employeeCode: worker?.employeeCode ?? '-',
+            fromStatus: c.fromStatus,
+            toStatus: c.toStatus,
+            reason: c.reason,
+            correctedBy: resolvePrincipal(c.correctedByPrincipalId),
+            correctedAt: this.formatExportInstant(c.createdAt, tz),
+          };
+        }),
+        reminders: reminders.map((r) => ({
+          offsetMinutes: r.offsetMinutes,
+          dueAt: this.formatExportInstant(r.dueAt, tz),
+          status: r.status,
+          recipientCount: r.recipientCount,
+          dispatchedAt: this.formatExportInstant(r.dispatchedAt, tz),
+        })),
+      };
+    });
+
+    const fileName = buildTvtExportFileName(payload.title, payload.businessDate, opts.format);
+    if (opts.format === 'pdf') {
+      const buffer = await renderTvtExportPdf(payload);
+      return { buffer, contentType: 'application/pdf', fileName };
+    }
+    const buffer = renderTvtExportCsv(payload);
+    return { buffer, contentType: 'text/csv; charset=utf-8', fileName };
+  }
+
   // ------------------------------------------------------------------ patch
   async patchSession(
     actor: ActorContext,
@@ -1060,7 +1236,8 @@ export class TvtService {
     markedAt: Date | null;
     expected: boolean;
   }> {
-    const qrValue = input.qrValue.trim();
+    const rawQr = input.qrValue.trim();
+    const qrValue = rawQr.startsWith('LABOUR:') ? rawQr.slice('LABOUR:'.length).trim() : rawQr;
     if (qrValue.length === 0) {
       throw new TvtValidationError('qrValue', 'must be a non-empty card identifier');
     }

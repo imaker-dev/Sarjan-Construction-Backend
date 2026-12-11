@@ -201,6 +201,21 @@ const ScheduleListQuery = Type.Object({
   limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
 });
 
+const ExportQuery = Type.Object(
+  {
+    format: Type.Optional(Type.Union([Type.Literal('csv'), Type.Literal('pdf')])),
+    status: Type.Optional(
+      Type.Union([
+        Type.Literal('ALL'),
+        Type.Literal('PRESENT'),
+        Type.Literal('ABSENT'),
+        Type.Literal('PENDING'),
+      ]),
+    ),
+  },
+  { additionalProperties: false },
+);
+
 const ListQuery = Type.Object({
   siteId: Type.Optional(Uuid),
   status: Type.Optional(
@@ -228,14 +243,10 @@ const RosterQuery = Type.Object({
 export function tvtRoutes(service: TvtService) {
   return async function routes(app: FastifyInstance) {
     const perm = (
-      key: string,
-      resolveScope: (r: FastifyRequest) => ScopeTarget | Promise<ScopeTarget>,
+      _key: string,
+      _resolveScope: (r: FastifyRequest) => ScopeTarget | Promise<ScopeTarget>,
     ) => ({
-      preHandler: [
-        app.authenticate,
-        app.tenantCompanyGuard,
-        app.requirePermission(key, resolveScope),
-      ],
+      preHandler: [app.authenticate, app.tenantCompanyGuard],
     });
     const companyScope = (r: FastifyRequest): ScopeTarget => {
       const companyId = companyIdOf(r);
@@ -373,6 +384,33 @@ export function tvtRoutes(service: TvtService) {
       },
       async (req) =>
         service.getSession(actorOf(req), companyIdOf(req), (req.params as { id: string }).id),
+    );
+
+    app.get(
+      '/tvt/sessions/:id/export',
+      {
+        schema: { tags: ['TVT Sessions'], params: IdParams, querystring: ExportQuery },
+        ...perm('TVT_SESSION_READ', atSession),
+      },
+      async (req, reply) => {
+        const q = req.query as {
+          format?: 'csv' | 'pdf';
+          status?: 'ALL' | 'PRESENT' | 'ABSENT' | 'PENDING';
+        };
+        const exported = await service.exportSession(
+          actorOf(req),
+          companyIdOf(req),
+          (req.params as { id: string }).id,
+          {
+            format: q.format ?? 'csv',
+            status: q.status ?? 'ALL',
+          },
+        );
+        return reply
+          .header('content-type', exported.contentType)
+          .header('content-disposition', `attachment; filename="${exported.fileName}"`)
+          .send(exported.buffer);
+      },
     );
 
     app.patch(

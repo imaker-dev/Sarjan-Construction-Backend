@@ -6,7 +6,7 @@ import type { ScopeTarget } from '../access-control/service.js';
 import { scopedOrAnyScope } from '../../common/auth/route-guards.js';
 import { AppError, UnauthorizedError } from '../../common/errors/app-error.js';
 import { paginateArray, type OffsetQuery } from '../../common/http/pagination.js';
-import { OrgValidationError } from './errors.js';
+import { OrgEntityNotFoundError, OrgValidationError } from './errors.js';
 import type { ActorContext } from './types.js';
 
 /** Literal union shorthand shared by the enum-bearing schemas below. */
@@ -510,7 +510,15 @@ function mapProjectCreateDates(body: Record<string, unknown>) {
 
 export function organizationRoutes(
   service: OrganizationService,
-  deps?: { documentService?: DocumentService },
+  deps?: {
+    documentService?: DocumentService;
+    verifyCompanyLogoUrl?: (params: {
+      companyId: string;
+      documentId: string;
+      exp: number;
+      sig: string;
+    }) => boolean;
+  },
 ) {
   return async function routes(app: FastifyInstance) {
     const perm = (key: string, scope: (r: FastifyRequest) => ScopeTarget) => ({
@@ -587,6 +595,99 @@ export function organizationRoutes(
           expectedVersion?: number;
         };
         return service.updateCompany(actorOf(req), companyIdOf(req), patch, expectedVersion);
+      },
+    );
+
+    app.post('/org/company/logo', perm('ORG_COMPANY_UPDATE', atCompany), async (req, reply) => {
+      if (deps?.documentService === undefined) {
+        throw new AppError(503, 'UPLOAD_UNAVAILABLE', 'document upload is not configured');
+      }
+      if (!req.isMultipart()) {
+        throw new OrgValidationError(
+          'content-type',
+          'multipart/form-data required for company logo upload',
+        );
+      }
+      const part = await req.file();
+      if (!part) throw new OrgValidationError('file', 'file is required');
+      const buffer = await part.toBuffer();
+      if (buffer.length === 0) {
+        throw new OrgValidationError('file', 'logo file must not be empty');
+      }
+      if (buffer.length > 2 * 1024 * 1024) {
+        throw new OrgValidationError('file', 'logo must be 2 MB or smaller');
+      }
+      const mime = part.mimetype?.toLowerCase().trim() ?? '';
+      if (!['image/png', 'image/jpeg', 'image/jpg'].includes(mime)) {
+        throw new OrgValidationError('file', 'only PNG and JPEG logos are allowed');
+      }
+      const doc = await deps.documentService.uploadPreAuthorized(actorOf(req), companyIdOf(req), {
+        body: buffer,
+        fileName: part.filename,
+        declaredContentType: part.mimetype,
+        scope: { scopeType: 'COMPANY' },
+        autoApprove: true,
+      });
+      const updated = await service.setCompanyLogo(actorOf(req), companyIdOf(req), doc.id);
+      reply.status(201);
+      return {
+        logoDocumentId: updated.logoDocumentId,
+        logoUrl: updated.logoUrl,
+      };
+    });
+
+    app.delete('/org/company/logo', perm('ORG_COMPANY_UPDATE', atCompany), async (req) => {
+      const updated = await service.clearCompanyLogo(actorOf(req), companyIdOf(req));
+      return {
+        logoDocumentId: updated.logoDocumentId,
+        logoUrl: updated.logoUrl,
+      };
+    });
+
+    app.get(
+      '/org/company/logo',
+      {
+        preHandler: async (req) => {
+          const q = req.query as { sig?: string } | undefined;
+          if (typeof q?.sig === 'string' && q.sig.length > 0) return;
+          await app.authenticate(req);
+          await app.tenantCompanyGuard(req);
+        },
+      },
+      async (req, reply) => {
+        if (deps?.documentService === undefined) {
+          throw new AppError(503, 'DOWNLOAD_UNAVAILABLE', 'document download is not configured');
+        }
+        const q = req.query as { companyId?: string; doc?: string; exp?: string; sig?: string };
+        let companyId: string;
+        let documentId: string;
+        if (typeof q.sig === 'string' && q.sig.length > 0) {
+          const ok =
+            deps.verifyCompanyLogoUrl?.({
+              companyId: q.companyId ?? '',
+              documentId: q.doc ?? '',
+              exp: Number(q.exp ?? ''),
+              sig: q.sig,
+            }) ?? false;
+          if (!ok) {
+            throw new AppError(401, 'INVALID_LOGO_SIGNATURE', 'Signed logo URL is invalid or expired');
+          }
+          companyId = q.companyId ?? '';
+          documentId = q.doc ?? '';
+        } else {
+          companyId = companyIdOf(req);
+          const company = await service.getCompany(companyId, companyId);
+          if (!company || !company.logoDocumentId) {
+            throw new OrgEntityNotFoundError('COMPANY_LOGO');
+          }
+          documentId = company.logoDocumentId;
+        }
+        const got = await deps.documentService.getRawStream(companyId, documentId);
+        return reply
+          .header('content-type', got.contentType)
+          .header('content-disposition', `inline; filename="${got.fileName}"`)
+          .header('cache-control', 'private, max-age=300')
+          .send(got.stream);
       },
     );
 

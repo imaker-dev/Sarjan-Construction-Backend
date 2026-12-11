@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import type { Readable } from 'node:stream';
 import { ForbiddenError, UnauthorizedError } from '../../common/errors/app-error.js';
+import { getBusinessDate } from '../attendance/types.js';
 import type { SignedPhotoParams } from './photo-url.js';
 import {
   evaluateContractorOnboarding,
@@ -182,6 +183,37 @@ function parseNullableDateOnly(field: string, value: string | null | undefined):
   return parseDateOnly(field, value);
 }
 
+export const LABOUR_DOCUMENT_TYPES = [
+  'AADHAAR',
+  'PAN',
+  'VOTER_ID',
+  'PASSPORT',
+  'DRIVING_LICENSE',
+  'OPERATOR_LICENSE',
+  'TRADE_CERTIFICATE',
+  'ACADEMIC_CERTIFICATE',
+  'FITNESS_CERTIFICATE',
+  'POLICE_VERIFICATION',
+  'EMPLOYMENT_CONTRACT',
+  'BANK_DETAILS',
+  'PHOTO',
+] as const;
+
+export const CONTRACTOR_DOCUMENT_TYPES = [
+  'LABOUR_LICENCE',
+  'WC_POLICY',
+  'GST_CERTIFICATE',
+  'PAN_CARD',
+  'WORK_ORDER',
+  'BANK_PROOF',
+  'PF_REGISTRATION',
+  'ESIC_REGISTRATION',
+  'OTHER',
+] as const;
+
+const ALLOWED_DOC_MIMES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'application/pdf']);
+const MAX_DOC_BYTES = 10 * 1024 * 1024;
+
 export class LabourService {
   constructor(
     private readonly uow: LabourUnitOfWork,
@@ -192,18 +224,18 @@ export class LabourService {
     /** Optional photo loader for card PDF rendering — already tenant/scope
      * validated by the caller (DocumentService.getRawStream). */
     private readonly loadPhoto?: (companyId: string, documentId: string) => Promise<Buffer | null>,
-    /** Optional photo uploader for POST /labours/:id/photo. */
+    /** Optional photo/document uploader for POST /labours/:id/photo & /documents. */
     private readonly uploadPhotoDocument?: (
       actor: ActorContext,
       companyId: string,
-      file: { body: Buffer; fileName: string; declaredContentType?: string; siteId: string },
+      file: { body: Buffer; fileName: string; declaredContentType?: string; siteId?: string },
     ) => Promise<{
       id: string;
       originalFileName: string;
       contentType: string | null;
       sizeBytes: number;
     }>,
-    /** Optional photo stream loader for GET /labours/:id/photo. */
+    /** Optional photo/document stream loader. */
     private readonly loadPhotoStream?: (
       companyId: string,
       documentId: string,
@@ -214,8 +246,13 @@ export class LabourService {
       employeeId: string;
       documentId: string;
     }) => string,
-    /** Optional signed photo URL verifier for GET /labours/:id/photo?sig=... */
+    /** Optional signed URL verifier for GET /labours/:id/photo?sig=... & /documents/:docId?sig=... */
     private readonly verifyPhotoUrl?: (params: SignedPhotoParams) => boolean,
+    /** Optional signed URL builder for labour/contractor document downloads. */
+    private readonly signDocumentUrl?: (
+      path: string,
+      params: { companyId: string; targetId: string; documentId: string },
+    ) => string,
   ) {}
 
   private buildPhotoFields(
@@ -682,6 +719,69 @@ export class LabourService {
     });
   }
 
+  private buildListPaginationMeta(
+    pageNum: number,
+    limit: number,
+    total: number,
+    nextCursor: string | null,
+  ) {
+    return {
+      page: pageNum,
+      limit,
+      total,
+      totalPages: total === 0 ? 0 : Math.ceil(total / limit),
+      hasNextPage: pageNum * limit < total || nextCursor !== null,
+      hasPrevPage: pageNum > 1,
+      nextCursor,
+    };
+  }
+
+  private async loadTodayAttendance(
+    repos: LabourRepos,
+    companyId: string,
+    siteIds: readonly string[],
+    siteMap: Map<string, { id: string; code: string; name: string; timezone?: string | null }>,
+    employeeIds: readonly string[],
+  ) {
+    const now = new Date();
+    const siteBusinessDates = new Map<string, string>();
+    for (const sid of siteIds) {
+      const tz = siteMap.get(sid)?.timezone ?? 'Asia/Kolkata';
+      siteBusinessDates.set(sid, getBusinessDate(now, tz));
+    }
+    const uniqueDates = [...new Set(siteBusinessDates.values())];
+    const sessions =
+      employeeIds.length > 0 &&
+      uniqueDates.length > 0 &&
+      repos.attendance?.findSessionsByEmployeesAndDates !== undefined
+        ? await repos.attendance.findSessionsByEmployeesAndDates(
+            companyId,
+            employeeIds,
+            uniqueDates,
+          )
+        : [];
+    type AttendanceRow = (typeof sessions)[number];
+    const bySiteKey = new Map<string, AttendanceRow>();
+    const byEmpDateKey = new Map<string, AttendanceRow>();
+    for (const s of sessions) {
+      if (s.siteId !== null) {
+        const siteKey = `${s.employeeId}:${s.siteId}:${s.businessDate}`;
+        if (!bySiteKey.has(siteKey)) bySiteKey.set(siteKey, s);
+      }
+      const empKey = `${s.employeeId}:${s.businessDate}`;
+      if (!byEmpDateKey.has(empKey)) byEmpDateKey.set(empKey, s);
+    }
+    const resolve = (employeeId: string, siteId: string) => {
+      const businessDate = siteBusinessDates.get(siteId) ?? getBusinessDate(now, 'Asia/Kolkata');
+      const session =
+        bySiteKey.get(`${employeeId}:${siteId}:${businessDate}`) ??
+        byEmpDateKey.get(`${employeeId}:${businessDate}`) ??
+        null;
+      return { businessDate, session };
+    };
+    return { resolve };
+  }
+
   async listContractors(
     actor: ActorContext,
     companyId: string,
@@ -689,7 +789,13 @@ export class LabourService {
       status?: string;
       type?: 'CONTRACTOR' | 'SUBCONTRACTOR';
       siteId?: string;
+      projectId?: string;
+      tradeCategory?: string;
+      city?: string;
+      state?: string;
+      q?: string;
       onlyIncomplete?: boolean;
+      page?: number;
       cursor?: string;
       limit: number;
     },
@@ -703,20 +809,95 @@ export class LabourService {
         companyId,
         access,
       );
+      const pageNum = filter.page !== undefined && filter.page >= 1 ? filter.page : 1;
       const page = await repos.contractors.list(companyId, filter);
+      const contractorIds = page.items.map((c) => c.id);
+      const activeEngagements =
+        contractorIds.length > 0 && repos.engagements.findActiveByContractors !== undefined
+          ? await repos.engagements.findActiveByContractors(companyId, contractorIds)
+          : [];
+      const engSiteIds = [...new Set(activeEngagements.map((e) => e.siteId))];
+      const engEmployeeIds = [...new Set(activeEngagements.map((e) => e.employeeId))];
+      const engSiteMap =
+        engSiteIds.length > 0 && repos.sites.findByIds !== undefined
+          ? await repos.sites.findByIds(companyId, engSiteIds)
+          : new Map<string, { id: string; code: string; name: string; timezone?: string | null }>();
+      const attendanceLookup = await this.loadTodayAttendance(
+        repos,
+        companyId,
+        engSiteIds,
+        engSiteMap,
+        engEmployeeIds,
+      );
+      const contractorWorkers = new Map<
+        string,
+        { active: Set<string>; present: Set<string> }
+      >();
+      for (const eng of activeEngagements) {
+        let entry = contractorWorkers.get(eng.contractorId);
+        if (!entry) {
+          entry = { active: new Set<string>(), present: new Set<string>() };
+          contractorWorkers.set(eng.contractorId, entry);
+        }
+        entry.active.add(eng.employeeId);
+        if (attendanceLookup.resolve(eng.employeeId, eng.siteId).session !== null) {
+          entry.present.add(eng.employeeId);
+        }
+      }
       const projected = page.items.map((c) => {
         const onboarding = evaluateContractorOnboarding(c);
+        const counts = contractorWorkers.get(c.id);
+        const activeWorkersCount = counts ? counts.active.size : 0;
+        const presentTodayCount = counts ? counts.present.size : 0;
         return {
           ...this.projectContractor(c, includeSensitive),
           onboardingPendingCount: onboarding.onboardingPendingCount,
+          todayAttendance: {
+            activeWorkersCount,
+            presentTodayCount,
+            absentTodayCount: Math.max(0, activeWorkersCount - presentTodayCount),
+          },
         };
       });
+      const items =
+        filter.onlyIncomplete === true
+          ? projected.filter((c) => c.onboardingPendingCount > 0)
+          : projected;
+      const total =
+        filter.onlyIncomplete === true ? items.length : (page.total ?? items.length);
       return {
-        items:
-          filter.onlyIncomplete === true
-            ? projected.filter((c) => c.onboardingPendingCount > 0)
-            : projected,
+        items,
         nextCursor: page.nextCursor,
+        pagination: this.buildListPaginationMeta(pageNum, filter.limit, total, page.nextCursor),
+        appliedFilters: {
+          status: filter.status ?? null,
+          type: filter.type ?? null,
+          siteId: filter.siteId ?? null,
+          projectId: filter.projectId ?? null,
+          tradeCategory: filter.tradeCategory ?? null,
+          city: filter.city ?? null,
+          state: filter.state ?? null,
+          q: filter.q ?? null,
+          onlyIncomplete: filter.onlyIncomplete ?? false,
+        },
+        filterKeys: [
+          'status',
+          'type',
+          'siteId',
+          'projectId',
+          'tradeCategory',
+          'city',
+          'state',
+          'q',
+          'onlyIncomplete',
+          'page',
+          'limit',
+          'cursor',
+        ],
+        filters: {
+          statuses: ['ACTIVE', 'INACTIVE'],
+          types: ['CONTRACTOR', 'SUBCONTRACTOR'],
+        },
       };
     });
   }
@@ -1201,22 +1382,43 @@ export class LabourService {
     actor: ActorContext,
     companyId: string,
     filter: LabourListFilter,
-  ): Promise<
-    LabourPage<
-      LabourEngagement & {
-        employeeCode: string | null;
-        displayName: string | null;
-        contactPhone: string | null;
-        employeeStatus: string | null;
-        designation: string | null;
-        site: { id: string; code: string; name: string } | null;
-        contractor: { id: string; name: string; type: string } | null;
-        photoDocumentId: string | null;
-        photoUrl: string | null;
-        onboardingPendingCount: number;
-      }
-    >
-  > {
+  ) {
+    const pageNum = filter.page !== undefined && filter.page >= 1 ? filter.page : 1;
+    const appliedFilters = {
+      siteId: filter.siteId ?? null,
+      projectId: filter.projectId ?? null,
+      departmentId: filter.departmentId ?? null,
+      status: filter.status ?? null,
+      source: filter.source ?? null,
+      skillCategory: filter.skillCategory ?? null,
+      tradeCategory: filter.tradeCategory ?? null,
+      contractorId: filter.contractorId ?? null,
+      contractorIds: filter.contractorIds ?? [],
+      q: filter.q ?? null,
+      onlyIncomplete: filter.onlyIncomplete ?? false,
+    };
+    const filterKeys = [
+      'siteId',
+      'projectId',
+      'departmentId',
+      'status',
+      'source',
+      'skillCategory',
+      'tradeCategory',
+      'contractorId',
+      'contractorIds',
+      'q',
+      'onlyIncomplete',
+      'page',
+      'limit',
+      'cursor',
+    ];
+    const filters = {
+      statuses: ['ACTIVE', 'ENDED'],
+      sources: ['INDIVIDUAL', 'CONTRACTOR', 'SUBCONTRACTOR'],
+      skillCategories: ['SKILLED', 'UNSKILLED', 'ALL_ROUNDER'],
+    };
+
     return this.uow.read(async (repos) => {
       const access = await this.resolveActor(repos, actor, companyId);
       this.requireAnyOperation(access, DIRECTORY_OPS);
@@ -1227,7 +1429,14 @@ export class LabourService {
         boundary.projectIds.length === 0 &&
         boundary.siteIds.length === 0
       ) {
-        return { items: [], nextCursor: null };
+        return {
+          items: [],
+          nextCursor: null,
+          pagination: this.buildListPaginationMeta(pageNum, filter.limit, 0, null),
+          appliedFilters,
+          filterKeys,
+          filters,
+        };
       }
       const page = await repos.engagements.list(companyId, {
         ...filter,
@@ -1257,6 +1466,13 @@ export class LabourService {
           ? repos.employees.findDocumentTypesByEmployeeIds(companyId, employeeIds)
           : Promise.resolve(new Map<string, Set<string>>()),
       ]);
+      const attendanceLookup = await this.loadTodayAttendance(
+        repos,
+        companyId,
+        siteIds,
+        siteMap,
+        employeeIds,
+      );
       const mapped = page.items.map((item) => {
         const emp = employeeMap.get(item.employeeId);
         const docTypes = new Set<string>(docTypesMap.get(item.employeeId) ?? []);
@@ -1269,6 +1485,11 @@ export class LabourService {
           fitnessStatus: item.fitnessStatus,
           documentTypes: docTypes,
         });
+        const siteEntry = siteMap.get(item.siteId);
+        const { businessDate: bDate, session: todaySession } = attendanceLookup.resolve(
+          item.employeeId,
+          item.siteId,
+        );
         return {
           ...item,
           employeeCode: emp?.employeeCode ?? null,
@@ -1280,19 +1501,35 @@ export class LabourService {
             : null,
           employeeStatus: emp?.status ?? null,
           designation: emp?.designation ?? null,
-          site: siteMap.get(item.siteId) ?? null,
+          site: siteEntry
+            ? { id: siteEntry.id, code: siteEntry.code, name: siteEntry.name }
+            : null,
           contractor:
             item.contractorId !== null ? (contractorMap.get(item.contractorId) ?? null) : null,
           ...this.buildPhotoFields(companyId, item.employeeId, photoDocId),
           onboardingPendingCount: onboarding.onboardingPendingCount,
+          todayAttendance: {
+            businessDate: bDate,
+            status: todaySession !== null ? ('PRESENT' as const) : ('ABSENT' as const),
+            sessionStatus: todaySession?.status ?? null,
+            punchInAt: todaySession?.punchInAt ?? null,
+            punchOutAt: todaySession?.punchOutAt ?? null,
+          },
         };
       });
+      const items =
+        filter.onlyIncomplete === true
+          ? mapped.filter((item) => item.onboardingPendingCount > 0)
+          : mapped;
+      const total =
+        filter.onlyIncomplete === true ? items.length : (page.total ?? items.length);
       return {
-        items:
-          filter.onlyIncomplete === true
-            ? mapped.filter((item) => item.onboardingPendingCount > 0)
-            : mapped,
+        items,
         nextCursor: page.nextCursor,
+        pagination: this.buildListPaginationMeta(pageNum, filter.limit, total, page.nextCursor),
+        appliedFilters,
+        filterKeys,
+        filters,
       };
     });
   }
@@ -2042,6 +2279,340 @@ export class LabourService {
     return loaded;
   }
 
+  private validateUploadedDoc(
+    file: { body: Buffer; declaredContentType?: string; documentType: string },
+    allowedTypes: readonly string[],
+  ): void {
+    if (!allowedTypes.includes(file.documentType)) {
+      throw new LabourValidationError(
+        'documentType',
+        `must be one of: ${allowedTypes.join(', ')}`,
+      );
+    }
+    if (file.body.length === 0) {
+      throw new LabourValidationError('file', 'document file must not be empty');
+    }
+    if (file.body.length > MAX_DOC_BYTES) {
+      throw new LabourValidationError('file', 'document must be 10 MB or smaller');
+    }
+    const mime = file.declaredContentType?.toLowerCase().trim() ?? '';
+    if (!ALLOWED_DOC_MIMES.has(mime)) {
+      throw new LabourValidationError('file', 'only JPEG, PNG, and PDF files are allowed');
+    }
+    if (!this.uploadPhotoDocument) {
+      throw new LabourValidationError('document', 'document upload service is not configured');
+    }
+  }
+
+  private buildDocDownloadUrl(
+    path: string,
+    companyId: string,
+    targetId: string,
+    documentId: string,
+  ): string {
+    if (this.signDocumentUrl !== undefined) {
+      return this.signDocumentUrl(path, { companyId, targetId, documentId });
+    }
+    return path;
+  }
+
+  private partitionDocumentsByLatest<
+    T extends { id: string; documentId: string; documentType: string; createdAt: Date },
+  >(rows: readonly T[], buildPath: (row: T) => string, companyId: string, targetId: string) {
+    const sorted = [...rows].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+    const seenTypes = new Set<string>();
+    const items: (T & { isLatest: true; downloadUrl: string })[] = [];
+    const history: (T & { isLatest: false; downloadUrl: string })[] = [];
+    for (const r of sorted) {
+      const downloadUrl = this.buildDocDownloadUrl(buildPath(r), companyId, targetId, r.documentId);
+      if (!seenTypes.has(r.documentType)) {
+        seenTypes.add(r.documentType);
+        items.push({ ...r, isLatest: true, downloadUrl });
+      } else {
+        history.push({ ...r, isLatest: false, downloadUrl });
+      }
+    }
+    return { items, history };
+  }
+
+  async uploadLabourDocument(
+    actor: ActorContext,
+    companyId: string,
+    employeeId: string,
+    file: {
+      body: Buffer;
+      fileName: string;
+      declaredContentType?: string;
+      documentType: string;
+      title?: string;
+      documentNumber?: string;
+      expiryDate?: string;
+    },
+  ) {
+    this.validateUploadedDoc(file, LABOUR_DOCUMENT_TYPES);
+    const expiryDate =
+      file.expiryDate !== undefined && file.expiryDate.trim().length > 0
+        ? parseDateOnly('expiryDate', file.expiryDate.trim())
+        : undefined;
+
+    const { siteId } = await this.uow.read(async (repos) => {
+      const access = await this.resolveActor(repos, actor, companyId);
+      await this.requirePhotoOrSiteEngineer(repos, actor, companyId, access, [
+        OP_LABOUR_RECORD_CREATE,
+        OP_EMPLOYEE_PROFILE_UPDATE,
+      ]);
+      const employee = await repos.employees.findById(companyId, employeeId);
+      if (employee === null) throw new LabourEntityNotFoundError('Employee');
+      const current = await repos.engagements.findCurrentForEmployee(companyId, employeeId);
+      if (current === null) throw new LabourEntityNotFoundError('LabourEngagement');
+      await this.assertRecordScope(repos, actor, companyId, current, access);
+      return { siteId: current.siteId };
+    });
+
+    const uploaded = await this.uploadPhotoDocument!(actor, companyId, {
+      body: file.body,
+      fileName: file.fileName,
+      ...(file.declaredContentType !== undefined
+        ? { declaredContentType: file.declaredContentType }
+        : {}),
+      siteId,
+    });
+
+    const title =
+      file.title?.trim() && file.title.trim().length > 0
+        ? file.title.trim()
+        : file.documentType;
+    const documentNumber =
+      file.documentNumber?.trim() && file.documentNumber.trim().length > 0
+        ? file.documentNumber.trim()
+        : undefined;
+
+    const linked = await this.uow.run(async (repos) => {
+      if (!repos.employees.attachDocument) {
+        throw new LabourValidationError('document', 'employee document repository is not configured');
+      }
+      const doc = await repos.employees.attachDocument(companyId, employeeId, {
+        documentId: uploaded.id,
+        documentType: file.documentType,
+        title,
+        ...(documentNumber !== undefined ? { documentNumber } : {}),
+        ...(expiryDate !== undefined ? { expiryDate } : {}),
+      });
+      await repos.audit.record(
+        auditEntry(actor, {
+          action: 'LABOUR_DOCUMENT_UPLOADED',
+          entityType: 'EMPLOYEE_DOCUMENT',
+          entityId: doc.id,
+          companyId,
+          metadata: { employeeId, documentId: uploaded.id, documentType: file.documentType },
+        }),
+      );
+      return doc;
+    });
+
+    return {
+      ...linked,
+      employeeId,
+      fileName: uploaded.originalFileName,
+      contentType: uploaded.contentType,
+      sizeBytes: uploaded.sizeBytes,
+      downloadUrl: this.buildDocDownloadUrl(
+        `/api/v1/labours/${employeeId}/documents/${linked.id}`,
+        companyId,
+        employeeId,
+        uploaded.id,
+      ),
+    };
+  }
+
+  async listLabourDocuments(actor: ActorContext, companyId: string, employeeId: string) {
+    return this.uow.read(async (repos) => {
+      const access = await this.resolveActor(repos, actor, companyId);
+      await this.requirePhotoOrSiteEngineer(repos, actor, companyId, access, [
+        ...DIRECTORY_OPS,
+        OP_LABOUR_CARD_ISSUE,
+      ]);
+      const employee = await repos.employees.findById(companyId, employeeId);
+      if (employee === null) throw new LabourEntityNotFoundError('Employee');
+      const current = await repos.engagements.findCurrentForEmployee(companyId, employeeId);
+      if (current === null) throw new LabourEntityNotFoundError('LabourEngagement');
+      await this.assertRecordScope(repos, actor, companyId, current, access);
+      const rows = repos.employees.listDocuments
+        ? await repos.employees.listDocuments(companyId, employeeId)
+        : [];
+      return this.partitionDocumentsByLatest(
+        rows,
+        (r) => `/api/v1/labours/${employeeId}/documents/${r.id}`,
+        companyId,
+        employeeId,
+      );
+    });
+  }
+
+  async getLabourDocumentStream(
+    actor: ActorContext,
+    companyId: string,
+    employeeId: string,
+    docRowId: string,
+  ): Promise<{ contentType: string; fileName: string; stream: Readable }> {
+    const row = await this.uow.read(async (repos) => {
+      const access = await this.resolveActor(repos, actor, companyId);
+      await this.requirePhotoOrSiteEngineer(repos, actor, companyId, access, [
+        ...DIRECTORY_OPS,
+        OP_LABOUR_CARD_ISSUE,
+      ]);
+      const current = await repos.engagements.findCurrentForEmployee(companyId, employeeId);
+      if (current === null) throw new LabourEntityNotFoundError('LabourEngagement');
+      await this.assertRecordScope(repos, actor, companyId, current, access);
+      return repos.employees.findDocumentById
+        ? repos.employees.findDocumentById(companyId, employeeId, docRowId)
+        : null;
+    });
+    if (row === null || !this.loadPhotoStream) {
+      throw new LabourEntityNotFoundError('EmployeeDocument');
+    }
+    const loaded = await this.loadPhotoStream(companyId, row.documentId);
+    if (loaded === null) throw new LabourEntityNotFoundError('EmployeeDocument');
+    return loaded;
+  }
+
+  async uploadContractorDocument(
+    actor: ActorContext,
+    companyId: string,
+    contractorId: string,
+    file: {
+      body: Buffer;
+      fileName: string;
+      declaredContentType?: string;
+      documentType: string;
+      title?: string;
+      documentNumber?: string;
+      expiryDate?: string;
+    },
+  ) {
+    this.validateUploadedDoc(file, CONTRACTOR_DOCUMENT_TYPES);
+    const expiryDate =
+      file.expiryDate !== undefined && file.expiryDate.trim().length > 0
+        ? parseDateOnly('expiryDate', file.expiryDate.trim())
+        : undefined;
+
+    const { siteId } = await this.uow.read(async (repos) => {
+      const access = await this.resolveActor(repos, actor, companyId);
+      await this.requirePhotoOrSiteEngineer(repos, actor, companyId, access, [
+        OP_LABOUR_CONTRACTOR_MANAGE,
+        OP_LABOUR_CONTRACTOR_LINK,
+        OP_LABOUR_RECORD_CREATE,
+      ]);
+      const contractor = await repos.contractors.findById(companyId, contractorId);
+      if (contractor === null) throw new LabourEntityNotFoundError('Contractor');
+      const siteIds = Array.isArray(contractor.siteIds) ? contractor.siteIds : [];
+      return { siteId: siteIds[0] };
+    });
+
+    const uploaded = await this.uploadPhotoDocument!(actor, companyId, {
+      body: file.body,
+      fileName: file.fileName,
+      ...(file.declaredContentType !== undefined
+        ? { declaredContentType: file.declaredContentType }
+        : {}),
+      ...(siteId !== undefined ? { siteId } : {}),
+    });
+
+    const title =
+      file.title?.trim() && file.title.trim().length > 0
+        ? file.title.trim()
+        : file.documentType;
+    const documentNumber =
+      file.documentNumber?.trim() && file.documentNumber.trim().length > 0
+        ? file.documentNumber.trim()
+        : undefined;
+
+    const linked = await this.uow.run(async (repos) => {
+      if (!repos.contractors.attachDocument) {
+        throw new LabourValidationError(
+          'document',
+          'contractor document repository is not configured',
+        );
+      }
+      const doc = await repos.contractors.attachDocument(companyId, contractorId, {
+        documentId: uploaded.id,
+        documentType: file.documentType,
+        title,
+        ...(documentNumber !== undefined ? { documentNumber } : {}),
+        ...(expiryDate !== undefined ? { expiryDate } : {}),
+      });
+      await repos.audit.record(
+        auditEntry(actor, {
+          action: 'CONTRACTOR_DOCUMENT_UPLOADED',
+          entityType: 'CONTRACTOR_DOCUMENT',
+          entityId: doc.id,
+          companyId,
+          metadata: { contractorId, documentId: uploaded.id, documentType: file.documentType },
+        }),
+      );
+      return doc;
+    });
+
+    return {
+      ...linked,
+      contractorId,
+      fileName: uploaded.originalFileName,
+      contentType: uploaded.contentType,
+      sizeBytes: uploaded.sizeBytes,
+      downloadUrl: this.buildDocDownloadUrl(
+        `/api/v1/labour-contractors/${contractorId}/documents/${linked.id}`,
+        companyId,
+        contractorId,
+        uploaded.id,
+      ),
+    };
+  }
+
+  async listContractorDocuments(actor: ActorContext, companyId: string, contractorId: string) {
+    return this.uow.read(async (repos) => {
+      const access = await this.resolveActor(repos, actor, companyId);
+      await this.requirePhotoOrSiteEngineer(repos, actor, companyId, access, [
+        ...DIRECTORY_OPS,
+        OP_LABOUR_CONTRACTOR_MANAGE,
+      ]);
+      const contractor = await repos.contractors.findById(companyId, contractorId);
+      if (contractor === null) throw new LabourEntityNotFoundError('Contractor');
+      const rows = repos.contractors.listDocuments
+        ? await repos.contractors.listDocuments(companyId, contractorId)
+        : [];
+      return this.partitionDocumentsByLatest(
+        rows,
+        (r) => `/api/v1/labour-contractors/${contractorId}/documents/${r.id}`,
+        companyId,
+        contractorId,
+      );
+    });
+  }
+
+  async getContractorDocumentStream(
+    actor: ActorContext,
+    companyId: string,
+    contractorId: string,
+    docRowId: string,
+  ): Promise<{ contentType: string; fileName: string; stream: Readable }> {
+    const row = await this.uow.read(async (repos) => {
+      const access = await this.resolveActor(repos, actor, companyId);
+      await this.requirePhotoOrSiteEngineer(repos, actor, companyId, access, [
+        ...DIRECTORY_OPS,
+        OP_LABOUR_CONTRACTOR_MANAGE,
+      ]);
+      return repos.contractors.findDocumentById
+        ? repos.contractors.findDocumentById(companyId, contractorId, docRowId)
+        : null;
+    });
+    if (row === null || !this.loadPhotoStream) {
+      throw new LabourEntityNotFoundError('ContractorDocument');
+    }
+    const loaded = await this.loadPhotoStream(companyId, row.documentId);
+    if (loaded === null) throw new LabourEntityNotFoundError('ContractorDocument');
+    return loaded;
+  }
+
   // -------------------------------------------------------------------- cards
 
   async issueCard(
@@ -2206,14 +2777,14 @@ export class LabourService {
     });
   }
 
-  /** Loads everything the card PDF needs. `includeContact`/`includeAddress`
-   * are honoured only for LABOUR_SENSITIVE_VIEW holders — a lost card must
-   * not leak restricted fields by default. */
+  /** Loads everything the card PDF needs. `includeContact`/`includeAddress`/
+   * `includeBloodGroup` are honoured only for LABOUR_SENSITIVE_VIEW holders —
+   * a lost card must not leak restricted fields by default. */
   async getCardPdfData(
     actor: ActorContext,
     companyId: string,
     employeeId: string,
-    opts: { includeContact?: boolean; includeAddress?: boolean },
+    opts: { includeContact?: boolean; includeAddress?: boolean; includeBloodGroup?: boolean },
   ) {
     // Phase 1 — pure read: authorization, card/engagement resolution and the
     // photo document REFERENCE only. No interactive transaction is opened and
@@ -2240,12 +2811,18 @@ export class LabourService {
       const mayPrintRestricted = access.isOwner || access.ops.has(OP_LABOUR_SENSITIVE_VIEW);
       let contactPhone: string | null = null;
       let address: string | null = null;
+      let bloodGroup: string | null = null;
       if (mayPrintRestricted && opts.includeContact === true) {
         contactPhone = employee.contactPhone;
       }
-      if (mayPrintRestricted && opts.includeAddress === true) {
+      if (mayPrintRestricted && (opts.includeAddress === true || opts.includeBloodGroup === true)) {
         const profile = await repos.profiles.findForEmployee(companyId, employeeId);
-        address = profile?.currentAddress ?? null;
+        if (opts.includeAddress === true) {
+          address = profile?.currentAddress ?? null;
+        }
+        if (opts.includeBloodGroup === true) {
+          bloodGroup = profile?.bloodGroup ?? null;
+        }
       }
 
       return {
@@ -2256,18 +2833,25 @@ export class LabourService {
         contractor,
         company,
         photoDocumentId,
+        logoDocumentId: company?.logoDocumentId ?? null,
         contactPhone,
         address,
+        bloodGroup,
       };
     });
 
     // Phase 2 — storage I/O strictly outside any database transaction. Only
-    // the authorized document reference leaves the read phase; the loader
+    // the authorized document references leave the read phase; the loader
     // (DocumentService.getRawStream) applies its own tenant validation.
-    const photo =
-      data.photoDocumentId !== null && this.loadPhoto !== undefined
-        ? await this.loadPhoto(companyId, data.photoDocumentId).catch(() => null)
-        : null;
+    const load = this.loadPhoto;
+    const [photo, companyLogo] = await Promise.all([
+      data.photoDocumentId !== null && load !== undefined
+        ? load(companyId, data.photoDocumentId).catch(() => null)
+        : Promise.resolve(null),
+      data.logoDocumentId !== null && load !== undefined
+        ? load(companyId, data.logoDocumentId).catch(() => null)
+        : Promise.resolve(null),
+    ]);
 
     // Phase 3 — re-check company/scope authorization immediately before
     // returning document content, then persist the read audit in its own
@@ -2296,6 +2880,7 @@ export class LabourService {
           metadata: {
             includeContact: data.contactPhone !== null,
             includeAddress: data.address !== null,
+            includeBloodGroup: data.bloodGroup !== null,
           },
         }),
       );
@@ -2303,6 +2888,7 @@ export class LabourService {
 
     return {
       companyName: data.company?.name ?? '',
+      companyLogo: companyLogo ?? null,
       labourId: data.card.cardSerialNo,
       displayName: data.employee.displayName,
       skillCategory: data.engagement.skillCategory,
@@ -2313,9 +2899,11 @@ export class LabourService {
       siteCode: data.site?.code ?? '',
       contractorName: data.contractor?.name ?? null,
       issuedAt: data.card.issuedAt,
+      joiningDate: data.engagement.joiningDate,
       qrValue: data.card.qrValue,
       contactPhone: data.contactPhone,
       address: data.address,
+      bloodGroup: data.bloodGroup,
       photo: photo ?? null,
     };
   }
@@ -2345,7 +2933,8 @@ export class LabourService {
     photoUrl: string | null;
     allowedActions: string[];
   }> {
-    const qrValue = input.qrValue.trim();
+    const rawQr = input.qrValue.trim();
+    const qrValue = rawQr.startsWith('LABOUR:') ? rawQr.slice('LABOUR:'.length).trim() : rawQr;
     if (qrValue.length === 0) {
       throw new LabourValidationError('qrValue', 'must be a non-empty card identifier');
     }

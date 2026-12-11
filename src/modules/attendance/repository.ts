@@ -452,6 +452,54 @@ export interface AttendanceRepos {
       companyId?: string,
     ): Promise<{ id: string; companyId: string; projectId: string }[]>;
   };
+  siteRegister?: {
+    loadMonthData(input: {
+      companyId: string;
+      siteId: string;
+      projectId: string;
+      monthStartStr: string;
+      monthEndStr: string;
+      workerType: 'EMPLOYEE' | 'LABOUR';
+      search?: string;
+      excludeEmployeeId?: string;
+      cursor?: string;
+      limit: number;
+    }): Promise<{
+      workers: Array<{
+        employeeId: string;
+        displayName: string;
+        employeeCode: string;
+        labourId: string | null;
+        designation: string | null;
+        joiningDate: Date | null;
+      }>;
+      nextCursor: string | null;
+      sessions: Array<{ employeeId: string; businessDate: string }>;
+      leaves: Array<{ employeeId: string; startDate: Date; endDate: Date }>;
+      holidays: Array<{ calendarId: string; date: Date }>;
+      schedules: Array<{
+        id: string;
+        scopeType: string;
+        employeeId: string | null;
+        siteId: string | null;
+        projectId: string | null;
+        effectiveFrom: Date;
+        effectiveTo: Date | null;
+        version: number;
+        revisions: Array<{
+          effectiveFrom: Date;
+          workingWeekdays: number[];
+          offNthWeekdays: unknown;
+          rotationAnchor: Date | null;
+          rotationLengthDays: number | null;
+          rotationWorkingOffsets: number[];
+          rotationOffOffsets: number[];
+          holidayCalendarId: string | null;
+        }>;
+        overrides: Array<{ date: Date; disposition: 'WORKING' | 'OFF' }>;
+      }>;
+    }>;
+  };
   audit: AuditRepository;
 }
 
@@ -1449,6 +1497,250 @@ export function makeAttendanceRepos(tx: Tx): AttendanceRepos {
           where: { id: { in: ids }, companyId },
           select: { id: true, displayName: true, status: true },
         }),
+    },
+    siteRegister: {
+      loadMonthData: async ({
+        companyId,
+        siteId,
+        projectId,
+        monthStartStr,
+        monthEndStr,
+        workerType,
+        search,
+        excludeEmployeeId,
+        cursor,
+        limit,
+      }) => {
+        const monthStartDate = new Date(`${monthStartStr}T00:00:00.000Z`);
+        const monthEndDate = new Date(`${monthEndStr}T23:59:59.999Z`);
+        const searchTrimmed = search?.trim();
+        const takePlusOne = limit + 1;
+
+        let rawWorkers: Array<{
+          employeeId: string;
+          displayName: string;
+          employeeCode: string;
+          labourId: string | null;
+          designation: string | null;
+          joiningDate: Date | null;
+        }> = [];
+
+        if (workerType === 'EMPLOYEE') {
+          const rows = await tx.employee.findMany({
+            where: {
+              companyId,
+              status: 'ACTIVE',
+              ...(excludeEmployeeId ? { id: { not: excludeEmployeeId } } : {}),
+              ...(cursor ? { id: { gt: cursor } } : {}),
+              memberships: {
+                some: {
+                  companyId,
+                  endedAt: null,
+                  department: { siteId, status: 'ACTIVE' },
+                },
+              },
+              labourEngagements: {
+                none: { companyId },
+              },
+              ...(searchTrimmed
+                ? {
+                    OR: [
+                      { displayName: { contains: searchTrimmed, mode: 'insensitive' } },
+                      { employeeCode: { contains: searchTrimmed, mode: 'insensitive' } },
+                    ],
+                  }
+                : {}),
+            },
+            select: {
+              id: true,
+              displayName: true,
+              employeeCode: true,
+              designation: true,
+              joiningDate: true,
+            },
+            orderBy: { id: 'asc' },
+            take: takePlusOne,
+          });
+          rawWorkers = rows.map((r) => ({
+            employeeId: r.id,
+            displayName: r.displayName,
+            employeeCode: r.employeeCode,
+            labourId: null,
+            designation: r.designation,
+            joiningDate: r.joiningDate,
+          }));
+        } else {
+          const rows = await tx.employee.findMany({
+            where: {
+              companyId,
+              ...(excludeEmployeeId ? { id: { not: excludeEmployeeId } } : {}),
+              ...(cursor ? { id: { gt: cursor } } : {}),
+              labourEngagements: {
+                some: {
+                  companyId,
+                  siteId,
+                  joiningDate: { lte: monthEndDate },
+                  OR: [{ endedAt: null }, { endedAt: { gte: monthStartDate } }],
+                },
+              },
+              ...(searchTrimmed
+                ? {
+                    OR: [
+                      { displayName: { contains: searchTrimmed, mode: 'insensitive' } },
+                      { employeeCode: { contains: searchTrimmed, mode: 'insensitive' } },
+                      {
+                        labourCards: {
+                          some: {
+                            companyId,
+                            cardSerialNo: { contains: searchTrimmed, mode: 'insensitive' },
+                          },
+                        },
+                      },
+                    ],
+                  }
+                : {}),
+            },
+            select: {
+              id: true,
+              displayName: true,
+              employeeCode: true,
+              designation: true,
+              joiningDate: true,
+              labourCards: {
+                where: { companyId, status: 'ACTIVE' },
+                select: { cardSerialNo: true },
+                orderBy: { issuedAt: 'desc' },
+                take: 1,
+              },
+              labourEngagements: {
+                where: {
+                  companyId,
+                  siteId,
+                  joiningDate: { lte: monthEndDate },
+                  OR: [{ endedAt: null }, { endedAt: { gte: monthStartDate } }],
+                },
+                select: { joiningDate: true },
+                orderBy: { joiningDate: 'asc' },
+                take: 1,
+              },
+            },
+            orderBy: { id: 'asc' },
+            take: takePlusOne,
+          });
+          rawWorkers = rows.map((r) => ({
+            employeeId: r.id,
+            displayName: r.displayName,
+            employeeCode: r.employeeCode,
+            labourId: r.labourCards[0]?.cardSerialNo ?? null,
+            designation: r.designation,
+            joiningDate: r.labourEngagements[0]?.joiningDate ?? r.joiningDate,
+          }));
+        }
+
+        const hasMore = rawWorkers.length > limit;
+        const workers = hasMore ? rawWorkers.slice(0, limit) : rawWorkers;
+        const nextCursor = hasMore ? (workers[workers.length - 1]?.employeeId ?? null) : null;
+
+        if (workers.length === 0) {
+          return {
+            workers: [],
+            nextCursor: null,
+            sessions: [],
+            leaves: [],
+            holidays: [],
+            schedules: [],
+          };
+        }
+
+        const employeeIds = workers.map((w) => w.employeeId);
+        const [sessions, leaves, holidays, schedules] = await Promise.all([
+          tx.attendanceSession.findMany({
+            where: {
+              companyId,
+              siteId,
+              employeeId: { in: employeeIds },
+              businessDate: { gte: monthStartStr, lte: monthEndStr },
+              status: { not: 'REJECTED' },
+            },
+            select: { employeeId: true, businessDate: true },
+          }),
+          tx.leaveRequest.findMany({
+            where: {
+              companyId,
+              employeeId: { in: employeeIds },
+              status: 'APPROVED',
+              startDate: { lte: monthEndDate },
+              endDate: { gte: monthStartDate },
+            },
+            select: { employeeId: true, startDate: true, endDate: true },
+          }),
+          tx.holiday.findMany({
+            where: {
+              companyId,
+              status: 'ACTIVE',
+              date: { gte: monthStartDate, lte: monthEndDate },
+              calendar: { status: 'ACTIVE' },
+            },
+            select: { calendarId: true, date: true },
+          }),
+          tx.workSchedule.findMany({
+            where: {
+              companyId,
+              OR: [{ status: 'ACTIVE' }, { status: 'ARCHIVED', archivedAt: { gt: monthStartDate } }],
+              effectiveFrom: { lte: monthEndDate },
+              AND: [
+                { OR: [{ effectiveTo: null }, { effectiveTo: { gte: monthStartDate } }] },
+                {
+                  OR: [
+                    { scopeType: 'COMPANY' },
+                    { scopeType: 'PROJECT', projectId },
+                    { scopeType: 'SITE', siteId },
+                    { scopeType: 'EMPLOYEE', employeeId: { in: employeeIds } },
+                  ],
+                },
+              ],
+            },
+            select: {
+              id: true,
+              scopeType: true,
+              employeeId: true,
+              siteId: true,
+              projectId: true,
+              effectiveFrom: true,
+              effectiveTo: true,
+              version: true,
+              revisions: {
+                where: { status: 'ACTIVE', effectiveFrom: { lte: monthEndDate } },
+                select: {
+                  effectiveFrom: true,
+                  workingWeekdays: true,
+                  offNthWeekdays: true,
+                  rotationAnchor: true,
+                  rotationLengthDays: true,
+                  rotationWorkingOffsets: true,
+                  rotationOffOffsets: true,
+                  holidayCalendarId: true,
+                },
+                orderBy: [{ effectiveFrom: 'desc' }, { revision: 'desc' }],
+              },
+              overrides: {
+                where: { status: 'ACTIVE', date: { gte: monthStartDate, lte: monthEndDate } },
+                select: { date: true, disposition: true },
+              },
+            },
+            orderBy: [{ effectiveFrom: 'desc' }, { version: 'desc' }],
+          }),
+        ]);
+
+        return {
+          workers,
+          nextCursor,
+          sessions,
+          leaves,
+          holidays,
+          schedules,
+        };
+      },
     },
     audit: {
       record: async (entry: AuditRecord) => {

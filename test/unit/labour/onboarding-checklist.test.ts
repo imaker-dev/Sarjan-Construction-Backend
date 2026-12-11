@@ -268,9 +268,21 @@ describe('Onboarding counts, missing items, and Site Engineer reminders', () => 
 
     const labourList = await svc.listLabours(actor, COMPANY_ID, {
       onlyIncomplete: true,
+      page: 1,
       limit: 20,
     });
     expect(labourList.items[0]?.onboardingPendingCount).toBe(5);
+    expect(labourList.pagination).toEqual({
+      page: 1,
+      limit: 20,
+      total: 1,
+      totalPages: 1,
+      hasNextPage: false,
+      hasPrevPage: false,
+      nextCursor: null,
+    });
+    expect(labourList.appliedFilters.onlyIncomplete).toBe(true);
+    expect(labourList.filterKeys).toContain('source');
 
     const labourDetail = await svc.getLabour(actor, COMPANY_ID, EMP_ID);
     expect(labourDetail.onboardingPendingCount).toBe(5);
@@ -278,9 +290,13 @@ describe('Onboarding counts, missing items, and Site Engineer reminders', () => 
 
     const contractorList = await svc.listContractors(actor, COMPANY_ID, {
       onlyIncomplete: true,
+      page: 1,
       limit: 20,
     });
     expect(contractorList.items[0]?.onboardingPendingCount).toBe(9);
+    expect(contractorList.pagination.total).toBe(1);
+    expect(contractorList.appliedFilters.onlyIncomplete).toBe(true);
+    expect(contractorList.filterKeys).toContain('gstNumber'.replace('gstNumber', 'tradeCategory'));
 
     const contractorDetail = await svc.getContractor(actor, COMPANY_ID, CONTRACTOR_ID);
     expect(contractorDetail.onboardingPendingCount).toBe(9);

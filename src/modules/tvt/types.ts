@@ -118,7 +118,11 @@ export interface TvtExpectation {
 export interface TvtRosterEntry extends TvtExpectation {
   employeeCode: string;
   displayName: string;
+  labourId?: string | null;
 }
+
+export type TvtExportFormat = 'csv' | 'pdf';
+export type TvtExportRosterFilter = 'ALL' | 'PRESENT' | 'ABSENT' | 'PENDING';
 
 export interface TvtCorrection {
   id: string;
@@ -224,6 +228,16 @@ export interface TvtRepos {
       companyId: string,
       employeeIds: string[],
     ): Promise<Map<string, { employeeCode: string; displayName: string }>>;
+    findNamesByPrincipalIds?: (
+      companyId: string,
+      principalIds: readonly string[],
+    ) => Promise<Map<string, { employeeCode: string; displayName: string }>>;
+  };
+  projects?: {
+    findById(
+      companyId: string,
+      projectId: string,
+    ): Promise<{ id: string; code: string; name: string } | null>;
   };
   departments: {
     /** Departments valid as audience selectors: same-company, ACTIVE,
@@ -299,6 +313,7 @@ export interface TvtRepos {
       sessionId: string,
       filter: { status?: TvtExpectationStatus; cursor?: string; limit: number },
     ): Promise<TvtPage<TvtRosterEntry>>;
+    listAllForExport?: (companyId: string, sessionId: string) => Promise<TvtRosterEntry[]>;
     counts(
       companyId: string,
       sessionId: string,
