@@ -453,7 +453,9 @@ export function makeEmployeeRepos(tx: Tx): EmployeeRepos {
       return tx.employee.findMany({
         where: {
           companyId,
-          ...(filter.status !== undefined ? { status: filter.status as never } : {}),
+          labourEngagements: { none: { companyId } },
+          status:
+            filter.status !== undefined ? (filter.status as never) : ({ not: 'ARCHIVED' } as never),
           ...(q !== undefined && q !== ''
             ? {
                 OR: [
@@ -496,7 +498,9 @@ export function makeEmployeeRepos(tx: Tx): EmployeeRepos {
       return tx.employee.count({
         where: {
           companyId,
-          ...(filter.status !== undefined ? { status: filter.status as never } : {}),
+          labourEngagements: { none: { companyId } },
+          status:
+            filter.status !== undefined ? (filter.status as never) : ({ not: 'ARCHIVED' } as never),
           ...(q !== undefined && q !== ''
             ? {
                 OR: [
@@ -513,7 +517,9 @@ export function makeEmployeeRepos(tx: Tx): EmployeeRepos {
       tx.employee.findMany({
         where: {
           companyId,
-          ...(filter.status !== undefined ? { status: filter.status as never } : {}),
+          labourEngagements: { none: { companyId } },
+          status:
+            filter.status !== undefined ? (filter.status as never) : ({ not: 'ARCHIVED' } as never),
           ...(filter.q !== undefined && filter.q.trim() !== ''
             ? {
                 OR: [
@@ -769,6 +775,7 @@ export function makeEmployeeRepos(tx: Tx): EmployeeRepos {
         where: {
           companyId,
           departmentId,
+          employee: { labourEngagements: { none: { companyId } } },
           // Future-dated memberships are never returned — they are neither
           // current nor history.
           startedAt: { lte: now },

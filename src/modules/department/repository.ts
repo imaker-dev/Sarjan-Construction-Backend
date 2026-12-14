@@ -152,7 +152,7 @@ export function makeDepartmentRepos(tx: Tx): DepartmentRepos {
         return tx.department.findMany({
           where: {
             companyId,
-            ...(filter?.status ? { status: filter.status } : {}),
+            status: filter?.status ?? { not: 'ARCHIVED' },
             // A project filter covers the project's own departments plus
             // departments scoped to its child sites.
             ...(filter?.projectId
@@ -215,7 +215,11 @@ export function makeDepartmentRepos(tx: Tx): DepartmentRepos {
                   'LABOUR_QR_SCAN',
                   'LABOUR_SENSITIVE_VIEW',
                   'EMPLOYEE_DIRECTORY_VIEW',
-                  'EMPLOYEE_PROFILE_UPDATE'
+                  'EMPLOYEE_PROFILE_UPDATE',
+                  'SAFETY_HAZARD_VIEW',
+                  'SAFETY_HAZARD_REVIEW',
+                  'SAFETY_HAZARD_CLOSE',
+                  'SAFETY_HAZARD_REOPEN'
                 )
               )
               OR (

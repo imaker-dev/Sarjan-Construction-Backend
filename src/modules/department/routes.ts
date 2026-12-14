@@ -171,5 +171,23 @@ export function departmentRoutes(service: DepartmentService) {
         (req.body as { expectedVersion?: number }).expectedVersion,
       ),
     );
+    app.delete(
+      '/departments/:id',
+      {
+        schema: {
+          params: Params,
+          querystring: Type.Object({ expectedVersion: Type.Optional(Type.Integer()) }),
+        },
+        ...auth(),
+      },
+      async (req) =>
+        service.transitionDepartmentStatus(
+          actorOf(req),
+          companyIdOf(req),
+          (req.params as { id: string }).id,
+          'ARCHIVED',
+          (req.query as { expectedVersion?: number }).expectedVersion,
+        ),
+    );
   };
 }

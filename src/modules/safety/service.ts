@@ -630,6 +630,14 @@ export class SafetyService {
         throw new SafetyValidationError('location', 'coordinates out of range');
       }
       const { audience, targetIds } = await this.validateHazardRefs(repos, companyId, site, input);
+      const existing = await repos.hazards.findByIdempotencyKey?.(
+        companyId,
+        actor.actorId,
+        input.idempotencyKey,
+      );
+      if (existing !== undefined && existing !== null) {
+        return this.withHazardUrls(existing);
+      }
       const hazard = await repos.hazards.create({
         companyId,
         projectId: site.projectId,
@@ -706,7 +714,20 @@ export class SafetyService {
           emailReason: 'reported',
         },
       );
-      return this.withHazardUrls(hazard);
+      const refreshed =
+        audience.mode === 'EMPLOYEES'
+          ? await repos.hazards.findById(companyId, hazard.id)
+          : null;
+      const resultHazard =
+        refreshed !== null &&
+        refreshed.id === hazard.id &&
+        refreshed.audienceMode === hazard.audienceMode
+          ? refreshed
+          : {
+              ...hazard,
+              audienceEmployeeIds: audience.mode === 'EMPLOYEES' ? targetIds : [],
+            };
+      return this.withHazardUrls(resultHazard);
     });
   }
 
@@ -822,7 +843,20 @@ export class SafetyService {
           metadata: { fields: Object.keys(data) },
         }),
       );
-      return this.withHazardUrls(updated);
+      const refreshed =
+        input.audience !== undefined ? await repos.hazards.findById(companyId, id) : null;
+      const resultUpdated =
+        refreshed !== null &&
+        refreshed.id === updated.id &&
+        refreshed.audienceMode === updated.audienceMode
+          ? refreshed
+          : {
+              ...updated,
+              ...(input.audience !== undefined
+                ? { audienceEmployeeIds: audience.mode === 'EMPLOYEES' ? targetIds : [] }
+                : {}),
+            };
+      return this.withHazardUrls(resultUpdated);
     });
   }
 

@@ -797,6 +797,23 @@ export function organizationRoutes(
         );
       },
     );
+    app.delete(
+      '/org/projects/:id',
+      {
+        schema: {
+          querystring: Type.Object({ expectedVersion: Type.Optional(Type.Integer()) }),
+        },
+        ...perm('ORG_PROJECT_STATUS', atCompany),
+      },
+      async (req) =>
+        service.transitionProjectStatus(
+          actorOf(req),
+          companyIdOf(req),
+          param(req, 'id'),
+          'ARCHIVED',
+          (req.query as { expectedVersion?: number }).expectedVersion,
+        ),
+    );
 
     // ----------------------------------------------------- project parcels
     app.post(
@@ -983,6 +1000,23 @@ export function organizationRoutes(
           param(req, 'id'),
           (req.body as { to: string }).to,
           (req.body as { expectedVersion?: number }).expectedVersion,
+        ),
+    );
+    app.delete(
+      '/org/sites/:id',
+      {
+        schema: {
+          querystring: Type.Object({ expectedVersion: Type.Optional(Type.Integer()) }),
+        },
+        ...perm('ORG_SITE_STATUS', atCompany),
+      },
+      async (req) =>
+        service.transitionSiteStatus(
+          actorOf(req),
+          companyIdOf(req),
+          param(req, 'id'),
+          'ARCHIVED',
+          (req.query as { expectedVersion?: number }).expectedVersion,
         ),
     );
 

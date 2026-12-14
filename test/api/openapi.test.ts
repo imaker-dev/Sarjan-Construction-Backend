@@ -230,6 +230,7 @@ describe('openapi document', () => {
       'GET /api/v1/org/projects/{id}',
       'PATCH /api/v1/org/projects/{id}',
       'POST /api/v1/org/projects/{id}/status',
+      'DELETE /api/v1/org/projects/{id}',
       'POST /api/v1/org/projects/{id}/parcels',
       'GET /api/v1/org/projects/{id}/parcels',
       'POST /api/v1/org/projects/{id}/documents',
@@ -247,6 +248,7 @@ describe('openapi document', () => {
       'GET /api/v1/org/sites/{id}',
       'PATCH /api/v1/org/sites/{id}',
       'POST /api/v1/org/sites/{id}/status',
+      'DELETE /api/v1/org/sites/{id}',
       'POST /api/v1/org/sites/{id}/documents',
       'GET /api/v1/org/sites/{id}/documents',
       'POST /api/v1/org/sites/{id}/documents/upload',
@@ -265,6 +267,7 @@ describe('openapi document', () => {
       'GET /api/v1/departments/{id}',
       'PATCH /api/v1/departments/{id}',
       'POST /api/v1/departments/{id}/status',
+      'DELETE /api/v1/departments/{id}',
       'GET /api/v1/departments/{id}/members',
       'POST /api/v1/departments/{id}/members',
       'GET /api/v1/departments/{id}/members/{mid}',
@@ -277,6 +280,7 @@ describe('openapi document', () => {
       'GET /api/v1/employees/{id}',
       'PATCH /api/v1/employees/{id}',
       'POST /api/v1/employees/{id}/status',
+      'DELETE /api/v1/employees/{id}',
       'GET /api/v1/employees/{id}/memberships',
       'POST /api/v1/employees/{id}/memberships',
       'PATCH /api/v1/employees/{id}/memberships/{membershipId}',
@@ -579,6 +583,11 @@ describe('openapi document', () => {
       'POST /api/v1/labours/{id}/photo',
       'GET /api/v1/labours/{id}/photo',
       'POST /api/v1/labour/scan',
+      'GET /api/v1/sequences',
+      'PATCH /api/v1/sequences/{entityKey}',
+      'POST /api/v1/sequences/{entityKey}/preview',
+      'POST /api/v1/media/upload',
+      'GET /api/v1/media/{id}',
     ];
     const missing = EXPECTED.filter((r) => !documented.has(r));
     const extra = [...documented].filter(

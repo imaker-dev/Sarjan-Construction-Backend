@@ -74,7 +74,7 @@ const AssignmentBody = Type.Object({
   scopeId: Type.Optional(Type.Union([Type.String({ format: 'uuid' }), Type.Null()])),
 });
 const StatusBody = Type.Object({
-  to: Type.Union([Type.Literal('ACTIVE'), Type.Literal('INACTIVE')]),
+  to: Type.Union([Type.Literal('ACTIVE'), Type.Literal('INACTIVE'), Type.Literal('ARCHIVED')]),
   expectedVersion: Type.Integer(),
 });
 const EmployeeParams = Type.Object({
@@ -467,8 +467,26 @@ export function employeeRoutes(
           actorOf(req),
           companyIdOf(req),
           (req.params as { id: string }).id,
-          (req.body as { to: 'ACTIVE' | 'INACTIVE' }).to,
+          (req.body as { to: 'ACTIVE' | 'INACTIVE' | 'ARCHIVED' }).to,
           (req.body as { expectedVersion?: number }).expectedVersion,
+        ),
+    );
+    app.delete(
+      '/employees/:id',
+      {
+        schema: {
+          params: EmployeeParams,
+          querystring: Type.Object({ expectedVersion: Type.Optional(Type.Integer()) }),
+        },
+        ...perm('EMPLOYEE_MANAGE'),
+      },
+      async (req) =>
+        service.changeStatus(
+          actorOf(req),
+          companyIdOf(req),
+          (req.params as { id: string }).id,
+          'ARCHIVED',
+          (req.query as { expectedVersion?: number }).expectedVersion,
         ),
     );
 

@@ -695,7 +695,7 @@ export class EmployeeService {
     actor: ActorContext,
     companyId: string,
     id: string,
-    to: 'ACTIVE' | 'INACTIVE',
+    to: 'ACTIVE' | 'INACTIVE' | 'ARCHIVED',
     expectedVersion?: number,
   ): Promise<Employee> {
     return this.uow.run(async (repos) => {
@@ -712,9 +712,9 @@ export class EmployeeService {
         throw new OrgValidationError('status', `cannot move ${existing.status} to ${to}`);
       }
 
-      // Lockout guard: deactivation must not remove the company's last active
+      // Lockout guard: deactivation/archival must not remove the company's last active
       // administrator (any active holder of an admin key).
-      if (to === 'INACTIVE' && existing.principalId !== null) {
+      if ((to === 'INACTIVE' || to === 'ARCHIVED') && existing.principalId !== null) {
         const holders = await employees.activeHoldersOfKeys(
           companyId,
           ADMIN_GUARD_KEYS,
@@ -726,7 +726,7 @@ export class EmployeeService {
       }
 
       const updated = await employees.update(companyId, id, { status: to }, expectedVersion);
-      if (to === 'INACTIVE') {
+      if (to === 'INACTIVE' || to === 'ARCHIVED') {
         // Same tx: revoke in-company assignments (principal stays globally
         // active), clear head references with version bumps, audit each.
         if (existing.principalId !== null) {
@@ -779,7 +779,12 @@ export class EmployeeService {
       }
       await audit.record(
         auditEntry(actor, {
-          action: to === 'INACTIVE' ? 'EMPLOYEE_DEACTIVATED' : 'EMPLOYEE_REACTIVATED',
+          action:
+            to === 'ARCHIVED'
+              ? 'EMPLOYEE_ARCHIVED'
+              : to === 'INACTIVE'
+                ? 'EMPLOYEE_DEACTIVATED'
+                : 'EMPLOYEE_REACTIVATED',
           entityType: 'EMPLOYEE',
           entityId: id,
           companyId,

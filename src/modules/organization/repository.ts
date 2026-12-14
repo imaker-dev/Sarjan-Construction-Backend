@@ -313,7 +313,7 @@ export function makeOrgRepos(tx: Tx): OrgRepos {
         return tx.project.findMany({
           where: {
             companyId,
-            ...(filter?.status ? { status: filter.status } : {}),
+            status: filter?.status ?? { not: 'ARCHIVED' },
             ...(filter?.headOfficeId ? { headOfficeId: filter.headOfficeId } : {}),
             ...(scopeOr !== null ? { OR: scopeOr } : {}),
           },
@@ -355,7 +355,7 @@ export function makeOrgRepos(tx: Tx): OrgRepos {
         return tx.site.findMany({
           where: {
             companyId,
-            ...(filter?.status ? { status: filter.status } : {}),
+            status: filter?.status ?? { not: 'ARCHIVED' },
             ...(filter?.projectId ? { projectId: filter.projectId } : {}),
             ...(scopeOr !== null ? { OR: scopeOr } : {}),
           },

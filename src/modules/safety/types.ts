@@ -257,6 +257,11 @@ export interface SafetyRepos {
   };
   hazards: {
     create(data: CreateHazardRecord): Promise<SafetyHazard>;
+    findByIdempotencyKey?(
+      companyId: string,
+      reportedByPrincipalId: string,
+      idempotencyKey: string,
+    ): Promise<SafetyHazard | null>;
     findById(companyId: string, id: string): Promise<SafetyHazard | null>;
     list(companyId: string, filter: SafetyListFilter): Promise<SafetyPage<SafetyHazard>>;
     updateIfVersion(
