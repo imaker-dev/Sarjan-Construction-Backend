@@ -401,6 +401,15 @@ export interface LabourRepos {
       data: Record<string, unknown>,
     ): Promise<LabourEngagement | null>;
     list(companyId: string, filter: LabourListFilter): Promise<LabourPage<LabourEngagement>>;
+    summarize?: (
+      companyId: string,
+      filter: LabourListFilter,
+    ) => Promise<{
+      totalLabour: number;
+      activeLabour: number;
+      endedLabour: number;
+      activeRows: Array<{ employeeId: string; siteId: string }>;
+    }>;
     findActiveByContractors?: (
       companyId: string,
       contractorIds: readonly string[],
@@ -511,6 +520,13 @@ export interface LabourRepos {
   };
   audit: {
     record(entry: AuditRecord): Promise<unknown>;
+  };
+  sequences?: {
+    resolveCode(
+      companyId: string,
+      entityKey: 'CONTRACTOR' | 'SUBCONTRACTOR' | 'LABOUR',
+      providedCode?: string,
+    ): Promise<string>;
   };
   outbox?: {
     record(entry: {

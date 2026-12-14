@@ -1,4 +1,5 @@
 import { Prisma, type PrismaClient } from '@prisma/client';
+import { resolveSequenceCode } from '../sequence/service.js';
 import type {
   CreateCapaRecord,
   CreateHazardRecord,
@@ -294,7 +295,8 @@ export function makeSafetyRepos(tx: Prisma.TransactionClient): SafetyRepos {
     hazards: {
       create: async (data: CreateHazardRecord): Promise<SafetyHazard> => {
         try {
-          return await tx.safetyHazard.create({ data });
+          const { code } = await resolveSequenceCode(tx, data.companyId, 'SAFETY_HAZARD', undefined);
+          return await tx.safetyHazard.create({ data: { ...data, code } });
         } catch (err) {
           if (isUniqueViolation(err)) {
             const existing = await tx.safetyHazard.findFirst({
@@ -446,7 +448,13 @@ export function makeSafetyRepos(tx: Prisma.TransactionClient): SafetyRepos {
     incidents: {
       create: async (data: CreateIncidentRecord): Promise<SafetyIncident> => {
         try {
-          return await tx.safetyIncident.create({ data });
+          const { code } = await resolveSequenceCode(
+            tx,
+            data.companyId,
+            'SAFETY_INCIDENT',
+            undefined,
+          );
+          return await tx.safetyIncident.create({ data: { ...data, code } });
         } catch (err) {
           if (isUniqueViolation(err)) {
             const existing = await tx.safetyIncident.findFirst({

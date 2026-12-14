@@ -123,7 +123,7 @@ const LeaveSummaryQuery = Type.Object({
 
 const CreateBudgetBody = Type.Object(
   {
-    code: Type.String({ minLength: 1, maxLength: 64 }),
+    code: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })),
     name: Type.String({ minLength: 1, maxLength: 200 }),
     description: Type.Optional(Type.String({ maxLength: 2000 })),
     currency: CurrencyCode,

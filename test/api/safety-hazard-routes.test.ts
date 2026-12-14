@@ -62,6 +62,7 @@ function row(data: Partial<SafetyHazard> & { id: string }): SafetyHazard {
     companyId: CID,
     projectId: PROJECT_ID,
     siteId: SITE_A,
+    code: null,
     title: 'H',
     description: 'D',
     location: null,

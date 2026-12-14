@@ -23,7 +23,7 @@ const EngagementType = Type.Union([
   Type.Literal('OTHER'),
 ]);
 const CreateEmployee = Type.Object({
-  employeeCode: Type.String({ minLength: 1, maxLength: 40 }),
+  employeeCode: Type.Optional(Type.String({ minLength: 1, maxLength: 40 })),
   displayName: Type.String({ minLength: 1, maxLength: 200 }),
   // Required on create; column is nullable for legacy rows.
   engagementType: EngagementType,
@@ -260,11 +260,13 @@ const OnboardDocumentBody = Type.Object(
 );
 const OnboardMemberBody = Type.Object(
   {
-    employeeCode: Type.String({
-      minLength: 1,
-      maxLength: 40,
-      description: 'Company-unique code; normalized to A-Z 0-9 - _',
-    }),
+    employeeCode: Type.Optional(
+      Type.String({
+        minLength: 1,
+        maxLength: 40,
+        description: 'Company-unique code; normalized to A-Z 0-9 - _ (auto-generated if omitted)',
+      }),
+    ),
     displayName: Type.String({ minLength: 1, maxLength: 200 }),
     engagementType: EngagementType,
     designation: Type.Optional(Type.String({ maxLength: 120 })),
@@ -685,7 +687,7 @@ export function employeeRoutes(
       },
       async (req) => {
         const body = req.body as {
-          employeeCode: string;
+          employeeCode?: string;
           displayName: string;
           engagementType: string;
           designation?: string;
@@ -710,7 +712,7 @@ export function employeeRoutes(
           companyIdOf(req),
           (req.params as { id: string }).id,
           {
-            employeeCode: body.employeeCode,
+            ...(body.employeeCode !== undefined ? { employeeCode: body.employeeCode } : {}),
             displayName: body.displayName,
             engagementType: body.engagementType,
             ...(body.designation !== undefined ? { designation: body.designation } : {}),

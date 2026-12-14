@@ -380,6 +380,15 @@ export function safetyRoutes(service: SafetyService) {
       scopeType: 'COMPANY',
       scopeId: companyIdOf(r),
     });
+    const anyScopePerm = (key: string) => ({
+      preHandler: [
+        app.authenticate,
+        app.tenantCompanyGuard,
+        typeof app.requireAnyScopePermission === 'function'
+          ? app.requireAnyScopePermission(key, companyIdOf)
+          : app.requirePermission(key, companyScope),
+      ],
+    });
     const bodySiteScope = (r: FastifyRequest): Promise<ScopeTarget> => {
       const b = r.body as { siteId?: string };
       if (b.siteId === undefined) throw new UnauthorizedError('SITE_REQUIRED', 'siteId required');
@@ -419,7 +428,7 @@ export function safetyRoutes(service: SafetyService) {
       '/safety/hazards',
       {
         schema: { tags: ['Safety'], querystring: ListQuery },
-        ...perm('SAFETY_HAZARD_READ', companyScope),
+        ...anyScopePerm('SAFETY_HAZARD_READ'),
       },
       async (req) =>
         service.listHazards(

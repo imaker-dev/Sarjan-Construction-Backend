@@ -3,6 +3,7 @@ import { makeDepartmentRepos } from '../department/repository.js';
 import type { DepartmentRepos } from '../department/repository.js';
 import { scopedUpdate } from '../organization/repository.js';
 import { mapOrgWriteError } from '../organization/errors.js';
+import { resolveSequenceCode } from '../sequence/service.js';
 
 type Tx = Prisma.TransactionClient;
 
@@ -203,7 +204,14 @@ export interface EmployeeDocumentLinkInput {
   expiryDate: Date | null;
 }
 
-export interface EmployeeRepos extends DepartmentRepos {
+export interface EmployeeRepos extends Omit<DepartmentRepos, 'sequences'> {
+  sequences?: {
+    resolveCode(
+      companyId: string,
+      entityKey: 'DEPARTMENT' | 'EMPLOYEE',
+      providedCode?: string,
+    ): Promise<string>;
+  };
   employees: EmployeeRowRepository & {
     findById(companyId: string, id: string): Promise<Employee | null>;
   };
@@ -909,6 +917,10 @@ export function makeEmployeeRepos(tx: Tx): EmployeeRepos {
     employeeDocuments,
     siteWorkforceExits,
     outbox,
+    sequences: {
+      resolveCode: async (companyId, entityKey, providedCode) =>
+        (await resolveSequenceCode(tx, companyId, entityKey, providedCode)).code,
+    },
   };
 }
 

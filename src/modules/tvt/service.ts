@@ -1126,6 +1126,27 @@ export class TvtService {
   }
 
   // ------------------------------------------------------------- attendance
+  private async syncLabourWorkAttendance(
+    repos: TvtRepos,
+    actor: ActorContext,
+    companyId: string,
+    session: { siteId: string; projectId: string | null; businessDate: string },
+    access: { employeeId: string | null },
+    employeeIds: readonly string[],
+    now: Date,
+  ): Promise<void> {
+    if (employeeIds.length === 0 || repos.workAttendance === undefined) return;
+    await repos.workAttendance.autoPunchInLabours({
+      companyId,
+      siteId: session.siteId,
+      projectId: session.projectId,
+      businessDate: session.businessDate,
+      employeeIds,
+      punchInAt: now,
+      supervisorEmployeeId: access.employeeId ?? actor.actorId,
+    });
+  }
+
   /**
    * Minimal Slice-1 write path: mark expected workers PRESENT manually.
    * Idempotent — already-PRESENT rows are reported, not duplicated. Workers
@@ -1190,6 +1211,15 @@ export class TvtService {
         markedAt: now,
       });
       await repos.gateAttendees.add(companyId, sessionId, [...marked, ...walkIns], now);
+      await this.syncLabourWorkAttendance(
+        repos,
+        actor,
+        companyId,
+        session,
+        access,
+        [...marked, ...alreadyPresent, ...walkIns],
+        now,
+      );
       if (marked.length > 0 || walkIns.length > 0) {
         await repos.audit.record(
           auditEntry(actor, {
@@ -1325,6 +1355,15 @@ export class TvtService {
         // this worker's attendance immediately.
         await repos.gateAttendees.add(companyId, sessionId, [card.employeeId], now);
       }
+      await this.syncLabourWorkAttendance(
+        repos,
+        actor,
+        companyId,
+        session,
+        access,
+        [card.employeeId],
+        now,
+      );
       const info = await repos.employees.displayInfo(companyId, [card.employeeId]);
       const meta = info.get(card.employeeId);
       await repos.audit.record(

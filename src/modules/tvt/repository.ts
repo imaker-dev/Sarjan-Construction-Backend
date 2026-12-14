@@ -674,6 +674,93 @@ function buildRepos(tx: Tx): TvtRepos {
         return res.count;
       },
     },
+    workAttendance: {
+      autoPunchInLabours: async ({
+        companyId,
+        siteId,
+        projectId,
+        businessDate,
+        employeeIds,
+        punchInAt,
+        supervisorEmployeeId,
+      }) => {
+        if (employeeIds.length === 0) return 0;
+        const labourRows = await tx.labourEngagement.findMany({
+          where: {
+            companyId,
+            siteId,
+            status: 'ACTIVE',
+            employeeId: { in: [...employeeIds] },
+            employee: { status: 'ACTIVE' },
+          },
+          select: { employeeId: true },
+          distinct: ['employeeId'],
+        });
+        const labourIds = labourRows.map((r) => r.employeeId);
+        if (labourIds.length === 0) return 0;
+
+        const [policies, existing] = await Promise.all([
+          tx.attendancePolicy.findMany({
+            where: {
+              companyId,
+              status: 'ACTIVE',
+              OR: [
+                { scope: 'SITE', siteId },
+                ...(projectId !== null ? [{ scope: 'PROJECT' as const, projectId }] : []),
+                { scope: 'COMPANY' },
+              ],
+            },
+            select: { id: true, scope: true },
+          }),
+          tx.attendanceSession.findMany({
+            where: {
+              companyId,
+              employeeId: { in: labourIds },
+              OR: [
+                { status: 'IN_PROGRESS' },
+                { businessDate, status: { not: 'REJECTED' } },
+              ],
+            },
+            select: { employeeId: true },
+          }),
+        ]);
+
+        const skipSet = new Set(existing.map((e) => e.employeeId));
+        const toCreate = labourIds.filter((id) => !skipSet.has(id));
+        if (toCreate.length === 0) return 0;
+
+        const policy =
+          policies.find((p) => p.scope === 'SITE') ??
+          policies.find((p) => p.scope === 'PROJECT') ??
+          policies.find((p) => p.scope === 'COMPANY') ??
+          (await tx.attendancePolicy.create({
+            data: {
+              companyId,
+              scope: 'COMPANY',
+              name: 'Company Default Policy',
+            },
+            select: { id: true, scope: true },
+          }));
+
+        await tx.attendanceSession.createMany({
+          data: toCreate.map((employeeId) => ({
+            id: randomUUID(),
+            companyId,
+            employeeId,
+            siteId,
+            policyId: policy.id,
+            businessDate,
+            status: 'IN_PROGRESS',
+            source: 'SUPERVISOR_KIOSK',
+            punchInAt,
+            punchInWithinGeofence: true,
+            punchInRemarks: 'Auto-punched in via TVT attendance',
+            punchInSupervisorId: supervisorEmployeeId,
+          })),
+        });
+        return toCreate.length;
+      },
+    },
     corrections: {
       create: async (data) => {
         const row = await tx.safetyTvtCorrection.create({ data });

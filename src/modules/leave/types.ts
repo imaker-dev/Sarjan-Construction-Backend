@@ -60,7 +60,7 @@ const Uuid = Type.String({ format: 'uuid' });
 // ---------------------------------------------------------------------------
 
 export const CreateLeaveTypeDefBody = Type.Object({
-  code: Type.String({ minLength: 1, maxLength: 30 }),
+  code: Type.Optional(Type.String({ minLength: 1, maxLength: 30 })),
   name: Type.String({ minLength: 1, maxLength: 120 }),
   description: Type.Optional(Type.String({ maxLength: 500 })),
   /** Optional mapping to a built-in LeaveType enum value. Defs without a

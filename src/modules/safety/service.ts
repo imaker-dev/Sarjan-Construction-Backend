@@ -75,7 +75,21 @@ export class SafetyService {
       employeeId: string,
     ) => Promise<string[]>,
     private readonly documentService?: DocumentService,
+    private readonly signDocumentUrl?: (companyId: string, documentId: string) => string,
   ) {}
+
+  private withHazardUrls<T extends SafetyHazard>(
+    hazard: T,
+  ): T & { documentUrls: string[]; resolutionDocumentUrls: string[] } {
+    const sign = this.signDocumentUrl;
+    return {
+      ...hazard,
+      documentUrls: sign ? hazard.documentIds.map((docId) => sign(hazard.companyId, docId)) : [],
+      resolutionDocumentUrls: sign
+        ? hazard.resolutionDocumentIds.map((docId) => sign(hazard.companyId, docId))
+        : [],
+    };
+  }
 
   /** Scope resolver for route-level requirePermission — site from body, or
    *  the hazard's site for entity routes. */
@@ -692,7 +706,7 @@ export class SafetyService {
           emailReason: 'reported',
         },
       );
-      return hazard;
+      return this.withHazardUrls(hazard);
     });
   }
 
@@ -808,7 +822,7 @@ export class SafetyService {
           metadata: { fields: Object.keys(data) },
         }),
       );
-      return updated;
+      return this.withHazardUrls(updated);
     });
   }
 
@@ -828,7 +842,7 @@ export class SafetyService {
         return { items: [], nextCursor: null };
       }
       const vis = await this.hazardVisibility(repos, actor, companyId, employeeId, isOwner);
-      return repos.hazards.list(companyId, {
+      const page = await repos.hazards.list(companyId, {
         ...filter,
         ...(boundary.unrestricted
           ? {}
@@ -838,6 +852,10 @@ export class SafetyService {
         visibleForEmployeeId: employeeId,
         visibleAudienceDeptIds: vis.audienceDeptIds,
       });
+      return {
+        ...page,
+        items: page.items.map((h) => this.withHazardUrls(h)),
+      };
     });
   }
 
@@ -847,7 +865,7 @@ export class SafetyService {
       const hazard = await repos.hazards.findById(companyId, id);
       if (hazard === null) throw new SafetyEntityNotFoundError('Hazard');
       await this.assertHazardVisible(repos, actor, companyId, hazard, employeeId, isOwner);
-      return hazard;
+      return this.withHazardUrls(hazard);
     });
   }
 
@@ -1000,7 +1018,7 @@ export class SafetyService {
         EVT_SAFETY_HAZARD_ACCEPTED,
         { reviewers: true, leadership: true, reporter: true },
       );
-      return claimed;
+      return this.withHazardUrls(claimed);
     });
   }
 
@@ -1115,7 +1133,7 @@ export class SafetyService {
           emailReason: 'assigned',
         },
       );
-      return updated;
+      return this.withHazardUrls(updated);
     });
   }
 
@@ -1170,7 +1188,7 @@ export class SafetyService {
           { reviewers: true, reporter: true },
         );
       }
-      return updated;
+      return this.withHazardUrls(updated);
     });
   }
 
@@ -1257,7 +1275,7 @@ export class SafetyService {
           emailReason: 'awaiting verification',
         },
       );
-      return updated;
+      return this.withHazardUrls(updated);
     });
   }
 
@@ -1342,7 +1360,7 @@ export class SafetyService {
             emailReason: 'returned for more work',
           },
         );
-        return updated;
+        return this.withHazardUrls(updated);
       }
       const updated = await this.transitionOrThrow(
         repos,
@@ -1394,7 +1412,7 @@ export class SafetyService {
           emailReason: 'closed',
         },
       );
-      return updated;
+      return this.withHazardUrls(updated);
     });
   }
 
@@ -1464,7 +1482,7 @@ export class SafetyService {
           emailReason: 'reopened',
         },
       );
-      return updated;
+      return this.withHazardUrls(updated);
     });
   }
 
@@ -1510,7 +1528,7 @@ export class SafetyService {
           statusAfter: updated.status,
         }),
       );
-      return updated;
+      return this.withHazardUrls(updated);
     });
   }
 
@@ -1548,7 +1566,7 @@ export class SafetyService {
           statusAfter: 'CLOSED',
         }),
       );
-      return updated;
+      return this.withHazardUrls(updated);
     });
   }
 

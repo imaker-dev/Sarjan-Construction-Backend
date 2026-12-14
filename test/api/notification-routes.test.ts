@@ -30,7 +30,7 @@ const authHeaders = (app: {
   'x-company-id': CID,
 });
 
-async function makeApp() {
+async function makeApp(platformCompanyId: string | null = null) {
   const list = vi.fn().mockResolvedValue({ notifications: [], nextCursor: null });
   const markRead = vi.fn().mockResolvedValue({ id: 'n1', readAt: new Date().toISOString() });
   const markAllRead = vi.fn().mockResolvedValue({ updatedCount: 4, readAt: new Date('2026-11-28T10:00:00Z') });
@@ -51,7 +51,7 @@ async function makeApp() {
   } as unknown as AuthService;
   const app = await buildApp({
     env,
-    services: { authService, notificationService, platformCompanyId: null },
+    services: { authService, notificationService, platformCompanyId },
   });
   return { app, list, markRead, markAllRead, unreadCount };
 }
@@ -152,6 +152,25 @@ describe('notification inbox routes', () => {
         readAt: '2026-11-28T10:00:00.000Z',
       });
       expect(markAllRead).toHaveBeenCalledWith(expect.objectContaining({ actorId: 'p1' }), CID);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('allows platform admin inbox reads when x-company-id is the platform company', async () => {
+    const { app, list } = await makeApp(CID);
+    try {
+      const res = await app.inject({
+        method: 'GET',
+        url: '/api/v1/notifications?limit=15',
+        headers: authHeaders(app),
+      });
+      expect(res.statusCode).toBe(200);
+      expect(list).toHaveBeenCalledWith(
+        expect.objectContaining({ actorId: 'p1' }),
+        CID,
+        { limit: 15 },
+      );
     } finally {
       await app.close();
     }

@@ -41,6 +41,7 @@ function makeStubUow(overrides: Partial<SafetyRepos> = {}): SafetyUnitOfWork {
     companyId: COMPANY_ID,
     projectId: PROJECT_ID,
     siteId: SITE_A,
+    code: null,
     title: 'Uncovered pit',
     description: 'Missing barricade near gate 2',
     location: 'Gate 2',
@@ -366,6 +367,7 @@ function baseHazard(over: Partial<SafetyHazard>): SafetyHazard {
     companyId: COMPANY_ID,
     projectId: PROJECT_ID,
     siteId: SITE_A,
+    code: null,
     title: 'H',
     description: 'D',
     location: null,
@@ -1475,5 +1477,30 @@ describe('hazard notification fanout (Slice 3)', () => {
     expect(ev.recipientPrincipalIds).toContain(EMP_B_PID);
     expect(ev.recipientPrincipalIds).toContain(AUD_PID);
     expect(JSON.stringify(ev)).not.toContain('audit found the fix removed');
+  });
+
+  it('enriches hazards with signed documentUrls and resolutionDocumentUrls when signer is wired', async () => {
+    const svc = new SafetyService(
+      makeStubUow({
+        ...hazardWith({
+          documentIds: ['doc-1'],
+          resolutionDocumentIds: ['doc-2'],
+        }),
+        access: scopedAccess(),
+      }),
+      async () => [],
+      undefined,
+      (cid, docId) => `https://api.example.com/api/v1/media/${docId}?companyId=${cid}&sig=ok`,
+    );
+    const detail = (await svc.getHazard(actor, COMPANY_ID, HAZARD_ID)) as unknown as {
+      documentUrls: string[];
+      resolutionDocumentUrls: string[];
+    };
+    expect(detail.documentUrls).toEqual([
+      `https://api.example.com/api/v1/media/doc-1?companyId=${COMPANY_ID}&sig=ok`,
+    ]);
+    expect(detail.resolutionDocumentUrls).toEqual([
+      `https://api.example.com/api/v1/media/doc-2?companyId=${COMPANY_ID}&sig=ok`,
+    ]);
   });
 });

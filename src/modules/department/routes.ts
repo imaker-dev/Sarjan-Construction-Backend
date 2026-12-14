@@ -10,7 +10,7 @@ import type { ActorContext } from '../organization/types.js';
 const CreateDepartment = Type.Object({
   scopeType: Type.Union([Type.Literal('COMPANY'), Type.Literal('PROJECT'), Type.Literal('SITE')]),
   scopeId: Type.Optional(Type.String({ format: 'uuid' })),
-  code: Type.String({ minLength: 1, maxLength: 40 }),
+  code: Type.Optional(Type.String({ minLength: 1, maxLength: 40 })),
   name: Type.String({ minLength: 1, maxLength: 200 }),
   category: Type.Union([
     Type.Literal('FINANCE'),

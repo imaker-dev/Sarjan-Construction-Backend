@@ -984,6 +984,11 @@ describe('listLabours — todayAttendance enrichment', () => {
       engagements: [
         makeEngagement({ id: 'eng-present', employeeId: WORKER_ID }),
         makeEngagement({ id: 'eng-absent', employeeId: '66666666-6666-4666-8666-666666666666' }),
+        makeEngagement({
+          id: 'eng-ended',
+          employeeId: '77777777-7777-4777-8777-777777777777',
+          status: 'ENDED',
+        }),
       ],
       attendanceSessions: [
         {
@@ -1012,6 +1017,13 @@ describe('listLabours — todayAttendance enrichment', () => {
       sessionStatus: null,
       punchInAt: null,
       punchOutAt: null,
+    });
+    expect(res.summary).toEqual({
+      totalLabour: 3,
+      activeLabour: 2,
+      endedLabour: 1,
+      presentToday: 1,
+      absentToday: 1,
     });
   });
 });

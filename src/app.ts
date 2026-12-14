@@ -1,6 +1,7 @@
 import Fastify, { type FastifyInstance } from 'fastify';
 import { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
 import rateLimit from '@fastify/rate-limit';
+import { ForbiddenError } from './common/errors/app-error.js';
 import configPlugin from './plugins/config.js';
 import requestContextPlugin from './plugins/request-context.js';
 import errorHandlerPlugin from './plugins/error-handler.js';
@@ -85,7 +86,11 @@ import { WalletService } from './modules/wallet/service.js';
 import { PrismaWalletUnitOfWork } from './modules/wallet/repository.js';
 import { safetyRoutes } from './modules/safety/routes.js';
 import { SafetyService } from './modules/safety/service.js';
+import { mediaRoutes } from './modules/document/media-routes.js';
 import { PrismaSafetyUnitOfWork } from './modules/safety/repository.js';
+import { sequenceRoutes } from './modules/sequence/routes.js';
+import { SequenceService } from './modules/sequence/service.js';
+import { PrismaSequenceUnitOfWork } from './modules/sequence/repository.js';
 import { tvtRoutes } from './modules/tvt/routes.js';
 import { TvtService } from './modules/tvt/service.js';
 import { PrismaTvtUnitOfWork } from './modules/tvt/repository.js';
@@ -179,6 +184,26 @@ const OPERATION_DOCS: Record<
       'isPrimary is NOT client-controlled — the first head office is always the company primary.',
   },
   'GET /org/company': { summary: 'Read own company profile', permission: 'ORG_COMPANY_READ' },
+  'GET /sequences': {
+    summary: 'List company code sequences and next formatted previews',
+    permission: 'COMPANY_OWNER | HO_ADMIN',
+  },
+  'PATCH /sequences/:entityKey': {
+    summary: 'Update a company code sequence format, padding, nextNumber, or reset policy',
+    permission: 'COMPANY_OWNER | HO_ADMIN',
+  },
+  'POST /sequences/:entityKey/preview': {
+    summary: 'Preview a formatted code for a sequence configuration',
+    permission: 'COMPANY_OWNER | HO_ADMIN',
+  },
+  'POST /media/upload': {
+    summary: 'Upload any image and receive a direct signed URL + reusable documentId',
+    permission: 'authenticated (company member)',
+  },
+  'GET /media/:id': {
+    summary: 'Stream an uploaded image via signed URL or Bearer token',
+    permission: 'signed URL or authenticated company member',
+  },
   'GET /org/company/delegations': {
     summary: 'Read company delegation switches',
     description:
@@ -1218,6 +1243,7 @@ export interface BuildAppOptions {
     safetyService?: SafetyService;
     tvtService?: TvtService;
     labourService?: LabourService;
+    sequenceService?: SequenceService;
     employeeDocumentService?: EmployeeDocumentService;
     documentService?: DocumentService;
     organizationService?: OrganizationService;
@@ -1348,6 +1374,14 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
             name: 'tvt',
             description:
               'Scheduled Toolbox Talk sessions — site-local scheduling, frozen roster, gate-synced attendance',
+          },
+          {
+            name: 'Sequences',
+            description: 'Admin Sequence Manager — configurable auto-numbering per entity',
+          },
+          {
+            name: 'Media',
+            description: 'Common image upload returning direct signed URLs and reusable documentIds',
           },
         ],
       },
@@ -1647,6 +1681,9 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
       },
       (companyId, employeeId) => opAssignment.getEffectiveOperations(companyId, employeeId),
     );
+  const sequenceService =
+    services.sequenceService ?? new SequenceService(new PrismaSequenceUnitOfWork(app.prisma));
+  await app.register(sequenceRoutes(sequenceService), { prefix: '/api/v1' });
   const delegationService =
     services.delegationService ??
     new DelegationService(app.prisma, {
@@ -1889,6 +1926,16 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
       new PrismaSafetyUnitOfWork(app.prisma),
       (companyId, employeeId) => opAssignment.getEffectiveOperations(companyId, employeeId),
       documentService,
+      (companyId, documentId) =>
+        buildSignedLabourDocumentUrl(
+          {
+            baseUrl: app.config.APP_BASE_URL,
+            secret: app.config.JWT_SECRET,
+            ttlSeconds: 7 * 24 * 60 * 60,
+          },
+          `/api/v1/media/${documentId}`,
+          { companyId, targetId: documentId, documentId },
+        ),
     );
   await app.register(safetyRoutes(safetyService), { prefix: '/api/v1' });
   const labourService =
@@ -1948,6 +1995,31 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
         ),
     );
   await app.register(labourRoutes(labourService), { prefix: '/api/v1' });
+  await app.register(
+    mediaRoutes({
+      documentService,
+      baseUrl: app.config.APP_BASE_URL,
+      signingSecret: app.config.JWT_SECRET,
+      assertCompanyMember: async (actorId, companyId) => {
+        const now = new Date();
+        const count = await app.prisma.roleAssignment.count({
+          where: {
+            principalId: actorId,
+            companyId,
+            revokedAt: null,
+            AND: [
+              { OR: [{ effectiveFrom: null }, { effectiveFrom: { lte: now } }] },
+              { OR: [{ effectiveTo: null }, { effectiveTo: { gt: now } }] },
+            ],
+          },
+        });
+        if (count === 0) {
+          throw new ForbiddenError('FORBIDDEN', 'Active company membership required');
+        }
+      },
+    }),
+    { prefix: '/api/v1' },
+  );
   await app.register(onboardingReminderWorkerPlugin, {
     worker: new OnboardingReminderWorker(
       app.prisma,

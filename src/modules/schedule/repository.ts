@@ -8,6 +8,7 @@ import {
   type WorkScheduleOverride,
   type WorkScheduleRevision,
 } from '@prisma/client';
+import { resolveSequenceCode } from '../sequence/service.js';
 import { scopedUpdate, type AuditRepository } from '../organization/repository.js';
 import type { AuditRecord } from '../organization/types.js';
 import {
@@ -214,6 +215,13 @@ export interface ScheduleRepos {
     ) => Promise<{ departmentId: string; isPrimary: boolean }[]>;
   };
   audit: AuditRepository;
+  sequences?: {
+    resolveCode(
+      companyId: string,
+      entityKey: 'HOLIDAY_CALENDAR',
+      providedCode?: string,
+    ): Promise<string>;
+  };
 }
 
 /** Maps constraint violations raised by schedule/holiday writes. */
@@ -644,6 +652,10 @@ export function makeScheduleRepos(tx: Tx): ScheduleRepos {
     employees,
     memberships,
     audit,
+    sequences: {
+      resolveCode: async (companyId, entityKey, providedCode) =>
+        (await resolveSequenceCode(tx, companyId, entityKey, providedCode)).code,
+    },
   };
 }
 

@@ -8,6 +8,7 @@ import type {
 } from '@prisma/client';
 import type { DepartmentCategory, Prisma } from '@prisma/client';
 import { mapOrgWriteError } from '../organization/errors.js';
+import { resolveSequenceCode } from '../sequence/service.js';
 import {
   makeOrgRepos,
   scopedUpdate,
@@ -106,6 +107,9 @@ export interface DepartmentRepos {
   sites: SiteRepository;
   headOffices: { findById(companyId: string, id: string): Promise<HeadOffice | null> };
   audit: AuditRepository;
+  sequences?: {
+    resolveCode(companyId: string, entityKey: 'DEPARTMENT', providedCode?: string): Promise<string>;
+  };
 }
 
 export interface DepartmentUnitOfWork {
@@ -189,7 +193,7 @@ export function makeDepartmentRepos(tx: Tx): DepartmentRepos {
           INSERT INTO "DepartmentOperation" ("id", "companyId", "departmentId", "operationKey")
           SELECT gen_random_uuid(), ${companyId}::uuid, ${departmentId}::uuid, "key"
           FROM "OperationCatalogueEntry"
-          WHERE "sensitive" = FALSE
+          WHERE ("sensitive" = FALSE OR (${category}::"DepartmentCategory" = 'SAFETY' AND "key" = 'LABOUR_SENSITIVE_VIEW'))
             AND ${scopeType}::"ScopeType" = ANY("appliesTo")
             AND (
               (
@@ -206,8 +210,10 @@ export function makeDepartmentRepos(tx: Tx): DepartmentRepos {
                   'LABOUR_RECORD_CREATE',
                   'LABOUR_PROJECT_ASSIGN',
                   'LABOUR_CONTRACTOR_LINK',
+                  'LABOUR_CONTRACTOR_MANAGE',
                   'LABOUR_CARD_ISSUE',
                   'LABOUR_QR_SCAN',
+                  'LABOUR_SENSITIVE_VIEW',
                   'EMPLOYEE_DIRECTORY_VIEW',
                   'EMPLOYEE_PROFILE_UPDATE'
                 )
@@ -237,6 +243,10 @@ export function makeDepartmentRepos(tx: Tx): DepartmentRepos {
     },
     employees: {
       findById: (companyId, id) => tx.employee.findFirst({ where: { id, companyId } }),
+    },
+    sequences: {
+      resolveCode: async (companyId, entityKey, providedCode) =>
+        (await resolveSequenceCode(tx, companyId, entityKey, providedCode)).code,
     },
   };
 }

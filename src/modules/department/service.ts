@@ -76,7 +76,7 @@ export class DepartmentService {
     companyId: string,
     input: CreateDepartmentInput,
   ): Promise<Department> {
-    const code = normalizeCode(input.code);
+    const manualCode = input.code !== undefined ? normalizeCode(input.code) : undefined;
     const name = normalizeName(input.name);
     const scope = this.resolveScope(input); // validates scopeType + scopeId pairing
 
@@ -87,7 +87,7 @@ export class DepartmentService {
       scopeId: scope.scopeId ?? companyId,
     });
 
-    return this.uow.run(async ({ departments, projects, sites, employees, headOffices, audit }) => {
+    return this.uow.run(async ({ departments, projects, sites, employees, headOffices, audit, sequences }) => {
       // Parent scope validation inside the requested company.
       if (scope.projectId !== undefined) {
         if (!(await projects.findById(companyId, scope.projectId))) {
@@ -124,6 +124,9 @@ export class DepartmentService {
       if (input.category === 'CUSTOM' && (input.categoryLabel ?? '').trim() === '') {
         throw new OrgValidationError('categoryLabel', 'required when category is CUSTOM');
       }
+      const code = sequences
+        ? normalizeCode(await sequences.resolveCode(companyId, 'DEPARTMENT', manualCode))
+        : (manualCode ?? (() => { throw new OrgValidationError('code', 'must not be empty'); })());
       const department = await departments.create(companyId, {
         scopeType: input.scopeType,
         code,

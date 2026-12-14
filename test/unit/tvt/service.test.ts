@@ -57,6 +57,13 @@ interface FakeDb {
   >;
   outboxEvents: { eventKey: string; eventType: string; recipientPrincipalIds: string[] }[];
   recipientPrincipalIds: string[]; // what the recipients repo resolves
+  autoPunchIns?: Array<{
+    companyId: string;
+    siteId: string;
+    projectId: string | null;
+    businessDate: string;
+    employeeIds: readonly string[];
+  }>;
 }
 
 function makeRepos(
@@ -380,6 +387,12 @@ function makeRepos(
           if (db.attendees.delete(`${sessionId}:${employeeId}`)) n += 1;
         }
         return n;
+      },
+    },
+    workAttendance: {
+      autoPunchInLabours: async (input) => {
+        (db.autoPunchIns ??= []).push(input);
+        return input.employeeIds.length;
       },
     },
     corrections: {
@@ -1318,5 +1331,47 @@ describe('recurring schedules', () => {
     await svc.materializeDueSessions();
     const res = await svc.sweepLifecycle();
     expect(res.autoStarted).toBe(1); // today's session auto-opened at 02:30 UTC
+  });
+});
+
+describe('TVT -> labour workAttendance auto-punch-in', () => {
+  it('auto-punches in workers on markManual and markQr without requiring separate punch-in', async () => {
+    const svc = makeService(db);
+    const s = seedSession(db, { status: 'OPEN', attendanceMethod: 'BOTH' });
+    db.expectations.set(`${s.id}:${EMP_A}`, {
+      id: 'exp-a',
+      sessionId: s.id,
+      employeeId: EMP_A,
+      expected: true,
+      status: 'PENDING',
+      method: null,
+      markedAt: null,
+      markedByPrincipalId: null,
+      version: 0,
+    });
+
+    await svc.markManual(actor, COMPANY, s.id, {
+      employeeIds: [EMP_A],
+      idempotencyKey: 'k-manual-1',
+    });
+    expect(db.autoPunchIns).toHaveLength(1);
+    expect(db.autoPunchIns?.[0]).toMatchObject({
+      companyId: COMPANY,
+      siteId: s.siteId,
+      projectId: s.projectId,
+      businessDate: s.businessDate,
+      employeeIds: [EMP_A],
+    });
+
+    seedCard(db, { employeeId: EMP_B });
+    await svc.markQr(actor, COMPANY, s.id, { qrValue: CARD_QR, idempotencyKey: 'k-qr-1' });
+    expect(db.autoPunchIns).toHaveLength(2);
+    expect(db.autoPunchIns?.[1]).toMatchObject({
+      companyId: COMPANY,
+      siteId: s.siteId,
+      projectId: s.projectId,
+      businessDate: s.businessDate,
+      employeeIds: [EMP_B],
+    });
   });
 });

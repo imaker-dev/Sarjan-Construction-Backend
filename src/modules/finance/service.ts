@@ -225,7 +225,7 @@ export class FinanceService {
       FINANCE_BUDGET_MANAGE,
       projectTarget(companyId, projectId),
     );
-    const code = normalizeCode(input.code);
+    const manualCode = input.code !== undefined ? normalizeCode(input.code) : undefined;
     const currency = input.currency.toUpperCase();
     if (!CURRENCY_RE.test(currency)) {
       throw new OrgValidationError('currency', 'must be a 3-letter ISO 4217 code');
@@ -235,7 +235,7 @@ export class FinanceService {
         ? commandFingerprint({
             action: 'CREATE_BUDGET',
             projectId,
-            code,
+            code: manualCode ?? 'AUTO',
             name: input.name,
             ...(input.description !== undefined ? { description: input.description } : {}),
             currency,
@@ -244,6 +244,7 @@ export class FinanceService {
 
     return this.uow.run(async (repos) => {
       await this.assertProject(repos, companyId, projectId);
+      const project = await repos.projects.findById(companyId, projectId);
       await this.assertOperation(repos, actor, companyId, OP_BUDGET_CREATE);
 
       if (input.idempotencyKey !== undefined) {
@@ -259,6 +260,13 @@ export class FinanceService {
           return { budget: recorded, replayed: true };
         }
       }
+      const code = repos.sequences
+        ? normalizeCode(
+            await repos.sequences.resolveCode(companyId, 'PROJECT_BUDGET', manualCode, {
+              projectCode: project?.code ?? null,
+            }),
+          )
+        : (manualCode ?? (() => { throw new OrgValidationError('code', 'must not be empty'); })());
       const budget = await repos.budgets.create(companyId, {
         projectId,
         code,

@@ -994,9 +994,14 @@ export class ScheduleService {
       WORK_SCHEDULE_MANAGE,
       companyTarget(companyId),
     );
-    const code = normalizeCode(input.code);
+    const manualCode = input.code !== undefined ? normalizeCode(input.code) : undefined;
 
     return this.uow.run(async (repos) => {
+      const code = repos.sequences
+        ? normalizeCode(
+            await repos.sequences.resolveCode(companyId, 'HOLIDAY_CALENDAR', manualCode),
+          )
+        : (manualCode ?? (() => { throw new Error('code is required'); })());
       const created = await repos.calendars.create(companyId, {
         code,
         name: input.name.trim(),

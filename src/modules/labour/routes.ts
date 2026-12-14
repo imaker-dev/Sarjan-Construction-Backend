@@ -102,7 +102,7 @@ const ContractorOptionalCreateFields = {
 
 const CreateContractorBody = Type.Object(
   {
-    code: Type.String({ minLength: 1, maxLength: 40 }),
+    code: Type.Optional(Type.String({ minLength: 1, maxLength: 40 })),
     name: Type.String({ minLength: 1, maxLength: 200 }),
     type: ContractorTypeSchema,
     parentContractorId: Type.Optional(Uuid),

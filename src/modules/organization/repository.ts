@@ -1,3 +1,4 @@
+import { resolveSequenceCode } from '../sequence/service.js';
 import type {
   BudgetRevision,
   Company,
@@ -179,6 +180,14 @@ export interface OrgRepos {
   siteDocuments: OrgDocumentLinkRepository<SiteDocument>;
   approvals: ProjectApprovalRepository;
   budgets: InitialBudgetRepository;
+  sequences?: {
+    resolveCode(
+      companyId: string,
+      entityKey: 'HEAD_OFFICE' | 'PROJECT' | 'SITE' | 'PROJECT_BUDGET',
+      providedCode?: string,
+      ctx?: { projectCode?: string | null },
+    ): Promise<string>;
+  };
   documents: {
     findScopeInfo(companyId: string, id: string): Promise<OrgDocumentScopeInfo | null>;
   };
@@ -542,6 +551,10 @@ export function makeOrgRepos(tx: Tx): OrgRepos {
           },
         });
       },
+    },
+    sequences: {
+      resolveCode: async (companyId, entityKey, providedCode, ctx) =>
+        (await resolveSequenceCode(tx, companyId, entityKey, providedCode, ctx)).code,
     },
   };
 }

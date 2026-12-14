@@ -122,7 +122,7 @@ export const AddressOpt = {
   timezone: Type.Optional(Type.String()),
 };
 const CreateHeadOffice = Type.Object({
-  code: Type.String({ minLength: 1, maxLength: 40 }),
+  code: Type.Optional(Type.String({ minLength: 1, maxLength: 40 })),
   name: Type.String({ minLength: 1, maxLength: 200 }),
   isPrimary: Type.Optional(Type.Boolean()),
   ...AddressOpt,
@@ -238,7 +238,7 @@ const UpdateApprovalBody = Type.Object({
 });
 const InitialBudgetBody = Type.Object(
   {
-    code: Type.String({ minLength: 1, maxLength: 40 }),
+    code: Type.Optional(Type.String({ minLength: 1, maxLength: 40 })),
     name: Type.String({ minLength: 1, maxLength: 200 }),
     description: Type.Optional(Type.String({ maxLength: 500 })),
     currency: IsoCurrency,
@@ -301,7 +301,7 @@ const ProjectProfileOpt = {
 const CreateProject = Type.Object({
   // headOfficeId is DERIVED server-side from the company's active primary HO —
   // never trusted from the client body.
-  code: Type.String({ minLength: 1, maxLength: 40 }),
+  code: Type.Optional(Type.String({ minLength: 1, maxLength: 40 })),
   name: Type.String({ minLength: 1, maxLength: 200 }),
   timezone: Type.String({ minLength: 1 }),
   description: Type.Optional(Type.String()),
@@ -379,7 +379,7 @@ const SiteProfileOpt = {
 };
 const CreateSite = Type.Object({
   projectId: Uuid,
-  code: Type.String({ minLength: 1, maxLength: 40 }),
+  code: Type.Optional(Type.String({ minLength: 1, maxLength: 40 })),
   name: Type.String({ minLength: 1, maxLength: 200 }),
   address: Type.Optional(Type.String()),
   addressLine1: Type.Optional(Type.String({ maxLength: 120 })),
