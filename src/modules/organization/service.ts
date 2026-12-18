@@ -279,12 +279,15 @@ export class OrganizationService {
   // --------------------------------------------------------------- HeadOffice
 
   async createHeadOffice(actor: ActorContext, companyId: string, input: CreateHeadOfficeInput) {
-    const code = normalizeCode(input.code);
+    const manualCode = input.code !== undefined ? normalizeCode(input.code) : undefined;
     const name = normalizeName(input.name);
 
-    return this.uow.run(async ({ companies, headOffices, audit }) => {
+    return this.uow.run(async ({ companies, headOffices, audit, sequences }) => {
       const company = await companies.findById(companyId, companyId);
       if (!company) throw new OrgEntityNotFoundError('COMPANY');
+      const code = sequences
+        ? normalizeCode(await sequences.resolveCode(companyId, 'HEAD_OFFICE', manualCode))
+        : (manualCode ?? (() => { throw new OrgValidationError('code', 'must not be empty'); })());
       // Promote-by-replacement: demote the incumbent primary first so the
       // partial unique index (one primary per company) is never violated.
       if (input.isPrimary === true) await headOffices.clearOtherPrimaries(companyId);
@@ -437,7 +440,7 @@ export class OrganizationService {
   // ------------------------------------------------------------------ Project
 
   async createProject(actor: ActorContext, companyId: string, input: CreateProjectInput) {
-    const code = normalizeCode(input.code);
+    const manualCode = input.code !== undefined ? normalizeCode(input.code) : undefined;
     const name = normalizeName(input.name);
     const timezone = assertValidTimezone(input.timezone);
     if (input.startDate && input.endDate && input.endDate < input.startDate) {
@@ -481,6 +484,9 @@ export class OrganizationService {
         );
       }
       const headOfficeId = headOffice.id;
+      const code = repos.sequences
+        ? normalizeCode(await repos.sequences.resolveCode(companyId, 'PROJECT', manualCode))
+        : (manualCode ?? (() => { throw new OrgValidationError('code', 'must not be empty'); })());
       const project = await projects.create(companyId, headOfficeId, {
         code,
         name,
@@ -555,8 +561,21 @@ export class OrganizationService {
             new Prisma.Decimal(0),
           )
           .toFixed(2);
+        const manualBudgetCode =
+          ib.code !== undefined ? normalizeCode(ib.code, 'initialBudget.code') : undefined;
+        const budgetCode = repos.sequences
+          ? normalizeCode(
+              await repos.sequences.resolveCode(companyId, 'PROJECT_BUDGET', manualBudgetCode, {
+                projectCode: project.code,
+              }),
+              'initialBudget.code',
+            )
+          : (manualBudgetCode ??
+            (() => {
+              throw new OrgValidationError('initialBudget.code', 'must not be empty');
+            })());
         const budget = await repos.budgets.createBudget(companyId, project.id, {
-          code: normalizeCode(ib.code, 'initialBudget.code'),
+          code: budgetCode,
           name: ib.name,
           ...(ib.description !== undefined ? { description: ib.description } : {}),
           currency: assertCurrencyCode(ib.currency, 'initialBudget.currency'),
@@ -760,7 +779,7 @@ export class OrganizationService {
     projectId: string,
     input: CreateSiteInput,
   ) {
-    const code = normalizeCode(input.code);
+    const manualCode = input.code !== undefined ? normalizeCode(input.code) : undefined;
     const name = normalizeName(input.name);
     const timezone = input.timezone !== undefined ? assertValidTimezone(input.timezone) : undefined;
     if (input.geoLatitude !== undefined) assertValidLatitude(input.geoLatitude);
@@ -801,6 +820,13 @@ export class OrganizationService {
           );
         }
       }
+      const code = repos.sequences
+        ? normalizeCode(
+            await repos.sequences.resolveCode(companyId, 'SITE', manualCode, {
+              projectCode: project.code,
+            }),
+          )
+        : (manualCode ?? (() => { throw new OrgValidationError('code', 'must not be empty'); })());
       const site = await sites.create(companyId, projectId, {
         code,
         name,

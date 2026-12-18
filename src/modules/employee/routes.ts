@@ -23,7 +23,7 @@ const EngagementType = Type.Union([
   Type.Literal('OTHER'),
 ]);
 const CreateEmployee = Type.Object({
-  employeeCode: Type.String({ minLength: 1, maxLength: 40 }),
+  employeeCode: Type.Optional(Type.String({ minLength: 1, maxLength: 40 })),
   displayName: Type.String({ minLength: 1, maxLength: 200 }),
   // Required on create; column is nullable for legacy rows.
   engagementType: EngagementType,
@@ -74,7 +74,7 @@ const AssignmentBody = Type.Object({
   scopeId: Type.Optional(Type.Union([Type.String({ format: 'uuid' }), Type.Null()])),
 });
 const StatusBody = Type.Object({
-  to: Type.Union([Type.Literal('ACTIVE'), Type.Literal('INACTIVE')]),
+  to: Type.Union([Type.Literal('ACTIVE'), Type.Literal('INACTIVE'), Type.Literal('ARCHIVED')]),
   expectedVersion: Type.Integer(),
 });
 const EmployeeParams = Type.Object({
@@ -260,11 +260,13 @@ const OnboardDocumentBody = Type.Object(
 );
 const OnboardMemberBody = Type.Object(
   {
-    employeeCode: Type.String({
-      minLength: 1,
-      maxLength: 40,
-      description: 'Company-unique code; normalized to A-Z 0-9 - _',
-    }),
+    employeeCode: Type.Optional(
+      Type.String({
+        minLength: 1,
+        maxLength: 40,
+        description: 'Company-unique code; normalized to A-Z 0-9 - _ (auto-generated if omitted)',
+      }),
+    ),
     displayName: Type.String({ minLength: 1, maxLength: 200 }),
     engagementType: EngagementType,
     designation: Type.Optional(Type.String({ maxLength: 120 })),
@@ -465,8 +467,26 @@ export function employeeRoutes(
           actorOf(req),
           companyIdOf(req),
           (req.params as { id: string }).id,
-          (req.body as { to: 'ACTIVE' | 'INACTIVE' }).to,
+          (req.body as { to: 'ACTIVE' | 'INACTIVE' | 'ARCHIVED' }).to,
           (req.body as { expectedVersion?: number }).expectedVersion,
+        ),
+    );
+    app.delete(
+      '/employees/:id',
+      {
+        schema: {
+          params: EmployeeParams,
+          querystring: Type.Object({ expectedVersion: Type.Optional(Type.Integer()) }),
+        },
+        ...perm('EMPLOYEE_MANAGE'),
+      },
+      async (req) =>
+        service.changeStatus(
+          actorOf(req),
+          companyIdOf(req),
+          (req.params as { id: string }).id,
+          'ARCHIVED',
+          (req.query as { expectedVersion?: number }).expectedVersion,
         ),
     );
 
@@ -685,7 +705,7 @@ export function employeeRoutes(
       },
       async (req) => {
         const body = req.body as {
-          employeeCode: string;
+          employeeCode?: string;
           displayName: string;
           engagementType: string;
           designation?: string;
@@ -710,7 +730,7 @@ export function employeeRoutes(
           companyIdOf(req),
           (req.params as { id: string }).id,
           {
-            employeeCode: body.employeeCode,
+            ...(body.employeeCode !== undefined ? { employeeCode: body.employeeCode } : {}),
             displayName: body.displayName,
             engagementType: body.engagementType,
             ...(body.designation !== undefined ? { designation: body.designation } : {}),

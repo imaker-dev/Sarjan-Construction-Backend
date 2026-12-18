@@ -264,7 +264,7 @@ export interface OnboardDocumentInput {
 }
 
 export interface OnboardScopedMemberInput {
-  employeeCode: string;
+  employeeCode?: string;
   displayName: string;
   engagementType: string;
   designation?: string;
@@ -523,7 +523,7 @@ export class EmployeeService {
     actor: ActorContext,
     companyId: string,
     input: {
-      employeeCode: string;
+      employeeCode?: string;
       displayName: string;
       engagementType: string;
       designation?: string;
@@ -540,7 +540,8 @@ export class EmployeeService {
       EMPLOYEE_MANAGE,
       companyTarget(companyId),
     );
-    const employeeCode = normalizeCode(input.employeeCode);
+    const manualCode =
+      input.employeeCode !== undefined ? normalizeCode(input.employeeCode) : undefined;
     const displayName = normalizeName(input.displayName);
     // Emergency contact is a pair — both or neither.
     if (
@@ -560,7 +561,10 @@ export class EmployeeService {
         throw new OrgValidationError('joiningDate', 'must be a valid date');
       }
     }
-    return this.uow.run(async ({ employees, audit }) => {
+    return this.uow.run(async ({ employees, audit, sequences }) => {
+      const employeeCode = sequences
+        ? normalizeCode(await sequences.resolveCode(companyId, 'EMPLOYEE', manualCode))
+        : (manualCode ?? (() => { throw new OrgValidationError('employeeCode', 'must not be empty'); })());
       const employee = await employees.create(companyId, {
         employeeCode,
         displayName,
@@ -691,7 +695,7 @@ export class EmployeeService {
     actor: ActorContext,
     companyId: string,
     id: string,
-    to: 'ACTIVE' | 'INACTIVE',
+    to: 'ACTIVE' | 'INACTIVE' | 'ARCHIVED',
     expectedVersion?: number,
   ): Promise<Employee> {
     return this.uow.run(async (repos) => {
@@ -708,9 +712,9 @@ export class EmployeeService {
         throw new OrgValidationError('status', `cannot move ${existing.status} to ${to}`);
       }
 
-      // Lockout guard: deactivation must not remove the company's last active
+      // Lockout guard: deactivation/archival must not remove the company's last active
       // administrator (any active holder of an admin key).
-      if (to === 'INACTIVE' && existing.principalId !== null) {
+      if ((to === 'INACTIVE' || to === 'ARCHIVED') && existing.principalId !== null) {
         const holders = await employees.activeHoldersOfKeys(
           companyId,
           ADMIN_GUARD_KEYS,
@@ -722,7 +726,7 @@ export class EmployeeService {
       }
 
       const updated = await employees.update(companyId, id, { status: to }, expectedVersion);
-      if (to === 'INACTIVE') {
+      if (to === 'INACTIVE' || to === 'ARCHIVED') {
         // Same tx: revoke in-company assignments (principal stays globally
         // active), clear head references with version bumps, audit each.
         if (existing.principalId !== null) {
@@ -775,7 +779,12 @@ export class EmployeeService {
       }
       await audit.record(
         auditEntry(actor, {
-          action: to === 'INACTIVE' ? 'EMPLOYEE_DEACTIVATED' : 'EMPLOYEE_REACTIVATED',
+          action:
+            to === 'ARCHIVED'
+              ? 'EMPLOYEE_ARCHIVED'
+              : to === 'INACTIVE'
+                ? 'EMPLOYEE_DEACTIVATED'
+                : 'EMPLOYEE_REACTIVATED',
           entityType: 'EMPLOYEE',
           entityId: id,
           companyId,
@@ -1134,6 +1143,28 @@ export class EmployeeService {
           },
         }),
       );
+      if (employee.principalId !== null) {
+        const autoRoleId = await employees.ensureSafetyReviewerForDept?.(
+          companyId,
+          employee.principalId,
+          dept,
+          actor.actorId,
+        );
+        if (autoRoleId) {
+          await audit.record(
+            auditEntry(actor, {
+              action: 'ROLE_ASSIGNMENT_GRANTED',
+              entityType: 'ROLE_ASSIGNMENT',
+              entityId: autoRoleId,
+              companyId,
+              changedFields: {
+                roleKey: { before: null, after: 'SAFETY_REVIEWER' },
+                reason: { before: null, after: 'auto-assigned via SAFETY department' },
+              },
+            }),
+          );
+        }
+      }
       if (this.cache && employee.principalId !== null) {
         await this.cache.invalidate(employee.principalId);
       }
@@ -1397,6 +1428,28 @@ export class EmployeeService {
           },
         }),
       );
+      if (m.employee?.principalId) {
+        const autoRoleId = await employees.ensureSafetyReviewerForDept?.(
+          companyId,
+          m.employee.principalId,
+          toDept,
+          actor.actorId,
+        );
+        if (autoRoleId) {
+          await audit.record(
+            auditEntry(actor, {
+              action: 'ROLE_ASSIGNMENT_GRANTED',
+              entityType: 'ROLE_ASSIGNMENT',
+              entityId: autoRoleId,
+              companyId,
+              changedFields: {
+                roleKey: { before: null, after: 'SAFETY_REVIEWER' },
+                reason: { before: null, after: 'auto-assigned via SAFETY department transfer' },
+              },
+            }),
+          );
+        }
+      }
       if (this.cache && m.employee?.principalId) {
         await this.cache.invalidate(m.employee.principalId);
       }
@@ -1981,7 +2034,8 @@ export class EmployeeService {
     departmentId: string,
     input: OnboardScopedMemberInput,
   ): Promise<OnboardedMember> {
-    const employeeCode = normalizeCode(input.employeeCode);
+    const manualCode =
+      input.employeeCode !== undefined ? normalizeCode(input.employeeCode) : undefined;
     const displayName = normalizeName(input.displayName);
     if (!ENGAGEMENT_TYPES.has(input.engagementType)) {
       throw new OrgValidationError('engagementType', 'unsupported engagement type');
@@ -2019,7 +2073,7 @@ export class EmployeeService {
       }
     }
     return this.uow.run(
-      async ({ departments, memberships, employees, documents, employeeDocuments, audit }) => {
+      async ({ departments, memberships, employees, documents, employeeDocuments, audit, sequences }) => {
         const dept = await EmployeeService.loadDept(departments, companyId, departmentId);
         await this.assertScopedMutation(
           actor,
@@ -2042,6 +2096,9 @@ export class EmployeeService {
         }
         // principalId is never set — the profile is workforce-only. P2002 on
         // the (companyId, employeeCode) index maps to DUPLICATE_CODE (409).
+        const employeeCode = sequences
+          ? normalizeCode(await sequences.resolveCode(companyId, 'EMPLOYEE', manualCode))
+          : (manualCode ?? (() => { throw new OrgValidationError('employeeCode', 'must not be empty'); })());
         const employee = await employees.create(companyId, {
           employeeCode,
           displayName,
@@ -2193,6 +2250,28 @@ export class EmployeeService {
           },
         }),
       );
+      if (employee.principalId) {
+        const autoRoleId = await employees.ensureSafetyReviewerForDept?.(
+          companyId,
+          employee.principalId,
+          dept,
+          actor.actorId,
+        );
+        if (autoRoleId) {
+          await audit.record(
+            auditEntry(actor, {
+              action: 'ROLE_ASSIGNMENT_GRANTED',
+              entityType: 'ROLE_ASSIGNMENT',
+              entityId: autoRoleId,
+              companyId,
+              changedFields: {
+                roleKey: { before: null, after: 'SAFETY_REVIEWER' },
+                reason: { before: null, after: 'auto-assigned via SAFETY department' },
+              },
+            }),
+          );
+        }
+      }
       if (this.cache && employee.principalId) {
         await this.cache.invalidate(employee.principalId);
       }

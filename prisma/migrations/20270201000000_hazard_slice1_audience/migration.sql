@@ -1,7 +1,7 @@
 -- Hazard Slice 1: audience modes/targets, observation + location metadata,
 -- immutable event timeline. All additions are nullable/defaulted; legacy
 -- rows default to audienceMode 'SITE' (their effective visibility already
--- was the site boundary). No status migration — zero stored rows verified.
+-- was the site boundary). No status migration - zero stored rows verified.
 
 CREATE TYPE "SafetyHazardAudience" AS ENUM ('SITE', 'DEPARTMENT', 'EMPLOYEES');
 CREATE TYPE "SafetyHazardEventType" AS ENUM ('REPORTED', 'UPDATED', 'REVIEWED', 'CLOSED');
@@ -65,7 +65,6 @@ CREATE INDEX "SafetyHazardEvent_companyId_hazardId_createdAt_idx"
 CREATE INDEX "SafetyHazard_companyId_audienceDepartmentId_idx"
     ON "SafetyHazard"("companyId", "audienceDepartmentId");
 
--- Read operation for hazard audience readers (view ≠ report ≠ review).
 INSERT INTO "OperationCatalogueEntry"("key","domain","name","description","sensitive","appliesTo","leadershipInheritable") VALUES
 ('SAFETY_HAZARD_VIEW','SAFETY','View hazards','Read hazards permitted by audience and site scope',FALSE,ARRAY['COMPANY','HEAD_OFFICE','PROJECT','SITE']::"ScopeType"[],FALSE)
 ON CONFLICT ("key") DO NOTHING;

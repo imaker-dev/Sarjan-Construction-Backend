@@ -427,8 +427,12 @@ export class LeaveService {
     await this.authorizer.assertPermission(actor.actorId, LEAVE_MANAGE, companyTarget(companyId));
 
     return this.uow.run(async (repos) => {
+      const manualCode = input.code !== undefined ? normalizeCode(input.code) : undefined;
+      const code = repos.sequences
+        ? normalizeCode(await repos.sequences.resolveCode(companyId, 'LEAVE_TYPE', manualCode))
+        : (manualCode ?? (() => { throw new Error('code is required'); })());
       const created = await repos.typeDefs.create(companyId, {
-        code: normalizeCode(input.code),
+        code,
         name: input.name.trim(),
         description: input.description?.trim() ?? null,
         leaveType: input.leaveType ?? null,

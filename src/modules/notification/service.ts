@@ -161,6 +161,7 @@ const TITLES: Record<string, (s: Record<string, string>) => string> = {
     `Daily safety record returned for correction (${s.workDate ?? ''})`.trim(),
   SAFETY_RECORD_RESUBMITTED: (s) => `Daily safety record resubmitted (${s.workDate ?? ''})`.trim(),
   SAFETY_RECORD_ACCEPTED: (s) => `Daily safety record accepted (${s.workDate ?? ''})`.trim(),
+  SAFETY_HAZARD_UPDATED: (s) => `Hazard updated: ${s.hazardTitle ?? 'safety hazard'}`,
 };
 
 function titleFor(eventType: string, summary: Record<string, string>): string {

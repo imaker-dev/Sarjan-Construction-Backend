@@ -10,6 +10,7 @@ import {
   EVT_SAFETY_HAZARD_RESOLUTION_SUBMITTED,
   EVT_SAFETY_HAZARD_RETURNED,
   EVT_SAFETY_HAZARD_SUBMITTED,
+  EVT_SAFETY_HAZARD_UPDATED,
 } from '../notification/types.js';
 import { SAFETY_REVIEWER_ROLE_KEY } from '../setup/role-templates.js';
 import { auditEntry } from '../organization/service.js';
@@ -75,7 +76,21 @@ export class SafetyService {
       employeeId: string,
     ) => Promise<string[]>,
     private readonly documentService?: DocumentService,
+    private readonly signDocumentUrl?: (companyId: string, documentId: string) => string,
   ) {}
+
+  private withHazardUrls<T extends SafetyHazard>(
+    hazard: T,
+  ): T & { documentUrls: string[]; resolutionDocumentUrls: string[] } {
+    const sign = this.signDocumentUrl;
+    return {
+      ...hazard,
+      documentUrls: sign ? hazard.documentIds.map((docId) => sign(hazard.companyId, docId)) : [],
+      resolutionDocumentUrls: sign
+        ? hazard.resolutionDocumentIds.map((docId) => sign(hazard.companyId, docId))
+        : [],
+    };
+  }
 
   /** Scope resolver for route-level requirePermission — site from body, or
    *  the hazard's site for entity routes. */
@@ -411,6 +426,7 @@ export class SafetyService {
       reviewers?: boolean;
       leadership?: boolean;
       reporter?: boolean;
+      assigner?: boolean;
       assigneeEmployeeIds?: string[];
     },
   ): Promise<{
@@ -418,6 +434,7 @@ export class SafetyService {
     reviewers: Set<string>;
     leadership: Set<string>;
     reporter: Set<string>;
+    assigner: Set<string>;
     assignees: Set<string>;
   }> {
     const buckets = {
@@ -425,6 +442,7 @@ export class SafetyService {
       reviewers: new Set<string>(),
       leadership: new Set<string>(),
       reporter: new Set<string>(),
+      assigner: new Set<string>(),
       assignees: new Set<string>(),
     };
     const jobs: Promise<void>[] = [];
@@ -470,9 +488,10 @@ export class SafetyService {
     if (include.leadership === true) {
       jobs.push(
         repos.access
-          .listScopePrincipalIds(companyId, LEADERSHIP_KEYS, {
+          .listScopePrincipalIds(companyId, [...LEADERSHIP_KEYS, ...UNRESTRICTED_ROLE_KEYS], {
             siteId: hazard.siteId,
             projectId: hazard.projectId,
+            companyWide: true,
           })
           .then((ids) => {
             ids.forEach((i) => buckets.leadership.add(i));
@@ -480,6 +499,9 @@ export class SafetyService {
       );
     }
     if (include.reporter === true) buckets.reporter.add(hazard.reportedByPrincipalId);
+    if (include.assigner === true && hazard.assignedByPrincipalId !== null) {
+      buckets.assigner.add(hazard.assignedByPrincipalId);
+    }
     if (include.assigneeEmployeeIds !== undefined && include.assigneeEmployeeIds.length > 0) {
       jobs.push(
         repos.employees.principalIdsFor(companyId, include.assigneeEmployeeIds).then((map) => {
@@ -509,9 +531,17 @@ export class SafetyService {
       reviewers?: boolean;
       leadership?: boolean;
       reporter?: boolean;
+      assigner?: boolean;
       assigneeEmployeeIds?: string[];
       /** Buckets whose members also get a durable email intent. */
-      emailTo?: readonly ('reviewers' | 'leadership' | 'reporter' | 'assignees' | 'audience')[];
+      emailTo?: readonly (
+        | 'reviewers'
+        | 'leadership'
+        | 'reporter'
+        | 'assigner'
+        | 'assignees'
+        | 'audience'
+      )[];
       emailReason?: string;
     },
   ): Promise<void> {
@@ -520,6 +550,7 @@ export class SafetyService {
       ...(opts.reviewers !== undefined ? { reviewers: opts.reviewers } : {}),
       ...(opts.leadership !== undefined ? { leadership: opts.leadership } : {}),
       ...(opts.reporter !== undefined ? { reporter: opts.reporter } : {}),
+      ...(opts.assigner !== undefined ? { assigner: opts.assigner } : {}),
       ...(opts.assigneeEmployeeIds !== undefined
         ? { assigneeEmployeeIds: opts.assigneeEmployeeIds }
         : {}),
@@ -616,6 +647,14 @@ export class SafetyService {
         throw new SafetyValidationError('location', 'coordinates out of range');
       }
       const { audience, targetIds } = await this.validateHazardRefs(repos, companyId, site, input);
+      const existing = await repos.hazards.findByIdempotencyKey?.(
+        companyId,
+        actor.actorId,
+        input.idempotencyKey,
+      );
+      if (existing !== undefined && existing !== null) {
+        return this.withHazardUrls(existing);
+      }
       const hazard = await repos.hazards.create({
         companyId,
         projectId: site.projectId,
@@ -692,7 +731,20 @@ export class SafetyService {
           emailReason: 'reported',
         },
       );
-      return hazard;
+      const refreshed =
+        audience.mode === 'EMPLOYEES'
+          ? await repos.hazards.findById(companyId, hazard.id)
+          : null;
+      const resultHazard =
+        refreshed !== null &&
+        refreshed.id === hazard.id &&
+        refreshed.audienceMode === hazard.audienceMode
+          ? refreshed
+          : {
+              ...hazard,
+              audienceEmployeeIds: audience.mode === 'EMPLOYEES' ? targetIds : [],
+            };
+      return this.withHazardUrls(resultHazard);
     });
   }
 
@@ -808,7 +860,38 @@ export class SafetyService {
           metadata: { fields: Object.keys(data) },
         }),
       );
-      return updated;
+      const refreshed =
+        input.audience !== undefined ? await repos.hazards.findById(companyId, id) : null;
+      const resultUpdated =
+        refreshed !== null &&
+        refreshed.id === updated.id &&
+        refreshed.audienceMode === updated.audienceMode
+          ? refreshed
+          : {
+              ...updated,
+              ...(input.audience !== undefined
+                ? { audienceEmployeeIds: audience.mode === 'EMPLOYEES' ? targetIds : [] }
+                : {}),
+            };
+      await this.emitHazardNotification(
+        repos,
+        actor,
+        companyId,
+        resultUpdated,
+        resultUpdated,
+        EVT_SAFETY_HAZARD_UPDATED,
+        {
+          audience: true,
+          reviewers: true,
+          leadership: true,
+          reporter: true,
+          assigner: true,
+          ...(resultUpdated.assignedToEmployeeId !== null
+            ? { assigneeEmployeeIds: [resultUpdated.assignedToEmployeeId] }
+            : {}),
+        },
+      );
+      return this.withHazardUrls(resultUpdated);
     });
   }
 
@@ -828,7 +911,7 @@ export class SafetyService {
         return { items: [], nextCursor: null };
       }
       const vis = await this.hazardVisibility(repos, actor, companyId, employeeId, isOwner);
-      return repos.hazards.list(companyId, {
+      const page = await repos.hazards.list(companyId, {
         ...filter,
         ...(boundary.unrestricted
           ? {}
@@ -838,6 +921,10 @@ export class SafetyService {
         visibleForEmployeeId: employeeId,
         visibleAudienceDeptIds: vis.audienceDeptIds,
       });
+      return {
+        ...page,
+        items: page.items.map((h) => this.withHazardUrls(h)),
+      };
     });
   }
 
@@ -847,7 +934,7 @@ export class SafetyService {
       const hazard = await repos.hazards.findById(companyId, id);
       if (hazard === null) throw new SafetyEntityNotFoundError('Hazard');
       await this.assertHazardVisible(repos, actor, companyId, hazard, employeeId, isOwner);
-      return hazard;
+      return this.withHazardUrls(hazard);
     });
   }
 
@@ -1000,7 +1087,7 @@ export class SafetyService {
         EVT_SAFETY_HAZARD_ACCEPTED,
         { reviewers: true, leadership: true, reporter: true },
       );
-      return claimed;
+      return this.withHazardUrls(claimed);
     });
   }
 
@@ -1115,7 +1202,7 @@ export class SafetyService {
           emailReason: 'assigned',
         },
       );
-      return updated;
+      return this.withHazardUrls(updated);
     });
   }
 
@@ -1167,10 +1254,10 @@ export class SafetyService {
           hazard,
           updated,
           EVT_SAFETY_HAZARD_PROGRESS,
-          { reviewers: true, reporter: true },
+          { reviewers: true, leadership: true, reporter: true, assigner: true },
         );
       }
-      return updated;
+      return this.withHazardUrls(updated);
     });
   }
 
@@ -1253,11 +1340,12 @@ export class SafetyService {
           reviewers: true,
           leadership: true,
           reporter: true,
-          emailTo: ['reviewers'],
+          assigner: true,
+          emailTo: ['reviewers', 'assigner'],
           emailReason: 'awaiting verification',
         },
       );
-      return updated;
+      return this.withHazardUrls(updated);
     });
   }
 
@@ -1335,14 +1423,16 @@ export class SafetyService {
           EVT_SAFETY_HAZARD_RETURNED,
           {
             reviewers: true,
+            leadership: true,
             reporter: true,
+            assigner: true,
             assigneeEmployeeIds:
               hazard.assignedToEmployeeId !== null ? [hazard.assignedToEmployeeId] : [],
             emailTo: ['assignees'],
             emailReason: 'returned for more work',
           },
         );
-        return updated;
+        return this.withHazardUrls(updated);
       }
       const updated = await this.transitionOrThrow(
         repos,
@@ -1388,13 +1478,14 @@ export class SafetyService {
           reviewers: true,
           leadership: true,
           reporter: true,
+          assigner: true,
           assigneeEmployeeIds:
             hazard.assignedToEmployeeId !== null ? [hazard.assignedToEmployeeId] : [],
           emailTo: ['reporter', 'assignees'],
           emailReason: 'closed',
         },
       );
-      return updated;
+      return this.withHazardUrls(updated);
     });
   }
 
@@ -1459,12 +1550,13 @@ export class SafetyService {
           reviewers: true,
           leadership: true,
           reporter: true,
+          assigner: true,
           assigneeEmployeeIds: priorAssignee !== null ? [priorAssignee] : [],
           emailTo: ['reporter', 'assignees'],
           emailReason: 'reopened',
         },
       );
-      return updated;
+      return this.withHazardUrls(updated);
     });
   }
 
@@ -1510,7 +1602,7 @@ export class SafetyService {
           statusAfter: updated.status,
         }),
       );
-      return updated;
+      return this.withHazardUrls(updated);
     });
   }
 
@@ -1548,7 +1640,7 @@ export class SafetyService {
           statusAfter: 'CLOSED',
         }),
       );
-      return updated;
+      return this.withHazardUrls(updated);
     });
   }
 

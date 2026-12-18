@@ -1,4 +1,5 @@
 import { Prisma, type PrismaClient } from '@prisma/client';
+import { resolveSequenceCode } from '../sequence/service.js';
 import type {
   LabourEngagement,
   LabourListFilter,
@@ -447,7 +448,7 @@ export function makeLabourRepos(tx: Prisma.TransactionClient): LabourRepos {
               department: {
                 companyId,
                 status: 'ACTIVE',
-                category: 'SITE_ENGINEERING',
+                category: { in: ['SITE_ENGINEERING', 'SAFETY'] },
                 siteId: { in: [...siteIds] },
               },
               employee: { principalId: { not: null }, status: 'ACTIVE' },
@@ -717,6 +718,30 @@ export function makeLabourRepos(tx: Prisma.TransactionClient): LabourRepos {
         ]);
         return paginate(rows, filter.limit, total);
       },
+      summarize: async (companyId, filter) => {
+        const where = buildEngagementWhere(companyId, filter);
+        const rows = await tx.labourEngagement.findMany({
+          where,
+          select: { employeeId: true, siteId: true, status: true },
+        });
+        let activeLabour = 0;
+        let endedLabour = 0;
+        const activeRows: Array<{ employeeId: string; siteId: string }> = [];
+        for (const r of rows) {
+          if (r.status === 'ACTIVE') {
+            activeLabour += 1;
+            activeRows.push({ employeeId: r.employeeId, siteId: r.siteId });
+          } else {
+            endedLabour += 1;
+          }
+        }
+        return {
+          totalLabour: rows.length,
+          activeLabour,
+          endedLabour,
+          activeRows,
+        };
+      },
       findActiveByContractors: async (companyId, contractorIds) => {
         if (contractorIds.length === 0) return [];
         const rows = await tx.labourEngagement.findMany({
@@ -913,6 +938,10 @@ export function makeLabourRepos(tx: Prisma.TransactionClient): LabourRepos {
     audit: {
       record: (entry) =>
         tx.auditLog.create({ data: entry as unknown as Prisma.AuditLogCreateInput }),
+    },
+    sequences: {
+      resolveCode: async (companyId, entityKey, providedCode) =>
+        (await resolveSequenceCode(tx, companyId, entityKey, providedCode)).code,
     },
     outbox: {
       record: async (entry) => {

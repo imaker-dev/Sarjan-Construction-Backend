@@ -16,6 +16,7 @@ export const EVT_SAFETY_HAZARD_RESOLUTION_SUBMITTED = 'SAFETY_HAZARD_RESOLUTION_
 export const EVT_SAFETY_HAZARD_RETURNED = 'SAFETY_HAZARD_RETURNED';
 export const EVT_SAFETY_HAZARD_CLOSED = 'SAFETY_HAZARD_CLOSED';
 export const EVT_SAFETY_HAZARD_REOPENED = 'SAFETY_HAZARD_REOPENED';
+export const EVT_SAFETY_HAZARD_UPDATED = 'SAFETY_HAZARD_UPDATED';
 
 // Daily site safety records — emitted inside the record transaction;
 // recipients are re-resolved against current scope/boundary at emit time.

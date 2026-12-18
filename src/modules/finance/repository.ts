@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import { resolveSequenceCode } from '../sequence/service.js';
 import type {
   BudgetRevision,
   BudgetRevisionLine,
@@ -256,6 +257,14 @@ export interface FinanceRepos {
   };
   audit: { record(entry: AuditRecord): Promise<unknown> };
   outbox: { record(entry: OutboxRecord): Promise<unknown> };
+  sequences?: {
+    resolveCode(
+      companyId: string,
+      entityKey: 'PROJECT_BUDGET',
+      providedCode?: string,
+      ctx?: { projectCode?: string | null },
+    ): Promise<string>;
+  };
 }
 
 const MEMBERSHIP_DEPT_SELECT = {
@@ -743,6 +752,10 @@ export function makeFinanceRepos(tx: Tx): FinanceRepos {
             } as never,
           },
         }),
+    },
+    sequences: {
+      resolveCode: async (companyId, entityKey, providedCode, ctx) =>
+        (await resolveSequenceCode(tx, companyId, entityKey, providedCode, ctx)).code,
     },
   };
 }

@@ -255,11 +255,16 @@ export interface SafetyRepos {
     listScopePrincipalIds(
       companyId: string,
       roleKeys: readonly string[],
-      scope: { siteId?: string; projectId?: string },
+      scope: { siteId?: string; projectId?: string; companyWide?: boolean },
     ): Promise<string[]>;
   };
   hazards: {
     create(data: CreateHazardRecord): Promise<SafetyHazard>;
+    findByIdempotencyKey?(
+      companyId: string,
+      reportedByPrincipalId: string,
+      idempotencyKey: string,
+    ): Promise<SafetyHazard | null>;
     findById(companyId: string, id: string): Promise<SafetyHazard | null>;
     list(companyId: string, filter: SafetyListFilter): Promise<SafetyPage<SafetyHazard>>;
     updateIfVersion(

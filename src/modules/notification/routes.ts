@@ -38,7 +38,6 @@ export function notificationRoutes(deps: NotificationRoutesDeps) {
       { schema: { body: TicketBody, response: { 200: TicketResponse } } },
       async (request) => {
         await app.authenticate(request);
-        await app.tenantCompanyGuard(request);
         const { companyId } = request.body as { companyId: string };
         const principal = request.principal as { actorId: string; sessionId: string };
         return deps.service.issueTicket(
@@ -50,7 +49,6 @@ export function notificationRoutes(deps: NotificationRoutesDeps) {
 
     app.get('/notifications', { schema: { querystring: ListQuery } }, async (request) => {
       await app.authenticate(request);
-      await app.tenantCompanyGuard(request);
       const q = request.query as {
         cursor?: string;
         unreadOnly?: boolean;
@@ -74,7 +72,6 @@ export function notificationRoutes(deps: NotificationRoutesDeps) {
       { schema: { response: { 200: Type.Object({ unreadCount: Type.Integer() }) } } },
       async (request) => {
         await app.authenticate(request);
-        await app.tenantCompanyGuard(request);
         const companyId = request.headers['x-company-id'];
         if (typeof companyId !== 'string' || companyId.length === 0) {
           throw new UnauthorizedError('COMPANY_REQUIRED', 'x-company-id header required');
@@ -102,7 +99,6 @@ export function notificationRoutes(deps: NotificationRoutesDeps) {
       },
       async (request) => {
         await app.authenticate(request);
-        await app.tenantCompanyGuard(request);
         const companyId = request.headers['x-company-id'];
         if (typeof companyId !== 'string' || companyId.length === 0) {
           throw new UnauthorizedError('COMPANY_REQUIRED', 'x-company-id header required');
@@ -118,7 +114,6 @@ export function notificationRoutes(deps: NotificationRoutesDeps) {
 
     app.post('/notifications/:id/read', async (request) => {
       await app.authenticate(request);
-      await app.tenantCompanyGuard(request);
       const { id } = request.params as { id: string };
       const companyId = request.headers['x-company-id'];
       if (typeof companyId !== 'string' || companyId.length === 0) {

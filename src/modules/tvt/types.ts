@@ -371,6 +371,17 @@ export interface TvtRepos {
     ): Promise<void>;
     remove(companyId: string, sessionId: string, employeeIds: string[]): Promise<number>;
   };
+  workAttendance?: {
+    autoPunchInLabours(input: {
+      companyId: string;
+      siteId: string;
+      projectId: string | null;
+      businessDate: string;
+      employeeIds: readonly string[];
+      punchInAt: Date;
+      supervisorEmployeeId: string;
+    }): Promise<number>;
+  };
   corrections: {
     create(data: {
       companyId: string;

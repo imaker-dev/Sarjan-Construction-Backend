@@ -416,6 +416,7 @@ export const TENANT_ROLE_TEMPLATES: readonly TenantRoleTemplate[] = [
       'LEAVE_READ',
       'LEAVE_APPROVE',
       'LEAVE_MANAGE',
+      'SAFETY_HAZARD_READ',
       ...FINANCE_API_PERMISSIONS,
     ],
   },
@@ -462,6 +463,7 @@ export const TENANT_ROLE_TEMPLATES: readonly TenantRoleTemplate[] = [
       'WORK_SCHEDULE_READ',
       'LEAVE_APPLY',
       'LEAVE_READ',
+      'SAFETY_HAZARD_CREATE',
       'SAFETY_HAZARD_READ',
       'SAFETY_HAZARD_RESPOND',
       'SAFETY_RECORD_READ',
@@ -469,11 +471,11 @@ export const TENANT_ROLE_TEMPLATES: readonly TenantRoleTemplate[] = [
   },
   {
     // Least-privilege hazard reviewer: SITE-scoped, placement-gated to an
-    // ACTIVE SAFETY department. READ+RESPOND let the reviewer open and (when
-    // in the audience) respond at their site; REVIEW gates verify/return.
-    // No MANAGE (assignment stays with PI/PD/Safety management) and no
-    // CREATE. Close/reopen additionally need the SAFETY_HAZARD_CLOSE /
-    // SAFETY_HAZARD_REOPEN operation — non-inheritable, per-employee grants.
+    // ACTIVE SAFETY department. CREATE+READ+RESPOND+REVIEW let the reviewer
+    // report, open, respond (when in audience), and verify/return at their site.
+    // No MANAGE (assignment stays with PI/PD/Safety management). Close/reopen
+    // additionally need the SAFETY_HAZARD_CLOSE / SAFETY_HAZARD_REOPEN
+    // operation — non-inheritable, per-employee grants.
     // Daily records: the safety officer is the primary submitter persona,
     // so RECORD_CREATE is present; per-record separation of duties still
     // blocks accepting/verifying a record the same principal submitted.
@@ -481,6 +483,7 @@ export const TENANT_ROLE_TEMPLATES: readonly TenantRoleTemplate[] = [
     name: 'Safety Reviewer',
     scopeShape: 'SITE',
     permissions: [
+      'SAFETY_HAZARD_CREATE',
       'SAFETY_HAZARD_READ',
       'SAFETY_HAZARD_RESPOND',
       'SAFETY_HAZARD_REVIEW',

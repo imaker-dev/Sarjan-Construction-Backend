@@ -666,7 +666,7 @@ export class LabourService {
     actor: ActorContext,
     companyId: string,
     input: {
-      code: string;
+      code?: string;
       name: string;
       type: 'CONTRACTOR' | 'SUBCONTRACTOR';
       parentContractorId?: string;
@@ -696,9 +696,15 @@ export class LabourService {
         );
       }
       const extraData = await this.buildContractorData(repos, companyId, input);
+      const resolvedCode = repos.sequences
+        ? (await repos.sequences.resolveCode(companyId, input.type, input.code)).toUpperCase()
+        : input.code?.trim().toUpperCase();
+      if (!resolvedCode) {
+        throw new LabourValidationError('code', 'is required');
+      }
       const contractor = await repos.contractors.create({
         companyId,
-        code: input.code.trim().toUpperCase(),
+        code: resolvedCode,
         name: input.name.trim(),
         type: input.type,
         ...(input.parentContractorId !== undefined
@@ -1193,8 +1199,9 @@ export class LabourService {
         if (input.displayName === undefined || input.displayName.trim().length === 0) {
           throw new LabourValidationError('displayName', 'is required for new workers');
         }
-        const serial = await repos.cardCounter.allocate(companyId);
-        employeeCode = formatLabourId(serial);
+        employeeCode = repos.sequences
+          ? await repos.sequences.resolveCode(companyId, 'LABOUR')
+          : formatLabourId(await repos.cardCounter.allocate(companyId));
         const created = await repos.employees.create({
           companyId,
           employeeCode,
@@ -1278,11 +1285,13 @@ export class LabourService {
       // ------------------------------------------------------------- card
       let card = await repos.cards.findActiveForEmployee(companyId, employeeId);
       if (card === null) {
-        const serial = await repos.cardCounter.allocate(companyId);
+        const cardSerialNo = repos.sequences
+          ? await repos.sequences.resolveCode(companyId, 'LABOUR')
+          : formatLabourId(await repos.cardCounter.allocate(companyId));
         card = await repos.cards.create({
           companyId,
           employeeId,
-          cardSerialNo: formatLabourId(serial),
+          cardSerialNo,
           qrValue: newQrValue(),
           issuedByPrincipalId: actor.actorId,
         });
@@ -1433,28 +1442,50 @@ export class LabourService {
           items: [],
           nextCursor: null,
           pagination: this.buildListPaginationMeta(pageNum, filter.limit, 0, null),
+          summary: {
+            totalLabour: 0,
+            activeLabour: 0,
+            endedLabour: 0,
+            presentToday: 0,
+            absentToday: 0,
+          },
           appliedFilters,
           filterKeys,
           filters,
         };
       }
-      const page = await repos.engagements.list(companyId, {
+      const listFilter = {
         ...filter,
         ...(boundary.unrestricted
           ? {}
           : { allowedProjectIds: boundary.projectIds, allowedSiteIds: boundary.siteIds }),
-      });
-      const employeeIds = [...new Set(page.items.map((item) => item.employeeId))];
-      const siteIds = [...new Set(page.items.map((item) => item.siteId))];
+      };
+      const [page, engSummary] = await Promise.all([
+        repos.engagements.list(companyId, listFilter),
+        repos.engagements.summarize !== undefined
+          ? repos.engagements.summarize(companyId, listFilter)
+          : Promise.resolve(null),
+      ]);
+      const allEmployeeIds = new Set<string>(page.items.map((item) => item.employeeId));
+      const allSiteIds = new Set<string>(page.items.map((item) => item.siteId));
+      if (engSummary !== null) {
+        for (const r of engSummary.activeRows) {
+          allEmployeeIds.add(r.employeeId);
+          allSiteIds.add(r.siteId);
+        }
+      }
+      const pageEmployeeIds = [...new Set(page.items.map((item) => item.employeeId))];
+      const employeeIds = [...allEmployeeIds];
+      const siteIds = [...allSiteIds];
       const contractorIds = [
         ...new Set(page.items.map((item) => item.contractorId).filter((id): id is string => id !== null)),
       ];
       const [photoMap, employeeMap, siteMap, contractorMap, docTypesMap] = await Promise.all([
-        employeeIds.length > 0 && repos.employees.findPhotoDocumentIds !== undefined
-          ? repos.employees.findPhotoDocumentIds(companyId, employeeIds)
+        pageEmployeeIds.length > 0 && repos.employees.findPhotoDocumentIds !== undefined
+          ? repos.employees.findPhotoDocumentIds(companyId, pageEmployeeIds)
           : Promise.resolve(new Map<string, string>()),
-        employeeIds.length > 0 && repos.employees.findSummaryByIds !== undefined
-          ? repos.employees.findSummaryByIds(companyId, employeeIds)
+        pageEmployeeIds.length > 0 && repos.employees.findSummaryByIds !== undefined
+          ? repos.employees.findSummaryByIds(companyId, pageEmployeeIds)
           : Promise.resolve(new Map()),
         siteIds.length > 0 && repos.sites.findByIds !== undefined
           ? repos.sites.findByIds(companyId, siteIds)
@@ -1462,8 +1493,8 @@ export class LabourService {
         contractorIds.length > 0 && repos.contractors.findByIds !== undefined
           ? repos.contractors.findByIds(companyId, contractorIds)
           : Promise.resolve(new Map()),
-        employeeIds.length > 0 && repos.employees.findDocumentTypesByEmployeeIds !== undefined
-          ? repos.employees.findDocumentTypesByEmployeeIds(companyId, employeeIds)
+        pageEmployeeIds.length > 0 && repos.employees.findDocumentTypesByEmployeeIds !== undefined
+          ? repos.employees.findDocumentTypesByEmployeeIds(companyId, pageEmployeeIds)
           : Promise.resolve(new Map<string, Set<string>>()),
       ]);
       const attendanceLookup = await this.loadTodayAttendance(
@@ -1523,10 +1554,52 @@ export class LabourService {
           : mapped;
       const total =
         filter.onlyIncomplete === true ? items.length : (page.total ?? items.length);
+      let summary: {
+        totalLabour: number;
+        activeLabour: number;
+        endedLabour: number;
+        presentToday: number;
+        absentToday: number;
+      };
+      if (engSummary !== null && filter.onlyIncomplete !== true) {
+        let presentToday = 0;
+        for (const r of engSummary.activeRows) {
+          if (attendanceLookup.resolve(r.employeeId, r.siteId).session !== null) {
+            presentToday += 1;
+          }
+        }
+        summary = {
+          totalLabour: engSummary.totalLabour,
+          activeLabour: engSummary.activeLabour,
+          endedLabour: engSummary.endedLabour,
+          presentToday,
+          absentToday: Math.max(0, engSummary.activeLabour - presentToday),
+        };
+      } else {
+        let activeLabour = 0;
+        let endedLabour = 0;
+        let presentToday = 0;
+        for (const item of items) {
+          if (item.status === 'ACTIVE') {
+            activeLabour += 1;
+            if (item.todayAttendance.status === 'PRESENT') presentToday += 1;
+          } else {
+            endedLabour += 1;
+          }
+        }
+        summary = {
+          totalLabour: items.length,
+          activeLabour,
+          endedLabour,
+          presentToday,
+          absentToday: Math.max(0, activeLabour - presentToday),
+        };
+      }
       return {
         items,
         nextCursor: page.nextCursor,
         pagination: this.buildListPaginationMeta(pageNum, filter.limit, total, page.nextCursor),
+        summary,
         appliedFilters,
         filterKeys,
         filters,
@@ -1915,7 +1988,10 @@ export class LabourService {
       if (card === null) {
         const previousCard = await repos.cards.findLatestForEmployee(companyId, employeeId);
         const serial =
-          previousCard?.cardSerialNo ?? formatLabourId(await repos.cardCounter.allocate(companyId));
+          previousCard?.cardSerialNo ??
+          (repos.sequences
+            ? await repos.sequences.resolveCode(companyId, 'LABOUR')
+            : formatLabourId(await repos.cardCounter.allocate(companyId)));
         const newCard = await repos.cards.create({
           companyId,
           employeeId,
@@ -2220,10 +2296,17 @@ export class LabourService {
           onboardingMissing: [],
         };
       }
-      const recipientPrincipalIds =
+      let recipientPrincipalIds =
         repos.access.findSiteEngineerPrincipalIds !== undefined
           ? await repos.access.findSiteEngineerPrincipalIds(companyId, [current.siteId], new Date())
           : [];
+      if (
+        recipientPrincipalIds.length === 0 &&
+        current.createdByPrincipalId !== null &&
+        current.createdByPrincipalId !== actor.actorId
+      ) {
+        recipientPrincipalIds = [current.createdByPrincipalId];
+      }
       if (recipientPrincipalIds.length > 0 && repos.outbox !== undefined) {
         await repos.outbox.record({
           companyId,
@@ -2648,7 +2731,10 @@ export class LabourService {
       // is marked REPLACED first — a partial unique index allows only one
       // ACTIVE card per employee.
       const serial =
-        current?.cardSerialNo ?? formatLabourId(await repos.cardCounter.allocate(companyId));
+        current?.cardSerialNo ??
+        (repos.sequences
+          ? await repos.sequences.resolveCode(companyId, 'LABOUR')
+          : formatLabourId(await repos.cardCounter.allocate(companyId)));
       let replacedCardId: string | null = null;
       if (current !== null) {
         const replaced = await repos.cards.updateIfVersion(companyId, current.id, current.version, {

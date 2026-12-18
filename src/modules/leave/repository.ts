@@ -10,6 +10,7 @@ import {
   type LeaveTypeDef,
   type PrismaClient,
 } from '@prisma/client';
+import { resolveSequenceCode } from '../sequence/service.js';
 import { scopedUpdate, type AuditRepository } from '../organization/repository.js';
 import type { AuditRecord } from '../organization/types.js';
 import type { OutboxEmitInput } from '../notification/types.js';
@@ -302,6 +303,9 @@ export interface LeaveRepos {
     record(entry: OutboxEmitInput): Promise<void>;
   };
   audit: AuditRepository;
+  sequences?: {
+    resolveCode(companyId: string, entityKey: 'LEAVE_TYPE', providedCode?: string): Promise<string>;
+  };
 }
 
 export function makeLeaveRepos(tx: Tx): LeaveRepos {
@@ -1071,6 +1075,10 @@ export function makeLeaveRepos(tx: Tx): LeaveRepos {
       },
     },
     audit,
+    sequences: {
+      resolveCode: async (companyId, entityKey, providedCode) =>
+        (await resolveSequenceCode(tx, companyId, entityKey, providedCode)).code,
+    },
   };
 }
 

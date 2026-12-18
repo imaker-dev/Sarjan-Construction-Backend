@@ -1,4 +1,5 @@
 import type { Prisma, PrismaClient, SiteWallet } from '@prisma/client';
+import { resolveSequenceCode } from '../sequence/service.js';
 import { makeWorkflowInstanceRepos } from '../workflow-instance/repository.js';
 import type { WorkflowInstanceRepos } from '../workflow-instance/repository.js';
 
@@ -50,15 +51,8 @@ export async function lockWallet(
 
 /** Gapless company-scoped voucher number — atomic under concurrency. */
 export async function allocVoucherNo(tx: Tx, companyId: string): Promise<bigint> {
-  const rows = await tx.$queryRaw<{ nextvoucherno: bigint }[]>`
-    INSERT INTO "WalletVoucherCounter" ("companyId", "nextVoucherNo")
-    VALUES (${companyId}::uuid, 2)
-    ON CONFLICT ("companyId")
-    DO UPDATE SET "nextVoucherNo" = "WalletVoucherCounter"."nextVoucherNo" + 1
-    RETURNING "nextVoucherNo" - 1 AS nextvoucherno`;
-  const row = rows[0];
-  if (row === undefined) throw new Error('voucher number allocation failed');
-  return row.nextvoucherno;
+  const { serial } = await resolveSequenceCode(tx, companyId, 'CASH_VOUCHER', undefined);
+  return serial;
 }
 
 /**

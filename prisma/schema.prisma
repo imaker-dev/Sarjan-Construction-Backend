@@ -178,6 +178,7 @@ model Company {
   safetyTvtRecurringSchedules SafetyTvtRecurringSchedule[]
   safetyHazardAudienceTargets SafetyHazardAudienceTarget[]
   safetyHazardEvents          SafetyHazardEvent[]
+  codeSequences               CodeSequence[]
 }
 
 model HeadOffice {
@@ -3981,6 +3982,7 @@ model SafetyHazard {
   companyId             String             @db.Uuid
   projectId             String             @db.Uuid
   siteId                String             @db.Uuid
+  code                  String?            @db.VarChar(40)
   title                 String             @db.VarChar(200)
   description           String             @db.VarChar(2000)
   location              String?            @db.VarChar(200)
@@ -4043,6 +4045,7 @@ model SafetyHazard {
   actions         SafetyCorrectiveAction[]
 
   @@unique([id, companyId])
+  @@unique([companyId, code])
   @@unique([companyId, reportedByPrincipalId, idempotencyKey])
   @@index([companyId, siteId, status, id])
   @@index([companyId, projectId, status, id])
@@ -4104,6 +4107,7 @@ model SafetyIncident {
   companyId                 String               @db.Uuid
   projectId                 String               @db.Uuid
   siteId                    String               @db.Uuid
+  code                      String?              @db.VarChar(40)
   type                      SafetyIncidentType   @default(INCIDENT)
   title                     String               @db.VarChar(200)
   description               String               @db.VarChar(2000)
@@ -4136,6 +4140,7 @@ model SafetyIncident {
   actions SafetyCorrectiveAction[]
 
   @@unique([id, companyId])
+  @@unique([companyId, code])
   @@unique([companyId, reportedByPrincipalId, idempotencyKey])
   @@index([companyId, siteId, status, id])
   @@index([companyId, projectId, type, status])
@@ -4841,4 +4846,55 @@ model TvtReminderDispatch {
 
   @@unique([reminderId, businessDate])
   @@index([companyId, businessDate])
+}
+
+// ---------------------------------------------------------------------------
+// Admin Sequence Manager (company-configurable auto-numbering per entity)
+// ---------------------------------------------------------------------------
+
+enum SequenceEntityKey {
+  HEAD_OFFICE
+  PROJECT
+  SITE
+  DEPARTMENT
+  EMPLOYEE
+  CONTRACTOR
+  SUBCONTRACTOR
+  LABOUR
+  CASH_VOUCHER
+  PROJECT_BUDGET
+  LEAVE_TYPE
+  HOLIDAY_CALENDAR
+  SAFETY_HAZARD
+  SAFETY_INCIDENT
+}
+
+enum SequenceResetPolicy {
+  NEVER
+  YEARLY
+  MONTHLY
+}
+
+model CodeSequence {
+  id                   String              @id @default(uuid()) @db.Uuid
+  companyId            String              @db.Uuid
+  entityKey            SequenceEntityKey
+  prefix               String              @db.VarChar(16)
+  separator            String              @default("-") @db.VarChar(4)
+  tokenPattern         String?             @db.VarChar(60)
+  padding              Int                 @default(4)
+  nextNumber           BigInt              @default(1)
+  resetPolicy          SequenceResetPolicy @default(NEVER)
+  lastResetPeriod      String?             @db.VarChar(10)
+  allowManualOverride  Boolean             @default(true)
+  isActive             Boolean             @default(true)
+  updatedByPrincipalId String?             @db.Uuid
+  version              Int                 @default(0)
+  createdAt            DateTime            @default(now()) @db.Timestamptz
+  updatedAt            DateTime            @updatedAt @db.Timestamptz
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  @@unique([companyId, entityKey])
+  @@index([companyId, isActive])
 }

@@ -1,4 +1,5 @@
 import { Prisma, type PrismaClient } from '@prisma/client';
+import { resolveSequenceCode } from '../sequence/service.js';
 import type {
   CreateCapaRecord,
   CreateHazardRecord,
@@ -21,6 +22,28 @@ import type {
 
 function isUniqueViolation(err: unknown): boolean {
   return err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002';
+}
+
+async function withIdempotentSavepoint<T>(
+  tx: Prisma.TransactionClient,
+  findExisting: () => Promise<T | null>,
+  createFn: () => Promise<T>,
+): Promise<T> {
+  const existing = await findExisting();
+  if (existing !== null) return existing;
+  await tx.$executeRawUnsafe('SAVEPOINT safety_idem');
+  try {
+    const created = await createFn();
+    await tx.$executeRawUnsafe('RELEASE SAVEPOINT safety_idem');
+    return created;
+  } catch (err) {
+    await tx.$executeRawUnsafe('ROLLBACK TO SAVEPOINT safety_idem');
+    if (isUniqueViolation(err)) {
+      const raceExisting = await findExisting();
+      if (raceExisting !== null) return raceExisting;
+    }
+    throw err;
+  }
 }
 
 function buildScopeWhere(companyId: string, filter: SafetyListFilter): Record<string, unknown> {
@@ -145,6 +168,103 @@ function paginate<T extends { id: string }>(rows: T[], limit: number): SafetyPag
   const items = hasMore ? rows.slice(0, limit) : rows;
   const nextCursor = hasMore ? (items[items.length - 1]?.id ?? null) : null;
   return { items, nextCursor };
+}
+
+async function enrichHazards(
+  tx: Prisma.TransactionClient,
+  companyId: string,
+  rows: SafetyHazard[],
+): Promise<SafetyHazard[]> {
+  if (rows.length === 0) return rows;
+  const hazardIds = rows.map((r) => r.id);
+  const targets = await tx.safetyHazardAudienceTarget.findMany({
+    where: { companyId, hazardId: { in: hazardIds } },
+    select: { hazardId: true, employeeId: true },
+  });
+  const targetIdsByHazard = new Map<string, string[]>();
+  const employeeIds = new Set<string>();
+  const siteIds = new Set<string>();
+  const projectIds = new Set<string>();
+  const deptIds = new Set<string>();
+
+  for (const t of targets) {
+    const list = targetIdsByHazard.get(t.hazardId) ?? [];
+    list.push(t.employeeId);
+    targetIdsByHazard.set(t.hazardId, list);
+    employeeIds.add(t.employeeId);
+  }
+  for (const r of rows) {
+    siteIds.add(r.siteId);
+    projectIds.add(r.projectId);
+    if (r.reportedByEmployeeId !== null) employeeIds.add(r.reportedByEmployeeId);
+    if (r.assignedToEmployeeId !== null) employeeIds.add(r.assignedToEmployeeId);
+    if (r.reportingDepartmentId !== null) deptIds.add(r.reportingDepartmentId);
+    if (r.audienceDepartmentId !== null) deptIds.add(r.audienceDepartmentId);
+  }
+
+  const [sites, projects, employees, depts] = await Promise.all([
+    siteIds.size > 0
+      ? tx.site.findMany({
+          where: { companyId, id: { in: [...siteIds] } },
+          select: { id: true, code: true, name: true },
+        })
+      : Promise.resolve([]),
+    projectIds.size > 0
+      ? tx.project.findMany({
+          where: { companyId, id: { in: [...projectIds] } },
+          select: { id: true, code: true, name: true },
+        })
+      : Promise.resolve([]),
+    employeeIds.size > 0
+      ? tx.employee.findMany({
+          where: { companyId, id: { in: [...employeeIds] } },
+          select: { id: true, employeeCode: true, displayName: true },
+        })
+      : Promise.resolve([]),
+    deptIds.size > 0
+      ? tx.department.findMany({
+          where: { companyId, id: { in: [...deptIds] } },
+          select: { id: true, code: true, name: true },
+        })
+      : Promise.resolve([]),
+  ]);
+
+  const siteMap = new Map(sites.map((s) => [s.id, s]));
+  const projectMap = new Map(projects.map((p) => [p.id, p]));
+  const empMap = new Map(employees.map((e) => [e.id, e]));
+  const deptMap = new Map(depts.map((d) => [d.id, d]));
+
+  return rows.map((r) => {
+    const audienceEmployeeIds = targetIdsByHazard.get(r.id) ?? [];
+    const audienceEmployees = audienceEmployeeIds
+      .map((eid) => empMap.get(eid))
+      .filter((e): e is NonNullable<typeof e> => e !== undefined);
+    return {
+      ...r,
+      audienceEmployeeIds,
+      audienceEmployees,
+      site: siteMap.get(r.siteId) ?? null,
+      project: projectMap.get(r.projectId) ?? null,
+      reportedByEmployee:
+        r.reportedByEmployeeId !== null ? (empMap.get(r.reportedByEmployeeId) ?? null) : null,
+      assignedToEmployee:
+        r.assignedToEmployeeId !== null ? (empMap.get(r.assignedToEmployeeId) ?? null) : null,
+      reportingDepartment:
+        r.reportingDepartmentId !== null ? (deptMap.get(r.reportingDepartmentId) ?? null) : null,
+      audienceDepartment:
+        r.audienceDepartmentId !== null ? (deptMap.get(r.audienceDepartmentId) ?? null) : null,
+    } as unknown as SafetyHazard;
+  });
+}
+
+async function enrichHazard(
+  tx: Prisma.TransactionClient,
+  companyId: string,
+  row: SafetyHazard | null,
+): Promise<SafetyHazard | null> {
+  if (row === null) return null;
+  const [enriched] = await enrichHazards(tx, companyId, [row]);
+  return enriched ?? row;
 }
 
 export function makeSafetyRepos(
@@ -349,6 +469,9 @@ export function makeSafetyRepos(
         if (scope.projectId !== undefined) {
           scopeOr.push({ scopeType: 'PROJECT', projectId: scope.projectId });
         }
+        if (scope.companyWide === true) {
+          scopeOr.push({ scopeType: 'COMPANY' });
+        }
         if (scopeOr.length === 0) return [];
         const now = new Date();
         const rows = await tx.roleAssignment.findMany({
@@ -370,23 +493,38 @@ export function makeSafetyRepos(
     },
     hazards: {
       create: async (data: CreateHazardRecord): Promise<SafetyHazard> => {
-        try {
-          return await tx.safetyHazard.create({ data });
-        } catch (err) {
-          if (isUniqueViolation(err)) {
-            const existing = await tx.safetyHazard.findFirst({
+        const row = await withIdempotentSavepoint(
+          tx,
+          () =>
+            tx.safetyHazard.findFirst({
               where: {
                 companyId: data.companyId,
                 reportedByPrincipalId: data.reportedByPrincipalId,
                 idempotencyKey: data.idempotencyKey,
               },
-            });
-            if (existing !== null) return existing;
-          }
-          throw err;
-        }
+            }),
+          async () => {
+            const { code } = await resolveSequenceCode(
+              tx,
+              data.companyId,
+              'SAFETY_HAZARD',
+              undefined,
+            );
+            return tx.safetyHazard.create({ data: { ...data, code } });
+          },
+        );
+        return (await enrichHazard(tx, data.companyId, row)) ?? row;
       },
-      findById: (companyId, id) => tx.safetyHazard.findFirst({ where: { id, companyId } }),
+      findByIdempotencyKey: async (companyId, reportedByPrincipalId, idempotencyKey) =>
+        enrichHazard(
+          tx,
+          companyId,
+          await tx.safetyHazard.findFirst({
+            where: { companyId, reportedByPrincipalId, idempotencyKey },
+          }),
+        ),
+      findById: async (companyId, id) =>
+        enrichHazard(tx, companyId, await tx.safetyHazard.findFirst({ where: { id, companyId } })),
       list: async (companyId, filter) => {
         const rows = await tx.safetyHazard.findMany({
           where: buildScopeWhere(companyId, filter),
@@ -394,7 +532,11 @@ export function makeSafetyRepos(
           take: filter.limit + 1,
           ...(filter.cursor !== undefined ? { cursor: { id: filter.cursor }, skip: 1 } : {}),
         });
-        return paginate(rows, filter.limit);
+        const page = paginate(rows, filter.limit);
+        return {
+          ...page,
+          items: await enrichHazards(tx, companyId, page.items),
+        };
       },
       updateIfVersion: async (companyId, id, expectedVersion, data) => {
         const res = await tx.safetyHazard.updateMany({
@@ -402,7 +544,11 @@ export function makeSafetyRepos(
           data: { ...data, version: { increment: 1 } },
         });
         if (res.count === 0) return null;
-        return tx.safetyHazard.findFirst({ where: { id, companyId } });
+        return enrichHazard(
+          tx,
+          companyId,
+          await tx.safetyHazard.findFirst({ where: { id, companyId } }),
+        );
       },
       transitionIfVersion: async (companyId, id, expectedVersion, from, data, extraWhere) => {
         const res = await tx.safetyHazard.updateMany({
@@ -416,7 +562,11 @@ export function makeSafetyRepos(
           data: { ...data, version: { increment: 1 } },
         });
         if (res.count === 0) return null;
-        return tx.safetyHazard.findFirst({ where: { id, companyId } });
+        return enrichHazard(
+          tx,
+          companyId,
+          await tx.safetyHazard.findFirst({ where: { id, companyId } }),
+        );
       },
     },
     hazardTargets: {
@@ -532,23 +682,27 @@ export function makeSafetyRepos(
       },
     },
     incidents: {
-      create: async (data: CreateIncidentRecord): Promise<SafetyIncident> => {
-        try {
-          return await tx.safetyIncident.create({ data });
-        } catch (err) {
-          if (isUniqueViolation(err)) {
-            const existing = await tx.safetyIncident.findFirst({
+      create: (data: CreateIncidentRecord): Promise<SafetyIncident> =>
+        withIdempotentSavepoint(
+          tx,
+          () =>
+            tx.safetyIncident.findFirst({
               where: {
                 companyId: data.companyId,
                 reportedByPrincipalId: data.reportedByPrincipalId,
                 idempotencyKey: data.idempotencyKey,
               },
-            });
-            if (existing !== null) return existing;
-          }
-          throw err;
-        }
-      },
+            }),
+          async () => {
+            const { code } = await resolveSequenceCode(
+              tx,
+              data.companyId,
+              'SAFETY_INCIDENT',
+              undefined,
+            );
+            return tx.safetyIncident.create({ data: { ...data, code } });
+          },
+        ),
       findById: (companyId, id) => tx.safetyIncident.findFirst({ where: { id, companyId } }),
       list: async (companyId, filter) => {
         const rows = await tx.safetyIncident.findMany({
@@ -574,35 +728,33 @@ export function makeSafetyRepos(
     inspections: {
       create: async (data: CreateInspectionRecord): Promise<SafetyInspectionWithItems> => {
         const { items, ...header } = data;
-        try {
-          return await tx.safetyInspection.create({
-            data: {
-              ...header,
-              items: {
-                create: items.map((item) => ({
-                  companyId: header.companyId,
-                  lineNo: item.lineNo,
-                  title: item.title,
-                  ...(item.category !== undefined ? { category: item.category } : {}),
-                })),
-              },
-            },
-            include: { items: { orderBy: { lineNo: 'asc' } } },
-          });
-        } catch (err) {
-          if (isUniqueViolation(err)) {
-            const existing = await tx.safetyInspection.findFirst({
+        return withIdempotentSavepoint(
+          tx,
+          () =>
+            tx.safetyInspection.findFirst({
               where: {
                 companyId: header.companyId,
                 createdByPrincipalId: header.createdByPrincipalId,
                 idempotencyKey: header.idempotencyKey,
               },
               include: { items: { orderBy: { lineNo: 'asc' } } },
-            });
-            if (existing !== null) return existing;
-          }
-          throw err;
-        }
+            }),
+          () =>
+            tx.safetyInspection.create({
+              data: {
+                ...header,
+                items: {
+                  create: items.map((item) => ({
+                    companyId: header.companyId,
+                    lineNo: item.lineNo,
+                    title: item.title,
+                    ...(item.category !== undefined ? { category: item.category } : {}),
+                  })),
+                },
+              },
+              include: { items: { orderBy: { lineNo: 'asc' } } },
+            }),
+        );
       },
       findById: (companyId, id) =>
         tx.safetyInspection.findFirst({
@@ -669,23 +821,19 @@ export function makeSafetyRepos(
       },
     },
     capas: {
-      create: async (data: CreateCapaRecord): Promise<SafetyCorrectiveAction> => {
-        try {
-          return await tx.safetyCorrectiveAction.create({ data });
-        } catch (err) {
-          if (isUniqueViolation(err)) {
-            const existing = await tx.safetyCorrectiveAction.findFirst({
+      create: (data: CreateCapaRecord): Promise<SafetyCorrectiveAction> =>
+        withIdempotentSavepoint(
+          tx,
+          () =>
+            tx.safetyCorrectiveAction.findFirst({
               where: {
                 companyId: data.companyId,
                 createdByPrincipalId: data.createdByPrincipalId,
                 idempotencyKey: data.idempotencyKey,
               },
-            });
-            if (existing !== null) return existing;
-          }
-          throw err;
-        }
-      },
+            }),
+          () => tx.safetyCorrectiveAction.create({ data }),
+        ),
       findById: (companyId, id) =>
         tx.safetyCorrectiveAction.findFirst({ where: { id, companyId } }),
       list: async (companyId, filter) => {
@@ -975,20 +1123,23 @@ export function makeSafetyRepos(
     },
     outbox: {
       record: async (input) => {
-        await tx.outboxEvent.create({
-          data: {
-            companyId: input.companyId,
-            eventType: input.eventType,
-            aggregateType: input.aggregateType,
-            aggregateId: input.aggregateId,
-            eventKey: input.eventKey,
-            payload: {
-              recipientPrincipalIds: input.recipientPrincipalIds,
-              summary: input.summary,
-              ...(input.titles !== undefined ? { titles: input.titles } : {}),
-              ...(input.emails !== undefined ? { emails: input.emails } : {}),
+        await tx.outboxEvent.createMany({
+          data: [
+            {
+              companyId: input.companyId,
+              eventType: input.eventType,
+              aggregateType: input.aggregateType,
+              aggregateId: input.aggregateId,
+              eventKey: input.eventKey,
+              payload: {
+                recipientPrincipalIds: input.recipientPrincipalIds,
+                summary: input.summary,
+                ...(input.titles !== undefined ? { titles: input.titles } : {}),
+                ...(input.emails !== undefined ? { emails: input.emails } : {}),
+              },
             },
-          },
+          ],
+          skipDuplicates: true,
         });
       },
     },

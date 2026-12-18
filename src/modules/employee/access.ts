@@ -15,6 +15,7 @@ import { passwordService } from '../identity/password.js';
 import type { MailService } from '../mail/service.js';
 import type { Authorizer } from '../department/service.js';
 import { ForbiddenError } from '../../common/errors/app-error.js';
+import { ensureSafetyReviewerAssignment } from './repository.js';
 import {
   buildClaimUrl,
   type ClaimDelivery,
@@ -332,6 +333,50 @@ export class EmployeeAccessService {
             },
           }) as never,
         });
+      }
+      if (typeof tx.departmentMembership?.findMany === 'function') {
+        const safetyMemberships = await tx.departmentMembership.findMany({
+          where: {
+            companyId,
+            employeeId,
+            endedAt: null,
+            department: { companyId, status: 'ACTIVE', category: 'SAFETY' },
+          },
+          select: {
+            department: {
+              select: {
+                category: true,
+                scopeType: true,
+                siteId: true,
+                projectId: true,
+                baseHeadOfficeId: true,
+              },
+            },
+          },
+        });
+        for (const sm of safetyMemberships) {
+          const autoRoleId = await ensureSafetyReviewerAssignment(
+            tx,
+            companyId,
+            principal.id,
+            sm.department,
+            actor.actorId,
+          );
+          if (autoRoleId) {
+            await tx.auditLog.create({
+              data: auditEntry(actor, {
+                action: 'ROLE_ASSIGNMENT_GRANTED',
+                entityType: 'ROLE_ASSIGNMENT',
+                entityId: autoRoleId,
+                companyId,
+                changedFields: {
+                  roleKey: { before: null, after: 'SAFETY_REVIEWER' },
+                  reason: { before: null, after: 'auto-assigned via SAFETY department' },
+                },
+              }) as never,
+            });
+          }
+        }
       }
       await tx.auditLog.create({
         data: auditEntry(actor, {

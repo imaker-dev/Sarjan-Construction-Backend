@@ -130,6 +130,7 @@ describe('Safety reviewer template', () => {
     expect(tpl.scopeShape).toBe('SITE');
     expect(new Set(tpl.permissions)).toEqual(
       new Set([
+        'SAFETY_HAZARD_CREATE',
         'SAFETY_HAZARD_READ',
         'SAFETY_HAZARD_RESPOND',
         'SAFETY_HAZARD_REVIEW',
@@ -140,30 +141,27 @@ describe('Safety reviewer template', () => {
     );
   });
 
-  it('SAFETY_REVIEWER never grants create/manage/close/reopen authority', () => {
+  it('SAFETY_REVIEWER never grants manage/close/reopen authority', () => {
     const perms = new Set(template('SAFETY_REVIEWER').permissions);
-    for (const key of [
-      'SAFETY_HAZARD_CREATE',
-      'SAFETY_HAZARD_MANAGE',
-      'SAFETY_HAZARD_CLOSE',
-      'SAFETY_HAZARD_REOPEN',
-    ]) {
+    for (const key of ['SAFETY_HAZARD_MANAGE', 'SAFETY_HAZARD_CLOSE', 'SAFETY_HAZARD_REOPEN']) {
       expect(perms.has(key)).toBe(false);
     }
   });
 
-  it('ordinary recipient templates (EMPLOYEE, DEPT_HEAD) get read/respond only', () => {
-    for (const key of ['EMPLOYEE', 'DEPT_HEAD']) {
-      const perms = new Set(template(key).permissions);
-      expect(perms.has('SAFETY_HAZARD_READ')).toBe(true);
-      expect(perms.has('SAFETY_HAZARD_RESPOND')).toBe(true);
-      for (const denied of [
-        'SAFETY_HAZARD_REVIEW',
-        'SAFETY_HAZARD_MANAGE',
-        'SAFETY_HAZARD_CREATE',
-      ]) {
-        expect(perms.has(denied), `${key} unexpectedly holds ${denied}`).toBe(false);
-      }
+  it('EMPLOYEE gets create/read/respond (gated by SAFETY_HAZARD_REPORT op), DEPT_HEAD gets read/respond', () => {
+    const empPerms = new Set(template('EMPLOYEE').permissions);
+    expect(empPerms.has('SAFETY_HAZARD_CREATE')).toBe(true);
+    expect(empPerms.has('SAFETY_HAZARD_READ')).toBe(true);
+    expect(empPerms.has('SAFETY_HAZARD_RESPOND')).toBe(true);
+    for (const denied of ['SAFETY_HAZARD_REVIEW', 'SAFETY_HAZARD_MANAGE']) {
+      expect(empPerms.has(denied), `EMPLOYEE unexpectedly holds ${denied}`).toBe(false);
+    }
+
+    const headPerms = new Set(template('DEPT_HEAD').permissions);
+    expect(headPerms.has('SAFETY_HAZARD_READ')).toBe(true);
+    expect(headPerms.has('SAFETY_HAZARD_RESPOND')).toBe(true);
+    for (const denied of ['SAFETY_HAZARD_REVIEW', 'SAFETY_HAZARD_MANAGE', 'SAFETY_HAZARD_CREATE']) {
+      expect(headPerms.has(denied), `DEPT_HEAD unexpectedly holds ${denied}`).toBe(false);
     }
   });
 

@@ -6,7 +6,7 @@ export interface CreateDepartmentInput {
   scopeType: DepartmentScopeType;
   // Required for PROJECT/SITE scopes; ignored (must be absent) for COMPANY.
   scopeId?: string;
-  code: string;
+  code?: string;
   name: string;
   category?: DepartmentCategory; // API requires it; service defaults CUSTOM
   categoryLabel?: string;

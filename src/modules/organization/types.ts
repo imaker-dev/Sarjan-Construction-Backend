@@ -20,7 +20,7 @@ export interface UpdateCompanyInput {
 }
 
 export interface CreateHeadOfficeInput {
-  code: string;
+  code?: string;
   name: string;
   isPrimary?: boolean;
   legalName?: string;
@@ -77,7 +77,7 @@ export interface InitialBudgetLineInput {
 // Project row. Requires FINANCE_BUDGET_MANAGE + budget ops — never implied by
 // ORG_PROJECT_CREATE.
 export interface InitialBudgetInput {
-  code: string;
+  code?: string;
   name: string;
   description?: string;
   currency: string;
@@ -150,7 +150,7 @@ export interface UpdateProjectApprovalInput {
 }
 
 export interface CreateProjectInput {
-  code: string;
+  code?: string;
   name: string;
   description?: string;
   projectType?: string;
@@ -246,7 +246,7 @@ export interface CreateSiteInput {
   // Present in the HTTP body but routed to the dedicated `projectId` service
   // parameter — kept optional here so service callers use the explicit arg.
   projectId?: string;
-  code: string;
+  code?: string;
   name: string;
   description?: string;
   siteType?: string;

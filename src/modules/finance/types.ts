@@ -72,7 +72,7 @@ export const ForecastLineInput = Type.Object({
 });
 
 export interface CreateBudgetInput {
-  code: string;
+  code?: string;
   name: string;
   description?: string;
   currency: string;

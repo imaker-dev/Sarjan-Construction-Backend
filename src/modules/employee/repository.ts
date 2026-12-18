@@ -3,8 +3,96 @@ import { makeDepartmentRepos } from '../department/repository.js';
 import type { DepartmentRepos } from '../department/repository.js';
 import { scopedUpdate } from '../organization/repository.js';
 import { mapOrgWriteError } from '../organization/errors.js';
+import { resolveSequenceCode } from '../sequence/service.js';
+import { findRoleTemplate, SAFETY_REVIEWER_ROLE_KEY } from '../setup/role-templates.js';
 
 type Tx = Prisma.TransactionClient;
+
+export interface SafetyDeptScopeInfo {
+  category: string;
+  scopeType: string;
+  siteId: string | null;
+  projectId: string | null;
+  baseHeadOfficeId: string | null;
+}
+
+/**
+ * Ensures an employee placed in a SAFETY-category department holds the
+ * SAFETY_REVIEWER role at that department's scope so they can verify/close
+ * hazards without manual role setup. No-ops for non-SAFETY departments or
+ * when an active assignment at that scope already exists.
+ */
+export async function ensureSafetyReviewerAssignment(
+  tx: Tx,
+  companyId: string,
+  principalId: string,
+  dept: SafetyDeptScopeInfo,
+  grantedByPrincipalId: string,
+): Promise<string | null> {
+  if (dept.category !== 'SAFETY') return null;
+  const tpl = findRoleTemplate(SAFETY_REVIEWER_ROLE_KEY);
+  let role = await tx.role.findFirst({
+    where: { companyId, key: SAFETY_REVIEWER_ROLE_KEY, isSystem: true },
+  });
+  if (!role && tpl !== undefined && typeof tx.role.create === 'function') {
+    role = await tx.role.create({
+      data: { companyId, key: tpl.key, name: tpl.name, isSystem: true },
+    });
+    for (const permKey of tpl.permissions) {
+      const perm = await tx.permission.upsert({
+        where: { key: permKey },
+        update: {},
+        create: { key: permKey, description: `${permKey} permission` },
+      });
+      await tx.rolePermission.createMany({
+        data: [{ roleId: role.id, permissionId: perm.id }],
+        skipDuplicates: true,
+      });
+    }
+  }
+  if (!role) return null;
+
+  const scopeType =
+    dept.scopeType === 'SITE' && dept.siteId !== null
+      ? 'SITE'
+      : dept.scopeType === 'PROJECT' && dept.projectId !== null
+        ? 'PROJECT'
+        : dept.scopeType === 'HEAD_OFFICE' && dept.baseHeadOfficeId !== null
+          ? 'HEAD_OFFICE'
+          : 'COMPANY';
+
+  const existing = await tx.roleAssignment.findFirst({
+    where: {
+      companyId,
+      principalId,
+      roleId: role.id,
+      revokedAt: null,
+      scopeType,
+      ...(scopeType === 'SITE' ? { siteId: dept.siteId } : {}),
+      ...(scopeType === 'PROJECT' ? { projectId: dept.projectId } : {}),
+      ...(scopeType === 'HEAD_OFFICE' ? { headOfficeId: dept.baseHeadOfficeId } : {}),
+    },
+    select: { id: true },
+  });
+  if (existing !== null) return null;
+
+  const created = await tx.roleAssignment.create({
+    data: {
+      companyId,
+      principalId,
+      roleId: role.id,
+      scopeType,
+      ...(scopeType === 'SITE' && dept.siteId !== null ? { siteId: dept.siteId } : {}),
+      ...(scopeType === 'PROJECT' && dept.projectId !== null ? { projectId: dept.projectId } : {}),
+      ...(scopeType === 'HEAD_OFFICE' && dept.baseHeadOfficeId !== null
+        ? { headOfficeId: dept.baseHeadOfficeId }
+        : {}),
+      grantedByPrincipalId,
+    },
+    select: { id: true },
+  });
+  return created.id;
+}
 
 export interface EmployeeWithPrincipal extends Employee {
   principal?: {
@@ -84,6 +172,12 @@ export interface EmployeeRowRepository {
    * project-lock used for leadership-role replacement.
    */
   lockForUpdate(companyId: string, id: string): Promise<void>;
+  ensureSafetyReviewerForDept?(
+    companyId: string,
+    principalId: string,
+    dept: SafetyDeptScopeInfo,
+    grantedByPrincipalId: string,
+  ): Promise<string | null>;
 }
 
 export type DepartmentMembershipWithDepartment = import('@prisma/client').DepartmentMembership & {
@@ -203,7 +297,14 @@ export interface EmployeeDocumentLinkInput {
   expiryDate: Date | null;
 }
 
-export interface EmployeeRepos extends DepartmentRepos {
+export interface EmployeeRepos extends Omit<DepartmentRepos, 'sequences'> {
+  sequences?: {
+    resolveCode(
+      companyId: string,
+      entityKey: 'DEPARTMENT' | 'EMPLOYEE',
+      providedCode?: string,
+    ): Promise<string>;
+  };
   employees: EmployeeRowRepository & {
     findById(companyId: string, id: string): Promise<Employee | null>;
   };
@@ -445,7 +546,9 @@ export function makeEmployeeRepos(tx: Tx): EmployeeRepos {
       return tx.employee.findMany({
         where: {
           companyId,
-          ...(filter.status !== undefined ? { status: filter.status as never } : {}),
+          labourEngagements: { none: { companyId } },
+          status:
+            filter.status !== undefined ? (filter.status as never) : ({ not: 'ARCHIVED' } as never),
           ...(q !== undefined && q !== ''
             ? {
                 OR: [
@@ -488,7 +591,9 @@ export function makeEmployeeRepos(tx: Tx): EmployeeRepos {
       return tx.employee.count({
         where: {
           companyId,
-          ...(filter.status !== undefined ? { status: filter.status as never } : {}),
+          labourEngagements: { none: { companyId } },
+          status:
+            filter.status !== undefined ? (filter.status as never) : ({ not: 'ARCHIVED' } as never),
           ...(q !== undefined && q !== ''
             ? {
                 OR: [
@@ -505,7 +610,9 @@ export function makeEmployeeRepos(tx: Tx): EmployeeRepos {
       tx.employee.findMany({
         where: {
           companyId,
-          ...(filter.status !== undefined ? { status: filter.status as never } : {}),
+          labourEngagements: { none: { companyId } },
+          status:
+            filter.status !== undefined ? (filter.status as never) : ({ not: 'ARCHIVED' } as never),
           ...(filter.q !== undefined && filter.q.trim() !== ''
             ? {
                 OR: [
@@ -556,6 +663,8 @@ export function makeEmployeeRepos(tx: Tx): EmployeeRepos {
       }
       return rows.map((r) => r.id);
     },
+    ensureSafetyReviewerForDept: (companyId, principalId, dept, grantedByPrincipalId) =>
+      ensureSafetyReviewerAssignment(tx, companyId, principalId, dept, grantedByPrincipalId),
     revokeRoleAssignmentsForKeys: async (companyId, principalId, roleKeys, at) => {
       const rows = await tx.roleAssignment.findMany({
         where: {
@@ -761,6 +870,7 @@ export function makeEmployeeRepos(tx: Tx): EmployeeRepos {
         where: {
           companyId,
           departmentId,
+          employee: { labourEngagements: { none: { companyId } } },
           // Future-dated memberships are never returned — they are neither
           // current nor history.
           startedAt: { lte: now },
@@ -909,6 +1019,10 @@ export function makeEmployeeRepos(tx: Tx): EmployeeRepos {
     employeeDocuments,
     siteWorkforceExits,
     outbox,
+    sequences: {
+      resolveCode: async (companyId, entityKey, providedCode) =>
+        (await resolveSequenceCode(tx, companyId, entityKey, providedCode)).code,
+    },
   };
 }
 

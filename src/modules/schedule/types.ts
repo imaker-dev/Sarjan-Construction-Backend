@@ -222,7 +222,7 @@ export type ListOverridesFilter = Static<typeof ListOverridesQuery> & {
 // ---------------------------------------------------------------------------
 
 export const CreateHolidayCalendarBody = Type.Object({
-  code: Type.String({ minLength: 1, maxLength: 30 }),
+  code: Type.Optional(Type.String({ minLength: 1, maxLength: 30 })),
   name: Type.String({ minLength: 1, maxLength: 120 }),
   description: Type.Optional(Type.String({ maxLength: 500 })),
 });
