@@ -149,6 +149,7 @@ const TITLES: Record<string, (s: Record<string, string>) => string> = {
   SAFETY_HAZARD_RETURNED: (s) => `Hazard resolution returned: ${s.hazardTitle ?? 'safety hazard'}`,
   SAFETY_HAZARD_CLOSED: (s) => `Hazard closed: ${s.hazardTitle ?? 'safety hazard'}`,
   SAFETY_HAZARD_REOPENED: (s) => `Hazard reopened: ${s.hazardTitle ?? 'safety hazard'}`,
+  SAFETY_HAZARD_UPDATED: (s) => `Hazard updated: ${s.hazardTitle ?? 'safety hazard'}`,
 };
 
 function titleFor(eventType: string, summary: Record<string, string>): string {

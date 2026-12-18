@@ -16,6 +16,7 @@ export const EVT_SAFETY_HAZARD_RESOLUTION_SUBMITTED = 'SAFETY_HAZARD_RESOLUTION_
 export const EVT_SAFETY_HAZARD_RETURNED = 'SAFETY_HAZARD_RETURNED';
 export const EVT_SAFETY_HAZARD_CLOSED = 'SAFETY_HAZARD_CLOSED';
 export const EVT_SAFETY_HAZARD_REOPENED = 'SAFETY_HAZARD_REOPENED';
+export const EVT_SAFETY_HAZARD_UPDATED = 'SAFETY_HAZARD_UPDATED';
 
 /** Payload fields are safe identifiers/statuses only — never record values. */
 export interface OutboxEmitInput {

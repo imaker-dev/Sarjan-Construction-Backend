@@ -1143,6 +1143,28 @@ export class EmployeeService {
           },
         }),
       );
+      if (employee.principalId !== null) {
+        const autoRoleId = await employees.ensureSafetyReviewerForDept?.(
+          companyId,
+          employee.principalId,
+          dept,
+          actor.actorId,
+        );
+        if (autoRoleId) {
+          await audit.record(
+            auditEntry(actor, {
+              action: 'ROLE_ASSIGNMENT_GRANTED',
+              entityType: 'ROLE_ASSIGNMENT',
+              entityId: autoRoleId,
+              companyId,
+              changedFields: {
+                roleKey: { before: null, after: 'SAFETY_REVIEWER' },
+                reason: { before: null, after: 'auto-assigned via SAFETY department' },
+              },
+            }),
+          );
+        }
+      }
       if (this.cache && employee.principalId !== null) {
         await this.cache.invalidate(employee.principalId);
       }
@@ -1406,6 +1428,28 @@ export class EmployeeService {
           },
         }),
       );
+      if (m.employee?.principalId) {
+        const autoRoleId = await employees.ensureSafetyReviewerForDept?.(
+          companyId,
+          m.employee.principalId,
+          toDept,
+          actor.actorId,
+        );
+        if (autoRoleId) {
+          await audit.record(
+            auditEntry(actor, {
+              action: 'ROLE_ASSIGNMENT_GRANTED',
+              entityType: 'ROLE_ASSIGNMENT',
+              entityId: autoRoleId,
+              companyId,
+              changedFields: {
+                roleKey: { before: null, after: 'SAFETY_REVIEWER' },
+                reason: { before: null, after: 'auto-assigned via SAFETY department transfer' },
+              },
+            }),
+          );
+        }
+      }
       if (this.cache && m.employee?.principalId) {
         await this.cache.invalidate(m.employee.principalId);
       }
@@ -2206,6 +2250,28 @@ export class EmployeeService {
           },
         }),
       );
+      if (employee.principalId) {
+        const autoRoleId = await employees.ensureSafetyReviewerForDept?.(
+          companyId,
+          employee.principalId,
+          dept,
+          actor.actorId,
+        );
+        if (autoRoleId) {
+          await audit.record(
+            auditEntry(actor, {
+              action: 'ROLE_ASSIGNMENT_GRANTED',
+              entityType: 'ROLE_ASSIGNMENT',
+              entityId: autoRoleId,
+              companyId,
+              changedFields: {
+                roleKey: { before: null, after: 'SAFETY_REVIEWER' },
+                reason: { before: null, after: 'auto-assigned via SAFETY department' },
+              },
+            }),
+          );
+        }
+      }
       if (this.cache && employee.principalId) {
         await this.cache.invalidate(employee.principalId);
       }

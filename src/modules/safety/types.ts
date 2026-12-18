@@ -252,7 +252,7 @@ export interface SafetyRepos {
     listScopePrincipalIds(
       companyId: string,
       roleKeys: readonly string[],
-      scope: { siteId?: string; projectId?: string },
+      scope: { siteId?: string; projectId?: string; companyWide?: boolean },
     ): Promise<string[]>;
   };
   hazards: {

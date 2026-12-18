@@ -392,6 +392,9 @@ export function makeSafetyRepos(tx: Prisma.TransactionClient): SafetyRepos {
         if (scope.projectId !== undefined) {
           scopeOr.push({ scopeType: 'PROJECT', projectId: scope.projectId });
         }
+        if (scope.companyWide === true) {
+          scopeOr.push({ scopeType: 'COMPANY' });
+        }
         if (scopeOr.length === 0) return [];
         const now = new Date();
         const rows = await tx.roleAssignment.findMany({
