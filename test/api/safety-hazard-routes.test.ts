@@ -116,6 +116,7 @@ function fakeUow(db: HazardDb, opts: { audienceDeptIds?: string[] } = {}): Safet
     sites: {
       findById: async (_c, siteId) =>
         siteId === SITE_A || siteId === SITE_B ? { id: siteId, projectId: PROJECT_ID } : null,
+      findTimezone: async () => 'Asia/Kolkata',
     },
     employees: {
       findByPrincipal: async (_c, principalId) =>

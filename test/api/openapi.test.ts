@@ -42,6 +42,32 @@ const denyAll = {
   hasPermission: async () => false,
 } as unknown as AccessControlService;
 
+// The production boot path eagerly connects Redis clients (fail-closed).
+// Route-exposure coverage must not depend on a developer's live Redis, so
+// tests inject a connectable stub through the supported DI seam — no
+// rate-limited or queue-backed route is exercised by these assertions.
+function redisStub(): import('ioredis').Redis {
+  const stub: Record<string, unknown> = {
+    status: 'ready',
+    connect: async () => undefined,
+    disconnect: () => undefined,
+    quit: async () => 'OK',
+    on: () => undefined,
+    duplicate: () => redisStub(),
+    // @fastify/rate-limit defines its Lua commands at registration; the test
+    // never exercises a rate-limited route, but the defined commands stay
+    // benign-callable so nothing can fail even if one were hit.
+    defineCommand(name: string) {
+      stub[name] = (...args: unknown[]) => {
+        const cb = args[args.length - 1];
+        if (typeof cb === 'function') (cb as (e: null, r: number[]) => void)(null, [0, 0]);
+        return Promise.resolve([0, 0]);
+      };
+    },
+  };
+  return stub as unknown as import('ioredis').Redis;
+}
+
 async function makeApp(extra: Record<string, unknown> = {}) {
   const app = await buildApp({
     env: { ...env, ...extra },
@@ -50,6 +76,8 @@ async function makeApp(extra: Record<string, unknown> = {}) {
       accessControl: allowAll,
       platformService: {} as PlatformService,
       complianceService: {} as ComplianceService,
+      redis: redisStub(),
+      rateLimitRedis: redisStub(),
       platformCompanyId: null,
     },
   });
@@ -534,6 +562,32 @@ describe('openapi document', () => {
       'POST /api/v1/safety/actions/{id}/verify',
       'POST /api/v1/safety/actions/{id}/close',
       'POST /api/v1/safety/actions/{id}/escalate',
+      'POST /api/v1/safety/record-types',
+      'GET /api/v1/safety/record-types',
+      'GET /api/v1/safety/record-types/submittable',
+      'GET /api/v1/safety/record-types/{id}',
+      'PATCH /api/v1/safety/record-types/{id}',
+      'POST /api/v1/safety/record-types/{id}/publish',
+      'POST /api/v1/safety/record-types/{id}/retire',
+      'POST /api/v1/safety/records',
+      'GET /api/v1/safety/records',
+      'GET /api/v1/safety/records/missing',
+      'GET /api/v1/safety/records/{id}',
+      'PATCH /api/v1/safety/records/{id}',
+      'POST /api/v1/safety/records/{id}/documents',
+      'POST /api/v1/safety/records/{id}/submit',
+      'POST /api/v1/safety/records/{id}/resubmit',
+      'POST /api/v1/safety/records/{id}/acknowledge',
+      'POST /api/v1/safety/records/{id}/assign-action',
+      'POST /api/v1/safety/records/{id}/return',
+      'POST /api/v1/safety/records/{id}/accept',
+      'GET /api/v1/safety/records/{id}/events',
+      'GET /api/v1/safety/records/{id}/submissions',
+      'GET /api/v1/safety/records/{id}/submissions/{revision}',
+      'POST /api/v1/safety/record-requirements',
+      'GET /api/v1/safety/record-requirements',
+      'PATCH /api/v1/safety/record-requirements/{id}/close',
+      'GET /api/v1/safety/records/{id}/documents/{documentId}',
       'POST /api/v1/tvt/schedules',
       'GET /api/v1/tvt/schedules',
       'GET /api/v1/tvt/schedules/{id}',

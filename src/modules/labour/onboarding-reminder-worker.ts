@@ -223,10 +223,15 @@ export class OnboardingReminderWorker {
 
 export const onboardingReminderWorkerPlugin = fp(
   async (app: FastifyInstance, opts: { worker: OnboardingReminderWorker }) => {
+    // Same lifecycle gate as the notification/attendance relay workers:
+    // NOTIFICATIONS_WORKER 'on', or 'auto' in production. Before this the
+    // worker started in every non-test boot, which made it impossible to
+    // build a production-shaped app without live queue infrastructure.
+    const mode = app.config.NOTIFICATIONS_WORKER;
+    const enabled = mode === 'on' || (mode === 'auto' && app.config.NODE_ENV === 'production');
+    if (!enabled) return;
     app.addHook('onReady', async () => {
-      if (app.config.NODE_ENV !== 'test') {
-        await opts.worker.start();
-      }
+      await opts.worker.start();
     });
     app.addHook('onClose', async () => {
       await opts.worker.close();

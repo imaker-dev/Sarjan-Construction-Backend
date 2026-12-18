@@ -93,6 +93,12 @@ export const PERMISSIONS = [
   'SAFETY_HAZARD_RESPOND',
   'SAFETY_HAZARD_MANAGE',
   'SAFETY_HAZARD_REVIEW',
+  // Daily site safety record API keys — separate from the SAFETY_RECORD_*
+  // operation-catalogue keys (submit ≠ view ≠ review ≠ verify ≠ configure).
+  'SAFETY_RECORD_CREATE',
+  'SAFETY_RECORD_READ',
+  'SAFETY_RECORD_REVIEW',
+  'SAFETY_RECORD_CONFIGURE',
   'WORK_SCHEDULE_READ',
   'WORK_SCHEDULE_MANAGE',
   'LEAVE_APPLY',

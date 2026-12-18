@@ -43,6 +43,7 @@ async function makeApp() {
     unreadCount,
     issueTicket,
     revalidate: vi.fn().mockResolvedValue(true),
+    registerAccessRevalidator: vi.fn(),
   } as unknown as NotificationService;
   const authService = {
     buildActorContext: async () =>

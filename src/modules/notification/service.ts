@@ -142,28 +142,84 @@ const TITLES: Record<string, (s: Record<string, string>) => string> = {
   // emitter sends; descriptions/GPS/notes/linked-person data never reach here.
   SAFETY_HAZARD_SUBMITTED: (s) => `Hazard reported: ${s.hazardTitle ?? 'safety hazard'}`,
   SAFETY_HAZARD_ACCEPTED: (s) => `Hazard claimed: ${s.hazardTitle ?? 'safety hazard'}`,
-  SAFETY_HAZARD_ASSIGNED: (s) => `Hazard assigned to a responder: ${s.hazardTitle ?? 'safety hazard'}`,
+  SAFETY_HAZARD_ASSIGNED: (s) =>
+    `Hazard assigned to a responder: ${s.hazardTitle ?? 'safety hazard'}`,
   SAFETY_HAZARD_PROGRESS: (s) => `Hazard work started: ${s.hazardTitle ?? 'safety hazard'}`,
   SAFETY_HAZARD_RESOLUTION_SUBMITTED: (s) =>
     `Hazard resolution submitted: ${s.hazardTitle ?? 'safety hazard'}`,
   SAFETY_HAZARD_RETURNED: (s) => `Hazard resolution returned: ${s.hazardTitle ?? 'safety hazard'}`,
   SAFETY_HAZARD_CLOSED: (s) => `Hazard closed: ${s.hazardTitle ?? 'safety hazard'}`,
   SAFETY_HAZARD_REOPENED: (s) => `Hazard reopened: ${s.hazardTitle ?? 'safety hazard'}`,
+  // Daily site safety records — summary carries status/workDate only, never
+  // checklist values or free-text observations.
+  SAFETY_RECORD_SUBMITTED: (s) => `Daily safety record submitted (${s.workDate ?? ''})`.trim(),
+  SAFETY_RECORD_ACKNOWLEDGED: (s) =>
+    `Daily safety record under review (${s.workDate ?? ''})`.trim(),
+  SAFETY_RECORD_ACTION_ASSIGNED: (s) =>
+    `Corrective action assigned on daily safety record (${s.workDate ?? ''})`.trim(),
+  SAFETY_RECORD_RETURNED: (s) =>
+    `Daily safety record returned for correction (${s.workDate ?? ''})`.trim(),
+  SAFETY_RECORD_RESUBMITTED: (s) => `Daily safety record resubmitted (${s.workDate ?? ''})`.trim(),
+  SAFETY_RECORD_ACCEPTED: (s) => `Daily safety record accepted (${s.workDate ?? ''})`.trim(),
 };
 
 function titleFor(eventType: string, summary: Record<string, string>): string {
   return (TITLES[eventType] ?? (() => eventType))(summary);
 }
 
+/** Delivery-time access revalidation — registered per aggregateType by the
+ *  owning domain service. Returning false drops the recipient entirely: no
+ *  inbox row, no email intent, no realtime frame. This closes the revocation
+ *  window between event emission and relay delivery. */
+export type NotificationAccessRevalidator = (
+  companyId: string,
+  aggregateId: string,
+  recipientPrincipalId: string,
+) => Promise<boolean>;
+
 export class NotificationService {
   private readonly now: () => Date;
   private readonly batchSize: number;
   private readonly leaseMs: number;
+  private readonly accessRevalidators = new Map<string, NotificationAccessRevalidator>();
 
   constructor(private readonly deps: NotificationServiceDeps) {
     this.now = deps.now ?? (() => new Date());
     this.batchSize = deps.batchSize ?? 50;
     this.leaseMs = deps.leaseMs ?? 5 * 60_000;
+  }
+
+  /** Register a delivery-time revalidator for one aggregateType. Read per
+   *  batch, so registration order against worker startup does not matter. */
+  registerAccessRevalidator(
+    aggregateType: string,
+    revalidator: NotificationAccessRevalidator,
+  ): void {
+    this.accessRevalidators.set(aggregateType, revalidator);
+  }
+
+  /** Recipients who still hold access right now — fail-closed: a revalidator
+   *  error treats the recipient as revoked (never deliver on doubt). */
+  private async filterRevalidated(
+    aggregateType: string,
+    companyId: string,
+    aggregateId: string,
+    recipientIds: string[],
+  ): Promise<Set<string>> {
+    const revalidator = this.accessRevalidators.get(aggregateType);
+    if (revalidator === undefined || recipientIds.length === 0) {
+      return new Set(recipientIds);
+    }
+    const verdicts = await Promise.all(
+      recipientIds.map(async (rid) => {
+        try {
+          return (await revalidator(companyId, aggregateId, rid)) ? rid : null;
+        } catch {
+          return null;
+        }
+      }),
+    );
+    return new Set(verdicts.filter((v): v is string => v !== null));
   }
 
   // ------------------------------------------------------------ REST surface
@@ -319,7 +375,16 @@ export class NotificationService {
             titles?: Record<string, string>;
             emails?: Record<string, { subject: string; bodyText: string; appPath?: string }>;
           };
-          const recipients = new Set(payload.recipientPrincipalIds ?? []);
+          // Delivery-time revalidation — emit-time eligibility is necessary
+          // but not sufficient: membership, leadership, and audience can be
+          // revoked while the event waits in the outbox. Aggregates without a
+          // registered revalidator deliver exactly as before.
+          const recipients = await this.filterRevalidated(
+            ev.aggregateType,
+            ev.companyId,
+            ev.aggregateId,
+            payload.recipientPrincipalIds ?? [],
+          );
           const summary = payload.summary ?? {};
           const sharedTitle = titleFor(ev.eventType, summary);
           await repos.notifications.createManySkipping(
@@ -337,7 +402,9 @@ export class NotificationService {
           // notification can never lose its email, and dedupe keys make
           // outbox replays idempotent. Recipients without a verified
           // (EMAIL-type) loginId are recorded SKIPPED, never sent.
-          const emailRecipients = Object.keys(payload.emails ?? {});
+          const emailRecipients = Object.keys(payload.emails ?? {}).filter((rid) =>
+            recipients.has(rid),
+          );
           if (emailRecipients.length > 0) {
             const verified = await repos.principals.findVerifiedEmailAddresses(emailRecipients);
             await repos.emailDeliveries.createManySkipping(

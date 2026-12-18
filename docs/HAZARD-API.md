@@ -44,8 +44,11 @@ read is filtered by the SQL audience predicate + site/tenant boundary.
    Safety-department members (`POST /api/v1/role-assignments` or employee
    access UI). Grant dies automatically when the member leaves the dept or
    moves site.
-4. Evidence documents uploaded and `AVAILABLE` at site scope
-   (`POST /api/v1/documents`) — pass their ids in `documentIds`.
+4. Evidence documents uploaded and `AVAILABLE` at site scope — multipart via
+   `POST /api/v1/org/sites/{siteId}/documents/upload` (auto-approved; there
+   is no standalone `/api/v1/documents` endpoint — see
+   docs/DOCUMENT-UPLOAD-API.md). Pass the returned `documentId` values in
+   `documentIds`.
 
 ---
 

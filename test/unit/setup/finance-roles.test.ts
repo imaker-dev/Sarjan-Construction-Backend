@@ -125,11 +125,18 @@ describe('Finance permission provisioning', () => {
 });
 
 describe('Safety reviewer template', () => {
-  it('SAFETY_REVIEWER exists, is SITE-scoped, and holds exactly read+respond+review', () => {
+  it('SAFETY_REVIEWER exists, is SITE-scoped, and holds exactly the hazard+record review set', () => {
     const tpl = template('SAFETY_REVIEWER');
     expect(tpl.scopeShape).toBe('SITE');
     expect(new Set(tpl.permissions)).toEqual(
-      new Set(['SAFETY_HAZARD_READ', 'SAFETY_HAZARD_RESPOND', 'SAFETY_HAZARD_REVIEW']),
+      new Set([
+        'SAFETY_HAZARD_READ',
+        'SAFETY_HAZARD_RESPOND',
+        'SAFETY_HAZARD_REVIEW',
+        'SAFETY_RECORD_CREATE',
+        'SAFETY_RECORD_READ',
+        'SAFETY_RECORD_REVIEW',
+      ]),
     );
   });
 

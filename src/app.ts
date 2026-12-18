@@ -84,6 +84,8 @@ import { walletRoutes } from './modules/wallet/routes.js';
 import { WalletService } from './modules/wallet/service.js';
 import { PrismaWalletUnitOfWork } from './modules/wallet/repository.js';
 import { safetyRoutes } from './modules/safety/routes.js';
+import { safetyRecordRoutes } from './modules/safety/records/routes.js';
+import { SafetyRecordService } from './modules/safety/records/service.js';
 import { SafetyService } from './modules/safety/service.js';
 import { PrismaSafetyUnitOfWork } from './modules/safety/repository.js';
 import { tvtRoutes } from './modules/tvt/routes.js';
@@ -1216,6 +1218,7 @@ export interface BuildAppOptions {
     financeService?: FinanceService;
     walletService?: WalletService;
     safetyService?: SafetyService;
+    safetyRecordService?: SafetyRecordService;
     tvtService?: TvtService;
     labourService?: LabourService;
     employeeDocumentService?: EmployeeDocumentService;
@@ -1224,6 +1227,17 @@ export interface BuildAppOptions {
     delegationService?: DelegationService;
     departmentService?: DepartmentService;
     auditService?: AuditService;
+    // Test seam: replace the production rate-limit Redis client. Production
+    // behavior is unchanged when absent — the real client is duplicated from
+    // app.redis and connected eagerly at boot (fail-closed). Tests inject a
+    // connectable stub so production route-exposure checks stay deterministic
+    // without a live Redis server.
+    rateLimitRedis?: import('ioredis').Redis;
+    // Test seam: replace the base Redis client entirely. Production is
+    // unchanged when absent — the real client connects eagerly at boot
+    // (fail-closed). Tests inject a connectable stub so production-mode
+    // route checks never depend on a developer's live Redis server.
+    redis?: import('ioredis').Redis;
     // Test hook: inject the sentinel platform-company id (null = none).
     platformCompanyId?: string | null;
   };
@@ -1260,7 +1274,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   await app.register(multipartPlugin);
   await app.register(errorHandlerPlugin);
   await app.register(prismaPlugin);
-  await app.register(redisPlugin);
+  await app.register(redisPlugin, { client: opts.services?.redis });
   await app.register(cors, {
     origin: true,
     credentials: true,
@@ -1278,7 +1292,8 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   // dedicated client connects eagerly and queues nothing offline, so a dead
   // Redis surfaces as an error, never a silent per-process fallback). The
   // in-memory store is acceptable for dev/test only.
-  const rateLimitRedis = nodeEnv === 'production' ? app.redis.duplicate() : undefined;
+  const rateLimitRedis =
+    nodeEnv === 'production' ? (opts.services?.rateLimitRedis ?? app.redis.duplicate()) : undefined;
   if (rateLimitRedis !== undefined) {
     rateLimitRedis.on('error', (err: unknown) => {
       app.log.error({ err }, 'rate-limit redis error');
@@ -1891,6 +1906,21 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
       documentService,
     );
   await app.register(safetyRoutes(safetyService), { prefix: '/api/v1' });
+  const safetyRecordService =
+    services.safetyRecordService ??
+    new SafetyRecordService(
+      new PrismaSafetyUnitOfWork(app.prisma),
+      (companyId, employeeId) => opAssignment.getEffectiveOperations(companyId, employeeId),
+      documentService,
+    );
+  // Delivery-time revocation guard: a recipient who lost boundary/audience/
+  // leadership since the record event was emitted never receives the pending
+  // inbox row, realtime frame, or email intent. Detail/evidence APIs already
+  // revalidate live; this closes the outbox delay window.
+  notificationService.registerAccessRevalidator('SAFETY_RECORD', (companyId, recordId, pid) =>
+    safetyRecordService.canPrincipalAccessRecord(companyId, recordId, pid),
+  );
+  await app.register(safetyRecordRoutes(safetyRecordService), { prefix: '/api/v1' });
   const labourService =
     services.labourService ??
     new LabourService(

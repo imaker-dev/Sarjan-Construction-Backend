@@ -800,3 +800,237 @@ repeat notes.
 - Overdue/escalation: no company/site-configurable hazard SLA exists in the
   schema. Escalation sweeps are intentionally deferred to a later
   configuration-backed slice.
+
+## 12. Daily site safety records
+
+Company-configured daily record types (descriptor-driven), submission/review
+workflow, immutable submission revisions, effective-dated requirement windows,
+and the missing-record report. Base path `/api/v1`.
+
+### 12.1 Lifecycle
+
+```
+DRAFT --submit--> SUBMITTED --acknowledge--> UNDER_REVIEW --accept--> ACCEPTED (terminal/closed)
+                     |  ^                        |
+                     |  |                        +--return--> RETURNED --resubmit--+
+                     +-----------return----------+            (resubmit re-enters SUBMITTED)
+```
+
+`ACCEPTED` is the terminal "closed" state — the API uses one name everywhere.
+Actions:
+
+| Action          | From                   | Actor requirement                                                                                 | Notes                                                                         |
+| --------------- | ---------------------- | ------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| create/edit     | — (DRAFT), RETURNED    | `SAFETY_RECORD_CREATE` perm + `SAFETY_RECORD_SUBMIT` op, site-bound                               | Idempotency-keyed create; values optional until submit                        |
+| submit/resubmit | DRAFT, RETURNED        | the submitter                                                                                     | Validates descriptor values; cuts an immutable submission revision            |
+| acknowledge     | SUBMITTED              | `SAFETY_RECORD_REVIEW` op or PI/PD leadership in boundary                                         | Operational receipt only — **never** counts as formal verification            |
+| assign-action   | SUBMITTED/UNDER_REVIEW | same review seat                                                                                  | Assignee must be ACTIVE and bound to the record site; assignment ≠ completion |
+| return          | SUBMITTED/UNDER_REVIEW | same review seat                                                                                  | Mandatory reason; record re-enters edit                                       |
+| accept          | SUBMITTED/UNDER_REVIEW | `SAFETY_RECORD_REVIEW`, plus `SAFETY_RECORD_VERIFY` when the **pinned** type revision requires it | SoD: the submitter can never accept their own record                          |
+
+All transitions require `expectedVersion` (optimistic concurrency) and write
+state + immutable `SafetyRecordEvent` + audit + outbox in one transaction.
+
+### 12.2 Submission revisions (immutable)
+
+Every submit/resubmit inserts a `SafetyRecordSubmission` row — a frozen copy
+of the submitted values, evidence document ids, audience, relevant metadata,
+the pinned `(recordTypeId, recordTypeRevision)` and its pinned
+`requireSafetyVerification`, plus submitter + timestamp. Edits after a return
+never rewrite earlier revisions; resubmission creates the next revision.
+Review decision events (`ACKNOWLEDGED`, `ACTION_ASSIGNED`, `RETURNED`,
+`ACCEPTED`) carry the `submissionRevision` they acted on. The optimistic
+`version` counter is unrelated to revision numbers.
+
+```
+GET /safety/records/{id}/submissions            → revision list (values + metadata)
+GET /safety/records/{id}/submissions/{revision} → one revision + its review decisions
+```
+
+Both are visibility-gated exactly like the record detail. Historical evidence
+stays downloadable while it is linked to the record **or** frozen into any
+submission revision; the Document service still enforces AVAILABLE/quarantine
+at stream time for everyone, and every download is audited.
+
+### 12.3 Pinned review contract
+
+A record pins `(recordTypeId, recordTypeRevision)` at creation. Publish copies
+the descriptor **and** `requireSafetyVerification` into the immutable
+`SafetyRecordTypeVersion`; accept/verify reads the pinned row, never the
+mutable type. Editing, re-publishing, or retiring a type therefore cannot
+weaken the review requirements of an existing submission. ACTIVE types may be
+edited: the edit becomes the next revision on publish; existing pins are
+untouched.
+
+### 12.4 Audience and read isolation
+
+API permission keys (`SAFETY_RECORD_READ` etc.) only open the API surface —
+they never bypass row visibility. Row access, applied uniformly to detail,
+list (before pagination), events, submissions, evidence downloads and the
+missing report:
+
+1. **Boundary first**: the record's site or project must be inside the
+   caller's current boundary (site bindings, department scopes, PI/PD project
+   assignments incl. child sites). Sibling projects, unrelated sites and other
+   companies are uniform 404s.
+2. **Audience second** — unless the reader is privileged. Non-privileged
+   readers see a row only when: audience is SITE (default); they are the
+   submitter; they are the corrective-action assignee; they are a member of
+   the DEPARTMENT audience; or they are a pinned EMPLOYEES target.
+3. **Privileged readers** (within boundary only): PI/PD leadership, or holders
+   of `SAFETY_RECORD_VIEW` / `SAFETY_RECORD_REVIEW` / `SAFETY_RECORD_VERIFY`
+   operations. Quarantine and AVAILABLE checks apply to everyone including
+   leadership. **Personnel documents are structurally excluded** (see §12.8):
+   a document linked to the employee- or contractor-document surface can
+   never become record evidence, so record visibility can never bypass the
+   personnel authorization surface for identity/medical/verification files.
+
+**Transfer/deactivation policy (explicit)**: access follows the _current_
+organizational binding. After a site transfer the boundary no longer covers
+the record — even the submitter and the corrective-action assignee lose read
+access on the next request. Deactivation empties the boundary entirely. PI/PD
+access ends when the project assignment ends. This mirrors the reviewed
+hazard contract.
+
+Notification recipients are re-resolved live at emit time from the same
+scope sources. In addition, access is **revalidated at delivery time**: when
+the relay delivers a pending outbox event, any recipient who has since lost
+boundary/audience/leadership access receives nothing — no inbox row, no
+realtime frame, no email intent (fail-closed on lookup errors). Detail and
+evidence APIs independently revalidate live on every request. Payloads carry
+only ids/status/type-key, so even a delivered notification is a refresh
+signal — the client must re-fetch and pass current authorization.
+
+**Retention policy (explicit):** a notification row already written before
+revocation is _not_ recalled — historical inbox rows remain visible in the
+recipient's inbox as a record that the event once concerned them, but the
+linked record itself returns 404/403 on access. Email already sent cannot be
+recalled by design; this is why payloads are kept minimal.
+
+### 12.5 Operation provisioning
+
+Catalogue entries (seeded by the migration): `SAFETY_RECORD_SUBMIT`
+(inheritable field op — auto-seeds into new SAFETY-category departments,
+mirroring `SAFETY_HAZARD_REPORT`), `SAFETY_RECORD_VIEW` and
+`SAFETY_RECORD_REVIEW` (non-inheritable/semi-inheritable seats enabled
+explicitly per department), `SAFETY_RECORD_VERIFY` (sensitive — requires
+explicit dept enablement + direct grant, never inherited),
+`SAFETY_RECORD_CONFIGURE` (company-scope administration). Enabling/granting
+uses the existing department-operation and employee-operation routes of §3/§4
+— there is no separate provisioning path.
+
+**Deployment provisioning for existing installations.** New PROJECT/SITE
+departments seed `SAFETY_RECORD_SUBMIT`/`SAFETY_RECORD_REVIEW` automatically
+at creation. Departments that existed before this milestone do not — after
+`npm run db:migrate:deploy`, run `npm run db:reconcile` (idempotent,
+additive-only): it provisions the `SAFETY_RECORD_*` API permission keys onto
+owner/admin role templates and backfills the two non-sensitive inheritable
+field ops onto existing ACTIVE SAFETY-category departments (TVT-backfill
+precedent). `SAFETY_RECORD_VIEW`/`VERIFY` are never backfilled — they remain
+explicit per-department/per-employee grants by design.
+
+### 12.6 Requirement windows + the missing-record report
+
+An ACTIVE record type is **never** automatically required anywhere. The
+authoritative expectation source is `SafetyRecordRequirement` — an
+effective-dated, site/type-specific window:
+
+```
+POST   /safety/record-requirements              {siteId, recordTypeId, effectiveFrom, effectiveTo?}   (CONFIGURE)
+GET    /safety/record-requirements?siteId=      list windows                                          (READ)
+PATCH  /safety/record-requirements/{id}/close   {effectiveTo} — once only                             (CONFIGURE)
+```
+
+Windows are append-only and non-overlapping per (site, type); `effectiveFrom`
+is never editable and `close` may happen exactly once, so configuration
+changes cannot rewrite historical expectations. Dates are local site dates
+(`yyyy-mm-dd`). **Bounds are inclusive-inclusive** `[effectiveFrom, effectiveTo]`:
+a window covers a date when `effectiveFrom <= date` and (open or `effectiveTo >= date`).
+The non-overlap guarantee is enforced at the database level (exclusion
+constraint on the date range), so even concurrent creates cannot establish
+overlapping windows — the loser receives 409. Closing an already-closed
+window is a consistent conflict, never a silent rewrite. **Closing is
+non-retroactive**: `effectiveTo` must be the current site-local date or
+later — a past date is rejected (422), so dates that were already expected
+can never become unconfigured in hindsight. Every close is audit-logged.
+
+```
+GET /safety/records/missing?siteId=&date=
+→ { configured: false, expectations: [] }                       when no window covers the date
+→ { configured: true, expectations: [ { recordTypeId, key, name, state, recordId? } ] }
+```
+
+Per expected type, exactly one state: `SUBMITTED` (in review or accepted —
+multiple submissions collapse to the earliest), `RETURNED_PENDING` (submitted
+but returned, awaiting correction — deliberately distinct from never
+submitted), or `MISSING`. Drafts never satisfy an expectation. The report is
+a management surface: it requires the boundary plus a privileged/review seat.
+
+### 12.7 Idempotency
+
+Create is keyed on `(companyId, idempotencyKey)` with a semantic payload
+fingerprint (canonical JSON, SHA-256). Same key + same payload replays the
+original record with no duplicated side effects; same key + different payload
+is `409 IDEMPOTENCY_CONFLICT`. The database unique constraint is the final
+concurrency guard — two racing creates yield exactly one row, one CREATED
+event, one audit entry.
+
+### 12.8 Evidence rules
+
+- Evidence is always an existing platform `Document` — upload once via the
+  document API, then attach by id. Maximum 20 distinct files per record in
+  total (not per request); re-attaching an already-linked id is a no-op.
+- Attachment is possible only in DRAFT/RETURNED, same-company, AVAILABLE,
+  and in the record's site/project scope. Post-submission edits can never
+  alter an already-reviewed revision — the revision froze its own copy.
+- **Personnel documents are structurally excluded**: a document linked to
+  the employee-document or contractor-document surface (identity, medical,
+  bank, verification categories) can never be attached as record evidence —
+  the exclusion keys on the database linkage, not filenames or labels.
+  Evidence must be uploaded as a site/project-scoped document in its own
+  right. The rejection surfaces as the same uniform validation error, so
+  probing reveals nothing about which sensitive documents exist.
+- `relatedHazardIds` / `relatedInspectionIds` are validated server-side:
+  same-company and belonging to the record's site.
+
+### 12.9 End-to-end example — upload → draft → attach → submit → review → return → resubmit → accept
+
+```bash
+# 1. Safety user uploads a photo at site scope — multipart, auto-approved
+#    (AVAILABLE immediately). NOTE: there is no standalone /api/v1/documents
+#    endpoint; uploads go through the site/project register surface. Full
+#    upload reference incl. PI/PD flows: docs/DOCUMENT-UPLOAD-API.md
+curl -X POST /api/v1/org/sites/$SITE/documents/upload \
+  -F file=@photo.jpg -F documentType=SITE_PHOTO -F title="Walkthrough photo"
+#    → 201 — capture the "documentId" field as DOC
+
+# 2. Create the draft (values optional here)
+curl -X POST /api/v1/safety/records -d '{
+  "siteId": "'$SITE'", "recordTypeKey": "daily-walk", "workDate": "2026-12-20",
+  "shiftKey": "general", "zone": "Tower B",
+  "idempotencyKey": "client-uuid-7"
+}'                                   → { "id": "REC", "version": 0, "status": "DRAFT" }
+
+# 3. Attach evidence (≤20 total; re-attach is a no-op)
+curl -X POST /api/v1/safety/records/REC/documents -d '{"documentIds":["DOC"],"expectedVersion":0}'
+
+# 4. Fill answers + submit — revision 1 is cut immutably
+curl -X PATCH /api/v1/safety/records/REC -d '{"values":{"housekeeping_ok":true},"expectedVersion":1}'
+curl -X POST /api/v1/safety/records/REC/submit -d '{"expectedVersion":2}'
+
+# 5. PI/PD acknowledges (operational) then returns with a mandatory reason
+curl -X POST /api/v1/safety/records/REC/acknowledge -d '{"expectedVersion":3}'
+curl -X POST /api/v1/safety/records/REC/return -d '{"reason":"photo unclear","expectedVersion":4}'
+
+# 6. Submitter corrects + resubmits — revision 2; revision 1 is never rewritten
+curl -X PATCH /api/v1/safety/records/REC -d '{"values":{"housekeeping_ok":true,"observations":"fixed"},"expectedVersion":5}'
+curl -X POST /api/v1/safety/records/REC/resubmit -d '{"expectedVersion":6}'
+
+# 7. Designated Safety reviewer accepts (VERIFY op when the pinned revision requires it)
+curl -X POST /api/v1/safety/records/REC/accept -d '{"expectedVersion":7}'   → status ACCEPTED (terminal)
+
+# Inspect the immutable history at any time:
+curl /api/v1/safety/records/REC/submissions        # both revisions
+curl /api/v1/safety/records/REC/submissions/1      # revision 1 + its RETURNED decision
+curl /api/v1/safety/records/REC/events             # full timeline
+```

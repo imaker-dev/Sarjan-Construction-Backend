@@ -207,6 +207,9 @@ export interface CreateCapaRecord {
 export interface SafetyRepos {
   sites: {
     findById(companyId: string, siteId: string): Promise<{ id: string; projectId: string } | null>;
+    /** Effective IANA timezone for a site: site override, else the project
+     *  timezone (required on Project). Null when the site does not exist. */
+    findTimezone(companyId: string, siteId: string, projectId: string): Promise<string | null>;
   };
   employees: {
     findByPrincipal(companyId: string, principalId: string): Promise<{ id: string } | null>;
@@ -389,4 +392,312 @@ export interface SafetyRepos {
 
 export interface SafetyUnitOfWork {
   run<T>(fn: (repos: SafetyRepos) => Promise<T>): Promise<T>;
+}
+
+// ---------------------------------------------------------------------------
+// Daily site safety records — operation keys (seeded in migration
+// 20270203000000_safety_daily_records; never invent keys ad hoc).
+export const OP_SAFETY_RECORD_SUBMIT = 'SAFETY_RECORD_SUBMIT';
+export const OP_SAFETY_RECORD_VIEW = 'SAFETY_RECORD_VIEW';
+export const OP_SAFETY_RECORD_REVIEW = 'SAFETY_RECORD_REVIEW';
+export const OP_SAFETY_RECORD_VERIFY = 'SAFETY_RECORD_VERIFY';
+export const OP_SAFETY_RECORD_CONFIGURE = 'SAFETY_RECORD_CONFIGURE';
+
+import type {
+  SafetyRecord,
+  SafetyRecordDocument,
+  SafetyRecordEvent as PrismaSafetyRecordEvent,
+  SafetyRecordSubmission,
+  SafetyRecordRequirement,
+  SafetyRecordType,
+  SafetyRecordTypeVersion,
+} from '@prisma/client';
+
+export type {
+  SafetyRecord,
+  SafetyRecordDocument,
+  SafetyRecordType,
+  SafetyRecordTypeVersion,
+  SafetyRecordSubmission,
+  SafetyRecordRequirement,
+};
+export type { SafetyRecordStatus, SafetyRecordTypeStatus } from '@prisma/client';
+
+export type SafetyRecordEventType =
+  | 'CREATED'
+  | 'UPDATED'
+  | 'DOCUMENTS_ATTACHED'
+  | 'SUBMITTED'
+  | 'ACKNOWLEDGED'
+  | 'ACTION_ASSIGNED'
+  | 'RETURNED'
+  | 'RESUBMITTED'
+  | 'ACCEPTED';
+
+export type SafetyRecordEvent = PrismaSafetyRecordEvent;
+
+export interface RecordAudienceSpec {
+  mode: SafetyHazardAudience;
+  departmentId?: string; // required when mode = DEPARTMENT — the TARGET dept
+  employeeIds?: string[]; // required when mode = EMPLOYEES
+}
+
+export interface CreateRecordTypeInput {
+  companyId: string;
+  key: string;
+  name: string;
+  description?: string;
+  descriptor: unknown;
+  requireSafetyVerification: boolean;
+}
+
+export interface CreateSafetyRecordInput {
+  companyId: string;
+  projectId: string;
+  siteId: string;
+  recordTypeId: string;
+  recordTypeRevision: number;
+  workDate: string; // yyyy-mm-dd — @db.Date column
+  timezone: string;
+  shiftKey?: string;
+  reportingDepartmentId?: string;
+  contractorId?: string;
+  zone?: string;
+  floor?: string;
+  workActivity?: string;
+  audienceMode: SafetyHazardAudience;
+  audienceDepartmentId?: string;
+  values?: Record<string, unknown>;
+  submittedByPrincipalId: string;
+  submittedByEmployeeId?: string;
+  relatedHazardIds: string[];
+  relatedInspectionIds: string[];
+  idempotencyKey: string;
+  /** sha256 hex of the canonical create payload — replay mismatch = conflict. */
+  idempotencyFingerprint: string;
+}
+
+export interface CreateRecordSubmissionInput {
+  companyId: string;
+  recordId: string;
+  revision: number;
+  recordTypeId: string;
+  recordTypeRevision: number;
+  requireSafetyVerification: boolean;
+  values: Record<string, unknown>;
+  documentIds: string[];
+  audienceMode: SafetyHazardAudience;
+  audienceDepartmentId?: string;
+  audienceEmployeeIds: string[];
+  shiftKey?: string;
+  reportingDepartmentId?: string;
+  contractorId?: string;
+  zone?: string;
+  floor?: string;
+  workActivity?: string;
+  relatedHazardIds: string[];
+  relatedInspectionIds: string[];
+  submittedByPrincipalId: string;
+  submittedByEmployeeId?: string;
+  submittedAt: Date;
+}
+
+export interface CreateRecordRequirementInput {
+  companyId: string;
+  siteId: string;
+  recordTypeId: string;
+  effectiveFrom: string; // yyyy-mm-dd
+  effectiveTo?: string;
+  createdByPrincipalId: string;
+}
+
+export interface SafetyRecordListFilter {
+  siteId?: string;
+  projectId?: string;
+  recordTypeId?: string;
+  workDate?: string; // exact local date yyyy-mm-dd
+  workDateFrom?: string;
+  workDateTo?: string;
+  status?: string;
+  reportingDepartmentId?: string;
+  contractorId?: string;
+  actionAssigneeEmployeeId?: string;
+  allowedProjectIds?: readonly string[];
+  allowedSiteIds?: readonly string[];
+  /** Same audience composition as hazards — SQL-level, never post-paginated. */
+  privilegedReader?: boolean;
+  visibleForPrincipalId?: string;
+  visibleForEmployeeId?: string | null;
+  visibleAudienceDeptIds?: readonly string[];
+  cursor?: string;
+  limit: number;
+}
+
+export interface SafetyRecordTypeListFilter {
+  status?: string;
+  cursor?: string;
+  limit: number;
+}
+
+export interface SafetyRecordReposExtension {
+  recordTypes: {
+    create(data: CreateRecordTypeInput & { status: 'DRAFT' }): Promise<SafetyRecordType>;
+    findById(companyId: string, id: string): Promise<SafetyRecordType | null>;
+    list(
+      companyId: string,
+      filter: SafetyRecordTypeListFilter,
+    ): Promise<SafetyPage<SafetyRecordType>>;
+    updateIfVersion(
+      companyId: string,
+      id: string,
+      expectedVersion: number,
+      data: Record<string, unknown>,
+    ): Promise<SafetyRecordType | null>;
+  };
+  recordTypeVersions: {
+    create(data: {
+      companyId: string;
+      recordTypeId: string;
+      revision: number;
+      descriptor: unknown;
+      requireSafetyVerification: boolean;
+      publishedByPrincipalId: string;
+    }): Promise<SafetyRecordTypeVersion>;
+    findPinned(
+      companyId: string,
+      recordTypeId: string,
+      revision: number,
+    ): Promise<SafetyRecordTypeVersion | null>;
+  };
+  recordSubmissions: {
+    create(data: CreateRecordSubmissionInput): Promise<SafetyRecordSubmission>;
+    listForRecord(companyId: string, recordId: string): Promise<SafetyRecordSubmission[]>;
+    findByRevision(
+      companyId: string,
+      recordId: string,
+      revision: number,
+    ): Promise<SafetyRecordSubmission | null>;
+    /** True when ANY submission revision of the record references the document —
+     *  historical evidence stays downloadable while the document itself remains
+     *  AVAILABLE under the Document service's own rules. */
+    anyRevisionContainsDocument(
+      companyId: string,
+      recordId: string,
+      documentId: string,
+    ): Promise<boolean>;
+  };
+  recordRequirements: {
+    create(data: CreateRecordRequirementInput): Promise<SafetyRecordRequirement>;
+    findById(companyId: string, id: string): Promise<SafetyRecordRequirement | null>;
+    listForSite(
+      companyId: string,
+      siteId: string,
+      filter?: { recordTypeId?: string },
+    ): Promise<SafetyRecordRequirement[]>;
+    /** Open or overlapping windows for (site, type) — overlap prevention. */
+    overlapping(
+      companyId: string,
+      siteId: string,
+      recordTypeId: string,
+      effectiveFrom: string,
+      effectiveTo: string | null,
+    ): Promise<SafetyRecordRequirement[]>;
+    /** Windows covering the given local date — the missing-report expectation
+     *  source. One row per (site, type) window. */
+    covering(
+      companyId: string,
+      siteId: string,
+      date: string,
+    ): Promise<SafetyRecordRequirement[]>;
+    /** Close a window exactly once — sets effectiveTo only when currently
+     *  null/open; returns null when already closed or missing. */
+    closeOnce(
+      companyId: string,
+      id: string,
+      effectiveTo: string,
+    ): Promise<SafetyRecordRequirement | null>;
+  };
+  relatedRefs: {
+    /** Same-company hazards that exist AND belong to the record's site —
+     *  related-record linkage never crosses site boundaries. */
+    hazardIdsAtSite(companyId: string, siteId: string, ids: string[]): Promise<Set<string>>;
+    inspectionIdsAtSite(companyId: string, siteId: string, ids: string[]): Promise<Set<string>>;
+  };
+  records: {
+    /** Idempotent on (companyId, idempotencyKey) — a retry of the same key
+     *  returns the originally created row with created=false instead of
+     *  throwing, so the service can skip duplicate events/audit. */
+    create(data: CreateSafetyRecordInput): Promise<{ row: SafetyRecord; created: boolean }>;
+    findById(companyId: string, id: string): Promise<SafetyRecord | null>;
+    list(companyId: string, filter: SafetyRecordListFilter): Promise<SafetyPage<SafetyRecord>>;
+    updateIfVersion(
+      companyId: string,
+      id: string,
+      expectedVersion: number,
+      data: Record<string, unknown>,
+    ): Promise<SafetyRecord | null>;
+    transitionIfVersion(
+      companyId: string,
+      id: string,
+      expectedVersion: number,
+      from: readonly string[],
+      data: Record<string, unknown>,
+    ): Promise<SafetyRecord | null>;
+  };
+  recordTargets: {
+    replaceForRecord(companyId: string, recordId: string, employeeIds: string[]): Promise<void>;
+    employeeIdsFor(companyId: string, recordId: string): Promise<string[]>;
+    employeeIsTarget(
+      companyId: string,
+      employeeId: string,
+      recordIds: string[],
+    ): Promise<Set<string>>;
+  };
+  recordDocuments: {
+    addForRecord(
+      companyId: string,
+      recordId: string,
+      documentIds: string[],
+      attachedByPrincipalId: string,
+    ): Promise<void>;
+    replaceForRecord(
+      companyId: string,
+      recordId: string,
+      documentIds: string[],
+      attachedByPrincipalId: string,
+    ): Promise<void>;
+    documentIdsFor(companyId: string, recordId: string): Promise<string[]>;
+    contains(companyId: string, recordId: string, documentId: string): Promise<boolean>;
+  };
+  recordEvents: {
+    create(data: {
+      companyId: string;
+      recordId: string;
+      type: SafetyRecordEventType;
+      actorPrincipalId: string | null;
+      payload: Record<string, unknown>;
+    }): Promise<SafetyRecordEvent>;
+    list(companyId: string, recordId: string): Promise<SafetyRecordEvent[]>;
+  };
+}
+
+/** Repo surface consumed by the daily-records service — the shared pieces of
+ *  SafetyRepos it needs plus the record-specific extension. Structural
+ *  typing: the production UoW (full SafetyRepos + extension) satisfies this
+ *  without any hazard-side change. */
+export type SafetyRecordServiceRepos = Pick<
+  SafetyRepos,
+  | 'sites'
+  | 'employees'
+  | 'access'
+  | 'departments'
+  | 'documents'
+  | 'contractors'
+  | 'audit'
+  | 'outbox'
+> &
+  SafetyRecordReposExtension;
+
+export interface SafetyRecordUnitOfWork {
+  run<T>(fn: (repos: SafetyRecordServiceRepos) => Promise<T>): Promise<T>;
 }

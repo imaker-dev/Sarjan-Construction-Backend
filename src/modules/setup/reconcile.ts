@@ -35,6 +35,10 @@ export const RECONCILE_KEYS = [
   'SAFETY_HAZARD_RESPOND',
   'SAFETY_HAZARD_MANAGE',
   'SAFETY_HAZARD_REVIEW',
+  'SAFETY_RECORD_CREATE',
+  'SAFETY_RECORD_READ',
+  'SAFETY_RECORD_REVIEW',
+  'SAFETY_RECORD_CONFIGURE',
   'TVT_SESSION_MANAGE',
   'TVT_SESSION_CONDUCT',
   'TVT_ATTENDANCE_RECORD',
@@ -329,4 +333,37 @@ export async function reconcileDefaultLeaveTypes(tx: LeaveReconcileTx): Promise<
     added += res.count;
   }
   return added;
+}
+
+/**
+ * Daily safety record department-op reconcile — existing SAFETY-category
+ * departments created before the records milestone never received the new
+ * field operations (seeding runs only at department creation). Backfills the
+ * non-sensitive leadership-inheritable record ops (SUBMIT/REVIEW) exactly as
+ * the new-department seed does. VIEW stays explicit per department, VERIFY
+ * sensitive (direct grant only), CONFIGURE company-scope. Idempotent —
+ * ON CONFLICT DO NOTHING, audit-free re-runs add nothing. TVT precedent:
+ * prisma/migrations/20261231000000_tvt_safety_ops_backfill.
+ */
+export interface SafetyOpsReconcileTx {
+  $executeRaw(strings: TemplateStringsArray, ...values: unknown[]): Promise<number>;
+}
+
+export async function reconcileSafetyRecordDepartmentOps(
+  tx: SafetyOpsReconcileTx,
+): Promise<number> {
+  return tx.$executeRaw`
+    INSERT INTO "DepartmentOperation" ("id", "companyId", "departmentId", "operationKey")
+    SELECT gen_random_uuid(), d."companyId", d."id", o."key"
+    FROM "Department" d
+    JOIN "OperationCatalogueEntry" o
+      ON o."key" IN ('SAFETY_RECORD_SUBMIT', 'SAFETY_RECORD_REVIEW')
+      AND o."sensitive" = FALSE
+      AND o."leadershipInheritable" = TRUE
+      AND o."domain" = 'SAFETY'
+      AND d."scopeType" = ANY(o."appliesTo")
+    WHERE d."category" = 'SAFETY'
+      AND d."status" = 'ACTIVE'
+      AND d."scopeType" IN ('PROJECT', 'SITE')
+    ON CONFLICT ("companyId", "departmentId", "operationKey") DO NOTHING`;
 }

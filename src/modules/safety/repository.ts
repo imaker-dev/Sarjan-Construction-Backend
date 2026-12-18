@@ -13,6 +13,8 @@ import type {
   SafetyInspectionWithItems,
   SafetyListFilter,
   SafetyPage,
+  SafetyRecordListFilter,
+  SafetyRecordReposExtension,
   SafetyRepos,
   SafetyUnitOfWork,
 } from './types.js';
@@ -73,6 +75,71 @@ function buildScopeWhere(companyId: string, filter: SafetyListFilter): Record<st
   return where;
 }
 
+function buildRecordWhere(
+  companyId: string,
+  filter: SafetyRecordListFilter,
+): Record<string, unknown> {
+  const where: Record<string, unknown> = { companyId };
+  if (filter.siteId !== undefined) where.siteId = filter.siteId;
+  if (filter.projectId !== undefined) where.projectId = filter.projectId;
+  if (filter.recordTypeId !== undefined) where.recordTypeId = filter.recordTypeId;
+  if (filter.status !== undefined) where.status = filter.status;
+  if (filter.reportingDepartmentId !== undefined) {
+    where.reportingDepartmentId = filter.reportingDepartmentId;
+  }
+  if (filter.contractorId !== undefined) where.contractorId = filter.contractorId;
+  if (filter.actionAssigneeEmployeeId !== undefined) {
+    where.actionAssigneeEmployeeId = filter.actionAssigneeEmployeeId;
+  }
+  // workDate is a @db.Date column — compare as UTC-midnight instants.
+  if (filter.workDate !== undefined) {
+    where.workDate = { equals: new Date(filter.workDate + 'T00:00:00.000Z') };
+  } else if (filter.workDateFrom !== undefined || filter.workDateTo !== undefined) {
+    const range: Record<string, Date> = {};
+    if (filter.workDateFrom !== undefined)
+      range.gte = new Date(filter.workDateFrom + 'T00:00:00.000Z');
+    if (filter.workDateTo !== undefined) range.lte = new Date(filter.workDateTo + 'T00:00:00.000Z');
+    where.workDate = range;
+  }
+
+  const orClauses: Record<string, unknown>[] = [];
+  if (filter.allowedProjectIds !== undefined) {
+    orClauses.push({ projectId: { in: [...filter.allowedProjectIds] } });
+  }
+  if (filter.allowedSiteIds !== undefined) {
+    orClauses.push({ siteId: { in: [...filter.allowedSiteIds] } });
+  }
+  if (orClauses.length > 0) {
+    where.OR = orClauses;
+  }
+
+  // Audience visibility — SQL-level, composed BEFORE pagination. Restricted
+  // rows never surface for non-privileged readers.
+  if (filter.privilegedReader === false) {
+    const vis: Record<string, unknown>[] = [{ audienceMode: 'SITE' }];
+    if (filter.visibleForPrincipalId !== undefined) {
+      vis.push({ submittedByPrincipalId: filter.visibleForPrincipalId });
+    }
+    if ((filter.visibleAudienceDeptIds?.length ?? 0) > 0) {
+      vis.push({
+        audienceMode: 'DEPARTMENT',
+        audienceDepartmentId: { in: [...(filter.visibleAudienceDeptIds ?? [])] },
+      });
+    }
+    if (filter.visibleForEmployeeId !== null && filter.visibleForEmployeeId !== undefined) {
+      vis.push({
+        audienceMode: 'EMPLOYEES',
+        targets: { some: { employeeId: filter.visibleForEmployeeId } },
+      });
+      // The corrective-action owner keeps read access — the boundary clause
+      // above still revokes it after a site transfer.
+      vis.push({ actionAssigneeEmployeeId: filter.visibleForEmployeeId });
+    }
+    where.AND = [...((where.AND as unknown[] | undefined) ?? []), { OR: vis }];
+  }
+  return where;
+}
+
 function paginate<T extends { id: string }>(rows: T[], limit: number): SafetyPage<T> {
   const hasMore = rows.length > limit;
   const items = hasMore ? rows.slice(0, limit) : rows;
@@ -80,7 +147,9 @@ function paginate<T extends { id: string }>(rows: T[], limit: number): SafetyPag
   return { items, nextCursor };
 }
 
-export function makeSafetyRepos(tx: Prisma.TransactionClient): SafetyRepos {
+export function makeSafetyRepos(
+  tx: Prisma.TransactionClient,
+): SafetyRepos & SafetyRecordReposExtension {
   return {
     sites: {
       findById: (companyId, siteId) =>
@@ -88,6 +157,14 @@ export function makeSafetyRepos(tx: Prisma.TransactionClient): SafetyRepos {
           where: { id: siteId, companyId },
           select: { id: true, projectId: true },
         }),
+      findTimezone: async (companyId, siteId, projectId) => {
+        const [site, project] = await Promise.all([
+          tx.site.findFirst({ where: { id: siteId, companyId }, select: { timezone: true } }),
+          tx.project.findFirst({ where: { id: projectId, companyId }, select: { timezone: true } }),
+        ]);
+        if (site === null) return null;
+        return site.timezone ?? project?.timezone ?? null;
+      },
     },
     employees: {
       findByPrincipal: (companyId, principalId) =>
@@ -412,6 +489,17 @@ export function makeSafetyRepos(tx: Prisma.TransactionClient): SafetyRepos {
             id: { in: ids },
             status: 'AVAILABLE',
             OR: [{ siteId }, { siteId: null, projectId }, { scopeType: 'COMPANY' }],
+            // Sensitive-evidence boundary: a file that belongs to the
+            // personnel surfaces (employee/contractor documents — identity,
+            // medical, bank, verification categories) is NEVER attachable as
+            // generic safety evidence. Record visibility is not evaluated
+            // under employee-document authorization, so a link would bypass
+            // that surface entirely. Evidence must be uploaded as a site/
+            // project-scoped document in its own right. The failure surfaces
+            // as the same uniform validation error — no category leakage.
+            NOT: {
+              OR: [{ employeeDocuments: { some: {} } }, { contractorDocuments: { some: {} } }],
+            },
           },
           select: { id: true },
         });
@@ -621,6 +709,270 @@ export function makeSafetyRepos(tx: Prisma.TransactionClient): SafetyRepos {
         return tx.safetyCorrectiveAction.findFirst({ where: { id, companyId } });
       },
     },
+    recordTypes: {
+      create: (data) => tx.safetyRecordType.create({ data: data as never }),
+      findById: (companyId, id) => tx.safetyRecordType.findFirst({ where: { id, companyId } }),
+      list: async (companyId, filter) => {
+        const rows = await tx.safetyRecordType.findMany({
+          where: {
+            companyId,
+            ...(filter.status !== undefined ? { status: filter.status as never } : {}),
+          },
+          orderBy: { id: 'asc' },
+          take: filter.limit + 1,
+          ...(filter.cursor !== undefined ? { cursor: { id: filter.cursor }, skip: 1 } : {}),
+        });
+        return paginate(rows, filter.limit);
+      },
+      updateIfVersion: async (companyId, id, expectedVersion, data) => {
+        const res = await tx.safetyRecordType.updateMany({
+          where: { id, companyId, version: expectedVersion },
+          data: { ...data, version: { increment: 1 } },
+        });
+        if (res.count === 0) return null;
+        return tx.safetyRecordType.findFirst({ where: { id, companyId } });
+      },
+    },
+    recordTypeVersions: {
+      create: (data) =>
+        tx.safetyRecordTypeVersion.create({
+          data: { ...data, descriptor: data.descriptor as never },
+        }),
+      findPinned: (companyId, recordTypeId, revision) =>
+        tx.safetyRecordTypeVersion.findFirst({ where: { companyId, recordTypeId, revision } }),
+    },
+    records: {
+      create: async (data) => {
+        // Race-safe idempotency: INSERT ... ON CONFLICT DO NOTHING (via
+        // createMany+skipDuplicates) — never a unique-violation error, which
+        // in PostgreSQL would abort the whole surrounding transaction and
+        // take the events/audit/outbox writes down with it. Exactly one
+        // concurrent creator wins; the loser reads back the winner's row
+        // with created=false inside its own still-valid transaction.
+        const res = await tx.safetyRecord.createMany({
+          data: {
+            ...data,
+            // @db.Date column — Prisma rejects the bare yyyy-mm-dd string;
+            // normalize to the UTC-midnight instant exactly like the filters.
+            workDate: new Date(data.workDate + 'T00:00:00.000Z'),
+            values: (data.values ?? undefined) as never,
+          },
+          skipDuplicates: true,
+        });
+        const row = await tx.safetyRecord.findFirst({
+          where: { companyId: data.companyId, idempotencyKey: data.idempotencyKey },
+        });
+        if (row === null) {
+          throw new Error('safety record insert/readback inconsistency');
+        }
+        return { row, created: res.count > 0 };
+      },
+      findById: (companyId, id) => tx.safetyRecord.findFirst({ where: { id, companyId } }),
+      list: async (companyId, filter) => {
+        const rows = await tx.safetyRecord.findMany({
+          where: buildRecordWhere(companyId, filter),
+          orderBy: { id: 'asc' },
+          take: filter.limit + 1,
+          ...(filter.cursor !== undefined ? { cursor: { id: filter.cursor }, skip: 1 } : {}),
+        });
+        return paginate(rows, filter.limit);
+      },
+      updateIfVersion: async (companyId, id, expectedVersion, data) => {
+        const res = await tx.safetyRecord.updateMany({
+          where: { id, companyId, version: expectedVersion },
+          data: { ...data, version: { increment: 1 } },
+        });
+        if (res.count === 0) return null;
+        return tx.safetyRecord.findFirst({ where: { id, companyId } });
+      },
+      transitionIfVersion: async (companyId, id, expectedVersion, from, data) => {
+        const res = await tx.safetyRecord.updateMany({
+          where: { id, companyId, version: expectedVersion, status: { in: [...from] as never[] } },
+          data: { ...data, version: { increment: 1 } },
+        });
+        if (res.count === 0) return null;
+        return tx.safetyRecord.findFirst({ where: { id, companyId } });
+      },
+    },
+    recordTargets: {
+      replaceForRecord: async (companyId, recordId, employeeIds) => {
+        await tx.safetyRecordTarget.deleteMany({ where: { companyId, recordId } });
+        if (employeeIds.length > 0) {
+          await tx.safetyRecordTarget.createMany({
+            data: employeeIds.map((employeeId) => ({ companyId, recordId, employeeId })),
+            skipDuplicates: true,
+          });
+        }
+      },
+      employeeIdsFor: async (companyId, recordId) => {
+        const rows = await tx.safetyRecordTarget.findMany({
+          where: { companyId, recordId },
+          select: { employeeId: true },
+        });
+        return rows.map((r) => r.employeeId);
+      },
+      employeeIsTarget: async (companyId, employeeId, recordIds) => {
+        if (recordIds.length === 0) return new Set<string>();
+        const rows = await tx.safetyRecordTarget.findMany({
+          where: { companyId, employeeId, recordId: { in: recordIds } },
+          select: { recordId: true },
+        });
+        return new Set(rows.map((r) => r.recordId));
+      },
+    },
+    recordDocuments: {
+      addForRecord: async (companyId, recordId, documentIds, attachedByPrincipalId) => {
+        if (documentIds.length === 0) return;
+        await tx.safetyRecordDocument.createMany({
+          data: documentIds.map((documentId) => ({
+            companyId,
+            recordId,
+            documentId,
+            attachedByPrincipalId,
+          })),
+          skipDuplicates: true,
+        });
+      },
+      replaceForRecord: async (companyId, recordId, documentIds, attachedByPrincipalId) => {
+        await tx.safetyRecordDocument.deleteMany({ where: { companyId, recordId } });
+        if (documentIds.length > 0) {
+          await tx.safetyRecordDocument.createMany({
+            data: documentIds.map((documentId) => ({
+              companyId,
+              recordId,
+              documentId,
+              attachedByPrincipalId,
+            })),
+            skipDuplicates: true,
+          });
+        }
+      },
+      documentIdsFor: async (companyId, recordId) => {
+        const rows = await tx.safetyRecordDocument.findMany({
+          where: { companyId, recordId },
+          orderBy: { attachedAt: 'asc' },
+          select: { documentId: true },
+        });
+        return rows.map((r) => r.documentId);
+      },
+      contains: async (companyId, recordId, documentId) => {
+        const row = await tx.safetyRecordDocument.findFirst({
+          where: { companyId, recordId, documentId },
+          select: { id: true },
+        });
+        return row !== null;
+      },
+    },
+    recordSubmissions: {
+      create: (data) =>
+        tx.safetyRecordSubmission.create({
+          data: {
+            ...data,
+            values: data.values as never,
+            audienceMode: data.audienceMode as never,
+          },
+        }),
+      listForRecord: (companyId, recordId) =>
+        tx.safetyRecordSubmission.findMany({
+          where: { companyId, recordId },
+          orderBy: { revision: 'asc' },
+        }),
+      findByRevision: (companyId, recordId, revision) =>
+        tx.safetyRecordSubmission.findFirst({ where: { companyId, recordId, revision } }),
+      anyRevisionContainsDocument: async (companyId, recordId, documentId) => {
+        const row = await tx.safetyRecordSubmission.findFirst({
+          where: { companyId, recordId, documentIds: { has: documentId } },
+          select: { id: true },
+        });
+        return row !== null;
+      },
+    },
+    recordRequirements: {
+      create: (data) =>
+        tx.safetyRecordRequirement.create({
+          data: {
+            ...data,
+            effectiveFrom: new Date(data.effectiveFrom + 'T00:00:00.000Z'),
+            ...(data.effectiveTo !== undefined
+              ? { effectiveTo: new Date(data.effectiveTo + 'T00:00:00.000Z') }
+              : {}),
+          },
+        }),
+      findById: (companyId, id) =>
+        tx.safetyRecordRequirement.findFirst({ where: { id, companyId } }),
+      listForSite: (companyId, siteId, filter) =>
+        tx.safetyRecordRequirement.findMany({
+          where: {
+            companyId,
+            siteId,
+            ...(filter?.recordTypeId !== undefined ? { recordTypeId: filter.recordTypeId } : {}),
+          },
+          orderBy: [{ recordTypeId: 'asc' }, { effectiveFrom: 'asc' }],
+        }),
+      overlapping: (companyId, siteId, recordTypeId, effectiveFrom, effectiveTo) => {
+        const from = new Date(effectiveFrom + 'T00:00:00.000Z');
+        const to = effectiveTo !== null ? new Date(effectiveTo + 'T00:00:00.000Z') : null;
+        return tx.safetyRecordRequirement.findMany({
+          where: {
+            companyId,
+            siteId,
+            recordTypeId,
+            // overlap: existing.from <= newEnd(or open) AND existing.end(open or >= newStart)
+            effectiveFrom: { lte: to ?? new Date('9999-12-31T00:00:00.000Z') },
+            OR: [{ effectiveTo: null }, { effectiveTo: { gte: from } }],
+          },
+        });
+      },
+      covering: (companyId, siteId, date) => {
+        const day = new Date(date + 'T00:00:00.000Z');
+        return tx.safetyRecordRequirement.findMany({
+          where: {
+            companyId,
+            siteId,
+            effectiveFrom: { lte: day },
+            OR: [{ effectiveTo: null }, { effectiveTo: { gte: day } }],
+          },
+          orderBy: { recordTypeId: 'asc' },
+        });
+      },
+      closeOnce: async (companyId, id, effectiveTo) => {
+        const res = await tx.safetyRecordRequirement.updateMany({
+          where: { id, companyId, effectiveTo: null },
+          data: { effectiveTo: new Date(effectiveTo + 'T00:00:00.000Z') },
+        });
+        if (res.count === 0) return null;
+        return tx.safetyRecordRequirement.findFirst({ where: { id, companyId } });
+      },
+    },
+    relatedRefs: {
+      hazardIdsAtSite: async (companyId, siteId, ids) => {
+        if (ids.length === 0) return new Set<string>();
+        const rows = await tx.safetyHazard.findMany({
+          where: { companyId, siteId, id: { in: ids } },
+          select: { id: true },
+        });
+        return new Set(rows.map((r) => r.id));
+      },
+      inspectionIdsAtSite: async (companyId, siteId, ids) => {
+        if (ids.length === 0) return new Set<string>();
+        const rows = await tx.safetyInspection.findMany({
+          where: { companyId, siteId, id: { in: ids } },
+          select: { id: true },
+        });
+        return new Set(rows.map((r) => r.id));
+      },
+    },
+    recordEvents: {
+      create: (data) =>
+        tx.safetyRecordEvent.create({
+          data: { ...data, type: data.type as never, payload: data.payload as never },
+        }),
+      list: (companyId, recordId) =>
+        tx.safetyRecordEvent.findMany({
+          where: { companyId, recordId },
+          orderBy: { createdAt: 'asc' },
+        }),
+    },
     outbox: {
       record: async (input) => {
         await tx.outboxEvent.create({
@@ -649,7 +1001,7 @@ export function makeSafetyRepos(tx: Prisma.TransactionClient): SafetyRepos {
 
 export class PrismaSafetyUnitOfWork implements SafetyUnitOfWork {
   constructor(private readonly prisma: PrismaClient) {}
-  run<T>(fn: (repos: SafetyRepos) => Promise<T>): Promise<T> {
+  run<T>(fn: (repos: SafetyRepos & SafetyRecordReposExtension) => Promise<T>): Promise<T> {
     return this.prisma.$transaction((tx) => fn(makeSafetyRepos(tx)));
   }
 }

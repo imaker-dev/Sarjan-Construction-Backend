@@ -153,6 +153,14 @@ model Company {
   walletCashVoucherLines      WalletCashVoucherLine[]
   walletReversalRequests      WalletReversalRequest[]
   safetyHazards               SafetyHazard[]
+  safetyRecordTypes           SafetyRecordType[]
+  safetyRecordTypeVersions    SafetyRecordTypeVersion[]
+  safetyRecords               SafetyRecord[]
+  safetyRecordTargets         SafetyRecordTarget[]
+  safetyRecordDocuments       SafetyRecordDocument[]
+  safetyRecordSubmissions     SafetyRecordSubmission[]
+  safetyRecordRequirements    SafetyRecordRequirement[]
+  safetyRecordEvents          SafetyRecordEvent[]
   safetyIncidents             SafetyIncident[]
   safetyInspections           SafetyInspection[]
   safetyInspectionItems       SafetyInspectionItem[]
@@ -289,6 +297,7 @@ model Project {
   safetyIncidents         SafetyIncident[]
   safetyInspections       SafetyInspection[]
   safetyCorrectiveActions SafetyCorrectiveAction[]
+  safetyRecords           SafetyRecord[]
   labourEngagements       LabourEngagement[]
   tvtReminders            TvtReminder[]
 
@@ -371,6 +380,8 @@ model Site {
   safetyIncidents             SafetyIncident[]
   safetyInspections           SafetyInspection[]
   safetyCorrectiveActions     SafetyCorrectiveAction[]
+  safetyRecords               SafetyRecord[]
+  safetyRecordRequirements    SafetyRecordRequirement[]
   labourEngagements           LabourEngagement[]
   tvtReminders                TvtReminder[]
   safetyTvtRecurringSchedules SafetyTvtRecurringSchedule[]
@@ -718,6 +729,9 @@ model Employee {
   labourProfile               LabourProfile?
   labourCards                 LabourCard[]
   safetyHazardAudienceTargets SafetyHazardAudienceTarget[]
+  safetyRecordSubmissions     SafetyRecord[]               @relation("RecordSubmitter")
+  safetyRecordActionOwners    SafetyRecord[]               @relation("RecordActionOwner")
+  safetyRecordTargets         SafetyRecordTarget[]
 
   // Employee code is unique within a company.
   @@unique([companyId, employeeCode])
@@ -1053,7 +1067,9 @@ model Department {
   // Project-model keeps @([companyId,code]); Department's per-scope
   // constraint lives in migration SQL (Prisma cannot express partials).
   // Referenced by Operation's composite FK (departmentId, companyId).
-  labourEngagements LabourEngagement[]
+  labourEngagements      LabourEngagement[]
+  safetyRecordsReporting SafetyRecord[]     @relation("RecordReportingDept")
+  safetyRecordsAudience  SafetyRecord[]     @relation("RecordAudienceDept")
 
   @@unique([id, companyId])
   // Company department list: WHERE companyId = ? [AND status = ?] ORDER BY id.
@@ -1654,22 +1670,23 @@ model Document {
   createdAt             DateTime       @default(now()) @db.Timestamptz
   updatedAt             DateTime       @updatedAt @db.Timestamptz
 
-  company              Company             @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  uploadedBy           Principal?          @relation("DocumentUploader", fields: [uploadedByPrincipalId], references: [id], onDelete: Restrict)
-  reviewedBy           Principal?          @relation("DocumentReviewer", fields: [reviewedByPrincipalId], references: [id], onDelete: Restrict)
+  company               Company                @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  uploadedBy            Principal?             @relation("DocumentUploader", fields: [uploadedByPrincipalId], references: [id], onDelete: Restrict)
+  reviewedBy            Principal?             @relation("DocumentReviewer", fields: [reviewedByPrincipalId], references: [id], onDelete: Restrict)
   // Composite FKs keep the scope target inside this company.
-  headOffice           HeadOffice?         @relation(fields: [headOfficeId, companyId], references: [id, companyId], onDelete: Restrict)
-  project              Project?            @relation(fields: [projectId, companyId], references: [id, companyId], onDelete: Restrict)
-  site                 Site?               @relation(fields: [siteId, companyId], references: [id, companyId], onDelete: Restrict)
-  links                DocumentLink[]
-  complianceRecords    ComplianceRecord[]
-  employeeDocuments    EmployeeDocument[]
-  contractorDocuments  ContractorDocument[]
-  signedWalletVouchers WalletCashVoucher[]
-  landParcels          ProjectLandParcel[]
-  projectDocuments     ProjectDocument[]
-  siteDocuments        SiteDocument[]
-  projectApprovals     ProjectApproval[]
+  headOffice            HeadOffice?            @relation(fields: [headOfficeId, companyId], references: [id, companyId], onDelete: Restrict)
+  project               Project?               @relation(fields: [projectId, companyId], references: [id, companyId], onDelete: Restrict)
+  site                  Site?                  @relation(fields: [siteId, companyId], references: [id, companyId], onDelete: Restrict)
+  links                 DocumentLink[]
+  complianceRecords     ComplianceRecord[]
+  employeeDocuments     EmployeeDocument[]
+  contractorDocuments   ContractorDocument[]
+  signedWalletVouchers  WalletCashVoucher[]
+  landParcels           ProjectLandParcel[]
+  projectDocuments      ProjectDocument[]
+  siteDocuments         SiteDocument[]
+  safetyRecordDocuments SafetyRecordDocument[]
+  projectApprovals      ProjectApproval[]
 
   @@unique([id, companyId])
   @@unique([companyId, storageKey])
@@ -4227,6 +4244,285 @@ model SafetyCorrectiveAction {
 }
 
 // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// Daily Site Safety Records — descriptor-driven daily records with audience
+// visibility, typed evidence joins, PI/PD operational review + designated
+// Safety verification. Distinct from attendance DailySiteReport (workforce/
+// weather sign-off) — this is the Safety-department record workflow.
+// ---------------------------------------------------------------------------
+
+enum SafetyRecordTypeStatus {
+  DRAFT
+  ACTIVE
+  RETIRED
+}
+
+enum SafetyRecordStatus {
+  DRAFT
+  SUBMITTED
+  UNDER_REVIEW
+  RETURNED
+  ACCEPTED
+}
+
+enum SafetyRecordEventType {
+  CREATED
+  UPDATED
+  DOCUMENTS_ATTACHED
+  SUBMITTED
+  ACKNOWLEDGED
+  ACTION_ASSIGNED
+  RETURNED
+  RESUBMITTED
+  ACCEPTED
+}
+
+// Company-configured record type — the draft descriptor is edited while the
+// type is DRAFT; publishing freezes an immutable SafetyRecordTypeVersion that
+// records pin forever. Descriptor format = the shared FIELD_TYPES/WHEN_OPS
+// subset (validated at write, never trusted from the client).
+model SafetyRecordType {
+  id                        String                 @id @default(uuid()) @db.Uuid
+  companyId                 String                 @db.Uuid
+  key                       String                 @db.VarChar(80)
+  name                      String                 @db.VarChar(200)
+  description               String?                @db.VarChar(1000)
+  descriptor                Json // editable draft — same shape as Form.schema
+  requireSafetyVerification Boolean                @default(false)
+  status                    SafetyRecordTypeStatus @default(DRAFT)
+  latestRevision            Int                    @default(0)
+  currentVersionId          String?                @db.Uuid
+  // Raw-SQL triple FK (currentVersionId, id, companyId) →
+  // SafetyRecordTypeVersion(id, recordTypeId, companyId) — hand-added in
+  // the migration; no Prisma relation (same pattern as Form.currentVersionId).
+  version                   Int                    @default(0)
+  createdAt                 DateTime               @default(now()) @db.Timestamptz
+  updatedAt                 DateTime               @updatedAt @db.Timestamptz
+
+  company  Company                   @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  versions SafetyRecordTypeVersion[] @relation("RecordTypeVersions")
+  records  SafetyRecord[]
+  requirements SafetyRecordRequirement[]
+
+  @@unique([companyId, key])
+  @@unique([id, companyId])
+  @@index([companyId, status, id])
+}
+
+// Immutable published snapshot — append-only like FormVersion.
+model SafetyRecordTypeVersion {
+  id                     String   @id @default(uuid()) @db.Uuid
+  companyId              String   @db.Uuid
+  recordTypeId           String   @db.Uuid
+  revision               Int
+  descriptor             Json
+  // Pinned review contract — accept/verify reads THIS row, never the mutable
+  // type, so re-publishing a type cannot weaken an existing submission.
+  requireSafetyVerification Boolean @default(false)
+  publishedAt            DateTime @default(now()) @db.Timestamptz
+  publishedByPrincipalId String?  @db.Uuid
+  createdAt              DateTime @default(now()) @db.Timestamptz
+
+  company    Company          @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  recordType SafetyRecordType @relation("RecordTypeVersions", fields: [recordTypeId, companyId], references: [id, companyId], onDelete: Restrict)
+
+  @@unique([companyId, recordTypeId, revision])
+  @@unique([id, recordTypeId, companyId])
+  @@index([companyId, recordTypeId])
+}
+
+// A daily safety record — one submission envelope per (site, work date, type).
+// values holds descriptor-validated answers; evidence lives in typed
+// SafetyRecordDocument join rows (never an unvalidated id array).
+model SafetyRecord {
+  id                          String               @id @default(uuid()) @db.Uuid
+  companyId                   String               @db.Uuid
+  projectId                   String               @db.Uuid
+  siteId                      String               @db.Uuid
+  recordTypeId                String               @db.Uuid
+  recordTypeRevision          Int // pinned published descriptor revision
+  workDate                    DateTime             @db.Date
+  timezone                    String               @db.VarChar(60)
+  shiftKey                    String?              @db.VarChar(40)
+  reportingDepartmentId       String?              @db.Uuid
+  contractorId                String?              @db.Uuid
+  zone                        String?              @db.VarChar(120)
+  floor                       String?              @db.VarChar(60)
+  workActivity                String?              @db.VarChar(200)
+  audienceMode                SafetyHazardAudience @default(SITE)
+  audienceDepartmentId        String?              @db.Uuid
+  values                      Json? // descriptor answers — required at SUBMIT
+  status                      SafetyRecordStatus   @default(DRAFT)
+  submittedByPrincipalId      String               @db.Uuid
+  submittedByEmployeeId       String?              @db.Uuid
+  submittedAt                 DateTime?            @db.Timestamptz
+  acknowledgedByPrincipalId   String?              @db.Uuid
+  acknowledgedAt              DateTime?            @db.Timestamptz
+  actionAssigneeEmployeeId    String?              @db.Uuid
+  actionAssignedByPrincipalId String?              @db.Uuid
+  actionAssignedAt            DateTime?            @db.Timestamptz
+  actionNote                  String?              @db.VarChar(1000)
+  returnReason                String?              @db.VarChar(1000)
+  returnCount                 Int                  @default(0)
+  acceptedByPrincipalId       String?              @db.Uuid
+  acceptedAt                  DateTime?            @db.Timestamptz
+  reviewNotes                 String?              @db.VarChar(1000)
+  relatedHazardIds            String[]             @db.Uuid
+  relatedInspectionIds        String[]             @db.Uuid
+  version                     Int                  @default(0)
+  idempotencyKey              String               @db.VarChar(80)
+  // sha256 hex of the canonical create payload — a replayed key with a
+  // different fingerprint is a conflict, not a silent replay.
+  idempotencyFingerprint      String               @db.VarChar(64)
+  latestSubmissionRevision    Int                  @default(0)
+  createdAt                   DateTime             @default(now()) @db.Timestamptz
+  updatedAt                   DateTime             @updatedAt @db.Timestamptz
+
+  company             Company                @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  project             Project                @relation(fields: [projectId, companyId], references: [id, companyId], onDelete: Restrict)
+  site                Site                   @relation(fields: [siteId, companyId], references: [id, companyId], onDelete: Restrict)
+  recordType          SafetyRecordType       @relation(fields: [recordTypeId, companyId], references: [id, companyId], onDelete: Restrict)
+  reportingDepartment Department?            @relation("RecordReportingDept", fields: [reportingDepartmentId, companyId], references: [id, companyId], onDelete: Restrict)
+  contractor          Contractor?            @relation(fields: [contractorId, companyId], references: [id, companyId], onDelete: Restrict)
+  audienceDepartment  Department?            @relation("RecordAudienceDept", fields: [audienceDepartmentId, companyId], references: [id, companyId], onDelete: Restrict)
+  submittedByEmployee Employee?              @relation("RecordSubmitter", fields: [submittedByEmployeeId, companyId], references: [id, companyId], onDelete: Restrict)
+  actionAssignee      Employee?              @relation("RecordActionOwner", fields: [actionAssigneeEmployeeId, companyId], references: [id, companyId], onDelete: Restrict)
+  targets             SafetyRecordTarget[]
+  documents           SafetyRecordDocument[]
+  events              SafetyRecordEvent[]
+  submissions         SafetyRecordSubmission[]
+
+  @@unique([id, companyId])
+  @@unique([companyId, idempotencyKey])
+  @@index([companyId, siteId, workDate, status, id])
+  @@index([companyId, siteId, recordTypeId, workDate])
+  @@index([companyId, submittedByPrincipalId, id])
+  @@index([companyId, actionAssigneeEmployeeId, status])
+  @@index([companyId, reportingDepartmentId])
+  @@index([companyId, contractorId])
+}
+
+// EMPLOYEES-audience pins — typed join like SafetyHazardAudienceTarget.
+model SafetyRecordTarget {
+  id         String   @id @default(uuid()) @db.Uuid
+  companyId  String   @db.Uuid
+  recordId   String   @db.Uuid
+  employeeId String   @db.Uuid
+  createdAt  DateTime @default(now()) @db.Timestamptz
+
+  company  Company      @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  record   SafetyRecord @relation(fields: [recordId, companyId], references: [id, companyId], onDelete: Cascade)
+  employee Employee     @relation(fields: [employeeId, companyId], references: [id, companyId], onDelete: Restrict)
+
+  @@unique([id, companyId])
+  @@unique([recordId, employeeId])
+  @@index([companyId, recordId])
+  @@index([companyId, employeeId])
+}
+
+// Typed evidence join — only AVAILABLE, in-scope documents; the sole
+// relationship between a record and its files (DocumentLink entityType
+// cannot express records without a migration of its own).
+model SafetyRecordDocument {
+  id                    String   @id @default(uuid()) @db.Uuid
+  companyId             String   @db.Uuid
+  recordId              String   @db.Uuid
+  documentId            String   @db.Uuid
+  attachedByPrincipalId String?  @db.Uuid
+  attachedAt            DateTime @default(now()) @db.Timestamptz
+
+  company  Company      @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  record   SafetyRecord @relation(fields: [recordId, companyId], references: [id, companyId], onDelete: Cascade)
+  document Document     @relation(fields: [documentId, companyId], references: [id, companyId], onDelete: Restrict)
+
+  @@unique([id, companyId])
+  @@unique([recordId, documentId])
+  @@index([companyId, recordId])
+  @@index([companyId, documentId])
+}
+
+// Immutable domain timeline — same contract as SafetyHazardEvent.
+model SafetyRecordEvent {
+  id               String                @id @default(uuid()) @db.Uuid
+  companyId        String                @db.Uuid
+  recordId         String                @db.Uuid
+  type             SafetyRecordEventType
+  actorPrincipalId String?               @db.Uuid
+  payload          Json
+  createdAt        DateTime              @default(now()) @db.Timestamptz
+
+  company Company      @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  record  SafetyRecord @relation(fields: [recordId, companyId], references: [id, companyId], onDelete: Restrict)
+
+  @@index([companyId, recordId, createdAt])
+}
+
+// Immutable submission revision — one row per submit/resubmit. Captures the
+// exact reviewed content: descriptor-validated values, pinned type revision
+// AND pinned review policy, evidence references, audience, metadata, and the
+// submitter/timestamp. Post-return edits write the mutable record row; they
+// never rewrite a submission. Review decisions reference the revision they
+// acted on via event payloads. Scalar arrays here are intentional immutable
+// snapshots (the live typed joins remain on the record itself).
+model SafetyRecordSubmission {
+  id                        String               @id @default(uuid()) @db.Uuid
+  companyId                 String               @db.Uuid
+  recordId                  String               @db.Uuid
+  revision                  Int
+  recordTypeId              String               @db.Uuid
+  recordTypeRevision        Int
+  requireSafetyVerification Boolean
+  values                    Json
+  documentIds               String[]             @db.Uuid
+  audienceMode              SafetyHazardAudience
+  audienceDepartmentId      String?              @db.Uuid
+  audienceEmployeeIds       String[]             @db.Uuid
+  shiftKey                  String?              @db.VarChar(40)
+  reportingDepartmentId     String?              @db.Uuid
+  contractorId              String?              @db.Uuid
+  zone                      String?              @db.VarChar(120)
+  floor                     String?              @db.VarChar(60)
+  workActivity              String?              @db.VarChar(200)
+  relatedHazardIds          String[]             @db.Uuid
+  relatedInspectionIds      String[]             @db.Uuid
+  submittedByPrincipalId    String               @db.Uuid
+  submittedByEmployeeId     String?              @db.Uuid
+  submittedAt               DateTime             @db.Timestamptz
+  createdAt                 DateTime             @default(now()) @db.Timestamptz
+
+  company Company      @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  record  SafetyRecord @relation(fields: [recordId, companyId], references: [id, companyId], onDelete: Restrict)
+
+  @@unique([companyId, recordId, revision])
+  @@unique([id, companyId])
+  @@index([companyId, recordId])
+}
+
+// Effective-dated site/type expectation windows — the authoritative source
+// for the missing-record report. A record type being ACTIVE never implies a
+// daily requirement; only a covering window does. Windows are append-only:
+// closing sets effectiveTo once, effectiveFrom is never editable, so config
+// changes cannot rewrite historical expectations.
+model SafetyRecordRequirement {
+  id                  String    @id @default(uuid()) @db.Uuid
+  companyId           String    @db.Uuid
+  siteId              String    @db.Uuid
+  recordTypeId        String    @db.Uuid
+  effectiveFrom       DateTime  @db.Date
+  effectiveTo         DateTime? @db.Date
+  createdByPrincipalId String?  @db.Uuid
+  createdAt           DateTime  @default(now()) @db.Timestamptz
+
+  company    Company          @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  site       Site             @relation(fields: [siteId, companyId], references: [id, companyId], onDelete: Restrict)
+  recordType SafetyRecordType @relation(fields: [recordTypeId, companyId], references: [id, companyId], onDelete: Restrict)
+
+  @@unique([companyId, siteId, recordTypeId, effectiveFrom])
+  @@unique([id, companyId])
+  @@index([companyId, siteId, recordTypeId])
+}
+
+// ---------------------------------------------------------------------------
 // Labour Management (Safety slice) — company-wide worker identity via the
 // existing Employee model + time-bounded site engagements + card/QR state.
 // ---------------------------------------------------------------------------
@@ -4311,10 +4607,11 @@ model Contractor {
   createdAt               DateTime       @default(now()) @db.Timestamptz
   updatedAt               DateTime       @updatedAt @db.Timestamptz
 
-  company           Company            @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  parentContractor  Contractor?        @relation("ContractorHierarchy", fields: [parentContractorId, companyId], references: [id, companyId], onDelete: Restrict)
+  company           Company              @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  parentContractor  Contractor?          @relation("ContractorHierarchy", fields: [parentContractorId, companyId], references: [id, companyId], onDelete: Restrict)
   subcontractors    Contractor[]         @relation("ContractorHierarchy")
   labourEngagements LabourEngagement[]
+  safetyRecords     SafetyRecord[]
   documents         ContractorDocument[]
 
   @@unique([companyId, code])

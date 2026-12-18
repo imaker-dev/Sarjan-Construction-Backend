@@ -13,6 +13,7 @@ import {
   reconcileDefaultLeaveTypes,
   reconcileHoAdminRoles,
   reconcileOwnerPermissions,
+  reconcileSafetyRecordDepartmentOps,
 } from '../src/modules/setup/reconcile.js';
 
 const DATABASE_URL = process.env.DATABASE_URL;
@@ -30,7 +31,8 @@ prisma
       const a = await reconcileOwnerPermissions(tx);
       const b = await reconcileHoAdminRoles(tx);
       const c = await reconcileDefaultLeaveTypes(tx);
-      return a + b + c;
+      const d = await reconcileSafetyRecordDepartmentOps(tx);
+      return a + b + c + d;
     },
     { timeout: 60_000, maxWait: 10_000 },
   )

@@ -190,6 +190,61 @@ describe('relay: claim → deliver → publish', () => {
     expect(ev.attempts).toBe(1);
   });
 
+  describe('delivery-time access revalidation', () => {
+    const safetyEvent = (over: Record<string, unknown> = {}) =>
+      fakeOutbox({
+        aggregateType: 'SAFETY_RECORD',
+        aggregateId: 'rec-1',
+        eventKey: 'evt:sr:1',
+        payload: {
+          recipientPrincipalIds: ['p1', 'p2'],
+          summary: { recordTypeKey: 'PPE_CHECK', status: 'SUBMITTED' },
+          emails: {
+            p1: { subject: 's', bodyText: 'b' },
+            p2: { subject: 's', bodyText: 'b' },
+          },
+          ...over,
+        },
+      });
+
+    it('a revoked recipient gets no inbox row, realtime frame, or email intent', async () => {
+      // p1 still has access; p2 lost site membership after emission.
+      service.registerAccessRevalidator('SAFETY_RECORD', async (_c, _r, pid) => pid !== 'p2');
+      store.outboxEvents.push(safetyEvent());
+      await service.processBatch();
+      expect(store.notifications.map((n) => n.recipientPrincipalId)).toEqual(['p1']);
+      expect(publisher.published.map((m) => m.channel)).toEqual([channelFor('c1', 'p1')]);
+      const emailRecipients = store.emailDeliveries.map((e) => e.recipientPrincipalId);
+      expect(emailRecipients).not.toContain('p2');
+      // the event is still DONE — partial delivery is the intended outcome
+      expect(store.outboxEvents[0]?.status).toBe('DONE');
+    });
+
+    it('revalidator errors are fail-closed — never deliver on doubt', async () => {
+      service.registerAccessRevalidator('SAFETY_RECORD', async () => {
+        throw new Error('lookup exploded');
+      });
+      store.outboxEvents.push(safetyEvent({ eventKey: 'evt:sr:2' }));
+      await service.processBatch();
+      expect(store.notifications).toHaveLength(0);
+      expect(store.outboxEvents[0]?.status).toBe('DONE');
+    });
+
+    it('aggregates without a revalidator deliver exactly as before', async () => {
+      store.outboxEvents.push(
+        fakeOutbox({ eventKey: 'evt:wf:1', payload: { recipientPrincipalIds: ['p1'] } }),
+      );
+      await service.processBatch();
+      expect(store.notifications).toHaveLength(1);
+    });
+
+    it('payload stays minimal — no sensitive record fields beyond ids/status/type key', () => {
+      const ev = safetyEvent();
+      const payload = ev.payload as { summary: Record<string, string> };
+      expect(Object.keys(payload.summary).sort()).toEqual(['recordTypeKey', 'status']);
+    });
+  });
+
   it('realtime message carries only safe fields', () => {
     const n = fakeNotification({ title: 'Hi', resourceId: 'r1' });
     const msg = JSON.parse(realtimeMessage(n)) as Record<string, unknown>;

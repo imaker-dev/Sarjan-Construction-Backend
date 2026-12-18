@@ -26,6 +26,10 @@ export const HO_ADMIN_PERMISSIONS: readonly string[] = [
   'SAFETY_HAZARD_RESPOND',
   'SAFETY_HAZARD_MANAGE',
   'SAFETY_HAZARD_REVIEW',
+  'SAFETY_RECORD_CREATE',
+  'SAFETY_RECORD_READ',
+  'SAFETY_RECORD_REVIEW',
+  'SAFETY_RECORD_CONFIGURE',
   'TVT_SESSION_MANAGE',
   'TVT_SESSION_CONDUCT',
   'TVT_ATTENDANCE_RECORD',
@@ -203,6 +207,9 @@ export const PROJECT_DIRECTOR_PERMISSIONS: readonly string[] = [
   'SAFETY_HAZARD_READ',
   'SAFETY_HAZARD_MANAGE',
   'SAFETY_HAZARD_REVIEW',
+  'SAFETY_RECORD_CREATE',
+  'SAFETY_RECORD_READ',
+  'SAFETY_RECORD_REVIEW',
   'WORK_SCHEDULE_READ',
   'LEAVE_READ',
   'LEAVE_APPROVE',
@@ -250,6 +257,9 @@ export const PROJECT_INCHARGE_PERMISSIONS: readonly string[] = [
   'SAFETY_HAZARD_READ',
   'SAFETY_HAZARD_MANAGE',
   'SAFETY_HAZARD_REVIEW',
+  'SAFETY_RECORD_CREATE',
+  'SAFETY_RECORD_READ',
+  'SAFETY_RECORD_REVIEW',
   'TVT_SESSION_MANAGE',
   'TVT_SESSION_CONDUCT',
   'TVT_ATTENDANCE_RECORD',
@@ -314,6 +324,9 @@ export const TENANT_ROLE_TEMPLATES: readonly TenantRoleTemplate[] = [
       'SAFETY_HAZARD_READ',
       'SAFETY_HAZARD_RESPOND',
       'SAFETY_HAZARD_MANAGE',
+      'SAFETY_RECORD_CREATE',
+      'SAFETY_RECORD_READ',
+      'SAFETY_RECORD_REVIEW',
       'TVT_SESSION_MANAGE',
       'TVT_SESSION_CONDUCT',
       'TVT_ATTENDANCE_RECORD',
@@ -343,6 +356,8 @@ export const TENANT_ROLE_TEMPLATES: readonly TenantRoleTemplate[] = [
       'SAFETY_HAZARD_READ',
       'SAFETY_HAZARD_RESPOND',
       'SAFETY_HAZARD_MANAGE',
+      'SAFETY_RECORD_CREATE',
+      'SAFETY_RECORD_READ',
       'TVT_SESSION_MANAGE',
       'TVT_SESSION_CONDUCT',
       'TVT_ATTENDANCE_RECORD',
@@ -427,6 +442,7 @@ export const TENANT_ROLE_TEMPLATES: readonly TenantRoleTemplate[] = [
       'LEAVE_APPROVE',
       'SAFETY_HAZARD_READ',
       'SAFETY_HAZARD_RESPOND',
+      'SAFETY_RECORD_READ',
     ],
   },
   {
@@ -448,6 +464,7 @@ export const TENANT_ROLE_TEMPLATES: readonly TenantRoleTemplate[] = [
       'LEAVE_READ',
       'SAFETY_HAZARD_READ',
       'SAFETY_HAZARD_RESPOND',
+      'SAFETY_RECORD_READ',
     ],
   },
   {
@@ -457,10 +474,20 @@ export const TENANT_ROLE_TEMPLATES: readonly TenantRoleTemplate[] = [
     // No MANAGE (assignment stays with PI/PD/Safety management) and no
     // CREATE. Close/reopen additionally need the SAFETY_HAZARD_CLOSE /
     // SAFETY_HAZARD_REOPEN operation — non-inheritable, per-employee grants.
+    // Daily records: the safety officer is the primary submitter persona,
+    // so RECORD_CREATE is present; per-record separation of duties still
+    // blocks accepting/verifying a record the same principal submitted.
     key: SAFETY_REVIEWER_ROLE_KEY,
     name: 'Safety Reviewer',
     scopeShape: 'SITE',
-    permissions: ['SAFETY_HAZARD_READ', 'SAFETY_HAZARD_RESPOND', 'SAFETY_HAZARD_REVIEW'],
+    permissions: [
+      'SAFETY_HAZARD_READ',
+      'SAFETY_HAZARD_RESPOND',
+      'SAFETY_HAZARD_REVIEW',
+      'SAFETY_RECORD_CREATE',
+      'SAFETY_RECORD_READ',
+      'SAFETY_RECORD_REVIEW',
+    ],
   },
 ];
 const ROLE_KEY_ALIASES: Record<string, string> = {

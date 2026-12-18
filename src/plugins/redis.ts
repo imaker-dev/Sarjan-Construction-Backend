@@ -9,11 +9,12 @@ declare module 'fastify' {
 }
 
 export default fp(
-  async function redisPlugin(app: FastifyInstance) {
+  async function redisPlugin(app: FastifyInstance, opts?: { client?: Redis }) {
     const config = app.config;
 
     // lazyConnect keeps app construction and tests free of network I/O.
-    const redis = new Redis({
+    // An injected client is a test seam — production always builds its own.
+    const redis = opts?.client ?? new Redis({
       host: config.REDIS_HOST,
       port: config.REDIS_PORT,
       ...(config.REDIS_PASSWORD !== undefined ? { password: config.REDIS_PASSWORD } : {}),

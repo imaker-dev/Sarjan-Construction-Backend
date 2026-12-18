@@ -17,6 +17,15 @@ export const EVT_SAFETY_HAZARD_RETURNED = 'SAFETY_HAZARD_RETURNED';
 export const EVT_SAFETY_HAZARD_CLOSED = 'SAFETY_HAZARD_CLOSED';
 export const EVT_SAFETY_HAZARD_REOPENED = 'SAFETY_HAZARD_REOPENED';
 
+// Daily site safety records — emitted inside the record transaction;
+// recipients are re-resolved against current scope/boundary at emit time.
+export const EVT_SAFETY_RECORD_SUBMITTED = 'SAFETY_RECORD_SUBMITTED';
+export const EVT_SAFETY_RECORD_ACKNOWLEDGED = 'SAFETY_RECORD_ACKNOWLEDGED';
+export const EVT_SAFETY_RECORD_ACTION_ASSIGNED = 'SAFETY_RECORD_ACTION_ASSIGNED';
+export const EVT_SAFETY_RECORD_RETURNED = 'SAFETY_RECORD_RETURNED';
+export const EVT_SAFETY_RECORD_RESUBMITTED = 'SAFETY_RECORD_RESUBMITTED';
+export const EVT_SAFETY_RECORD_ACCEPTED = 'SAFETY_RECORD_ACCEPTED';
+
 /** Payload fields are safe identifiers/statuses only — never record values. */
 export interface OutboxEmitInput {
   companyId: string;
