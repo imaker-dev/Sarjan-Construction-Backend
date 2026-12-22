@@ -15,6 +15,23 @@ const StatusBody = Type.Object({
 
 const PatchStatusBody = Type.Object({
   status: Type.Optional(Type.Union([Type.Literal('ACTIVE'), Type.Literal('INACTIVE')])),
+  // Optional explicit department targeting — must be a backing department
+  // inside the caller's authorized boundary (validated server-side).
+  departmentId: Type.Optional(Type.String({ format: 'uuid' })),
+});
+
+const BulkStatusBody = Type.Object({
+  operationKeys: Type.Array(Type.String({ minLength: 1, maxLength: 80 }), {
+    minItems: 1,
+    maxItems: 100,
+  }),
+  status: Type.Union([Type.Literal('ACTIVE'), Type.Literal('INACTIVE')]),
+  departmentId: Type.Optional(Type.String({ format: 'uuid' })),
+});
+
+const EmpOpAuditQuery = Type.Object({
+  cursor: Type.Optional(Type.String({ maxLength: 200 })),
+  limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 200 })),
 });
 
 const EffectiveOpsQuery = Type.Object({
@@ -161,13 +178,17 @@ export function operationAssignmentRoutes(service: OperationAssignmentService) {
       { schema: { body: PatchStatusBody }, ...guarded() },
       async (req) => {
         const { id, operationKey } = req.params as { id: string; operationKey: string };
-        const body = (req.body ?? {}) as { status?: 'ACTIVE' | 'INACTIVE' };
+        const body = (req.body ?? {}) as {
+          status?: 'ACTIVE' | 'INACTIVE';
+          departmentId?: string;
+        };
         return service.toggleEmployeeOperationStatus(
           actorOf(req),
           companyIdOf(req),
           id,
           operationKey,
           body.status,
+          body.departmentId,
         );
       },
     );
@@ -176,13 +197,53 @@ export function operationAssignmentRoutes(service: OperationAssignmentService) {
       { schema: { body: PatchStatusBody }, ...guarded() },
       async (req) => {
         const { id, operationKey } = req.params as { id: string; operationKey: string };
-        const body = (req.body ?? {}) as { status?: 'ACTIVE' | 'INACTIVE' };
+        const body = (req.body ?? {}) as {
+          status?: 'ACTIVE' | 'INACTIVE';
+          departmentId?: string;
+        };
         return service.toggleEmployeeOperationStatus(
           actorOf(req),
           companyIdOf(req),
           id,
           operationKey,
           body.status,
+          body.departmentId,
+        );
+      },
+    );
+
+    // Bulk status change — all-or-nothing transaction, structured errors.
+    app.post(
+      '/employees/:id/operations/bulk-status',
+      { schema: { body: BulkStatusBody }, ...guarded() },
+      async (req) => {
+        const body = req.body as {
+          operationKeys: string[];
+          status: 'ACTIVE' | 'INACTIVE';
+          departmentId?: string;
+        };
+        return service.bulkSetEmployeeOperationStatus(
+          actorOf(req),
+          companyIdOf(req),
+          (req.params as { id: string }).id,
+          body.operationKeys,
+          body.status,
+          body.departmentId,
+        );
+      },
+    );
+
+    // Scoped access-change history — per-event scope filtering.
+    app.get(
+      '/employees/:id/operations/audit',
+      { schema: { querystring: EmpOpAuditQuery }, ...guarded() },
+      async (req) => {
+        const query = req.query as { cursor?: string; limit?: number };
+        return service.listEmployeeOperationAudit(
+          actorOf(req),
+          companyIdOf(req),
+          (req.params as { id: string }).id,
+          query,
         );
       },
     );

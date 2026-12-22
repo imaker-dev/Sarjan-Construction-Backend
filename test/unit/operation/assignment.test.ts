@@ -159,11 +159,36 @@ function makeFakePrisma() {
       companyId: string;
       employeeId: string;
       operationKey: string;
+      departmentId?: string | null | undefined;
       status?: string | undefined;
       createdAt?: Date | undefined;
     }[],
     audits: [] as object[],
   };
+
+/** Mirrors the production temporal membership window: a membership is
+ *  effective only once startedAt has passed and until endedAt. Rows in this
+ *  fixture omit startedAt — treat absence as long-started. */
+function membershipWindowMatch(
+  m: { startedAt?: Date | null; endedAt?: Date | null },
+  where: { startedAt?: { lte?: Date }; OR?: { endedAt?: null | { gt?: Date } }[] },
+): boolean {
+  if (where.startedAt?.lte !== undefined) {
+    const start = m.startedAt ?? new Date(0);
+    if (start > where.startedAt.lte) return false;
+  }
+  if (where.OR !== undefined) {
+    const ok = where.OR.some((cond) => {
+      if (cond.endedAt === null) return m.endedAt === null || m.endedAt === undefined;
+      if (cond.endedAt !== null && cond.endedAt !== undefined && cond.endedAt.gt !== undefined) {
+        return m.endedAt !== null && m.endedAt !== undefined && m.endedAt > cond.endedAt.gt;
+      }
+      return false;
+    });
+    if (!ok) return false;
+  }
+  return true;
+}
 
   const prisma = {
     department: {
@@ -203,8 +228,17 @@ function makeFakePrisma() {
         }),
     },
     employee: {
-      findFirst: async ({ where }: { where: { id: string; companyId: string } }) =>
-        state.employees.find((e) => e.id === where.id && e.companyId === where.companyId) ?? null,
+      findFirst: async ({
+        where,
+      }: {
+        where: { id?: string; companyId: string; principalId?: string };
+      }) =>
+        state.employees.find(
+          (e) =>
+            e.companyId === where.companyId &&
+            (where.id === undefined || e.id === where.id) &&
+            (where.principalId === undefined || e.principalId === where.principalId),
+        ) ?? null,
       findMany: async ({
         where,
       }: {
@@ -276,6 +310,26 @@ function makeFakePrisma() {
       }) => state.roleAssignments.find((a) => matchActiveAssignment(a, where)) ?? null,
     },
     departmentMembership: {
+      count: async ({
+        where,
+      }: {
+        where: {
+          companyId: string;
+          employeeId?: string;
+          departmentId?: string;
+          endedAt?: Date | null;
+          startedAt?: { lte?: Date };
+          OR?: { endedAt?: null | { gt?: Date } }[];
+        };
+      }) =>
+        state.memberships.filter(
+          (m) =>
+            m.companyId === where.companyId &&
+            (where.employeeId === undefined || m.employeeId === where.employeeId) &&
+            (where.departmentId === undefined || m.departmentId === where.departmentId) &&
+            (where.endedAt === undefined || m.endedAt === where.endedAt) &&
+            membershipWindowMatch(m, where),
+        ).length,
       findMany: async ({
         where,
       }: {
@@ -284,6 +338,8 @@ function makeFakePrisma() {
           employeeId?: string;
           departmentId?: { in: string[] };
           endedAt?: Date | null;
+          startedAt?: { lte?: Date };
+          OR?: { endedAt?: null | { gt?: Date } }[];
         };
       }) =>
         state.memberships
@@ -293,7 +349,8 @@ function makeFakePrisma() {
               (where.employeeId === undefined || m.employeeId === where.employeeId) &&
               (where.departmentId === undefined ||
                 where.departmentId.in.includes(m.departmentId)) &&
-              (where.endedAt === undefined || m.endedAt === where.endedAt),
+              (where.endedAt === undefined || m.endedAt === where.endedAt) &&
+              membershipWindowMatch(m, where),
           )
           .map((m) => ({
             ...m,
@@ -552,6 +609,38 @@ function makeFakePrisma() {
       },
     },
     employeeOperation: {
+      findFirst: async ({
+        where,
+      }: {
+        where: {
+          companyId: string;
+          employeeId: string;
+          operationKey: string;
+          departmentId?: string | null;
+        };
+      }) => {
+        const found = state.empOps.find(
+          (e) =>
+            e.companyId === where.companyId &&
+            e.employeeId === where.employeeId &&
+            e.operationKey === where.operationKey &&
+            (where.departmentId === undefined || (e.departmentId ?? null) === where.departmentId),
+        );
+        if (!found) return null;
+        return {
+          ...found,
+          departmentId: found.departmentId ?? null,
+          status: found.status ?? 'ACTIVE',
+          createdAt: found.createdAt ?? new Date(),
+          operation: state.catalogue.find((c) => c.key === found.operationKey) ?? {
+            key: found.operationKey,
+            domain: 'OPERATIONS',
+            name: found.operationKey,
+            description: '',
+            sensitive: false,
+          },
+        };
+      },
       findMany: async ({
         where,
       }: {
@@ -691,10 +780,68 @@ function makeFakePrisma() {
         return { count: before - state.empOps.length };
       },
     },
-    auditLog: { create: async ({ data }: { data: object }) => state.audits.push(data) },
+    auditLog: {
+      create: async ({ data }: { data: object }) => state.audits.push(data),
+      findMany: async () => [],
+    },
+    $queryRaw: null as unknown,
     $transaction: null as null | ((fn: (tx: unknown) => Promise<unknown>) => Promise<unknown>),
   };
   prisma.$transaction = async <T>(fn: (tx: unknown) => Promise<T>) => fn(prisma);
+  // Emulate the partial-index-aware ON CONFLICT upsert used by the repo
+  // layer: parse parameter order from the template and apply upsert
+  // semantics over (companyId, employeeId, operationKey, departmentId).
+  (prisma as { $queryRaw: unknown }).$queryRaw = async (
+    strings: TemplateStringsArray,
+    ...values: unknown[]
+  ) => {
+    const joined = strings.join('?');
+    if (!joined.includes('INSERT INTO "EmployeeOperation"')) {
+      throw new Error('unexpected raw query in fake: ' + joined.slice(0, 80));
+    }
+    const isGlobal = joined.includes(', NULL, ');
+    const [companyId, employeeId, operationKey, a3, a4] = values as [
+      string,
+      string,
+      string,
+      string,
+      string | undefined,
+    ];
+    const departmentId = isGlobal ? null : a3;
+    const status = (isGlobal ? a3 : a4) as string;
+    const existing = state.empOps.find(
+      (e) =>
+        e.companyId === companyId &&
+        e.employeeId === employeeId &&
+        e.operationKey === operationKey &&
+        (e.departmentId ?? null) === departmentId,
+    );
+    if (existing !== undefined) {
+      existing.status = status;
+      return [
+        {
+          id: existing.id,
+          companyId,
+          employeeId,
+          operationKey,
+          departmentId,
+          status,
+          createdAt: existing.createdAt ?? new Date(),
+        },
+      ];
+    }
+    const row = {
+      id: `eo-${state.empOps.length}`,
+      companyId,
+      employeeId,
+      operationKey,
+      departmentId,
+      status,
+      createdAt: new Date(),
+    };
+    state.empOps.push(row);
+    return [row];
+  };
   return { state, prisma };
 }
 
@@ -903,7 +1050,7 @@ describe('OperationAssignmentService', () => {
       'e1',
       'PETTY_CASH_REQUEST_APPROVE',
     );
-    expect(res).toEqual({ revoked: true, status: 'INACTIVE' });
+    expect(res).toMatchObject({ revoked: true, status: 'INACTIVE' });
 
     // Department operation is UNTOUCHED!
     expect(state.deptOps.find((d) => d.operationKey === 'PETTY_CASH_REQUEST_APPROVE')).toBeTruthy();
@@ -2052,11 +2199,13 @@ describe('scoped operation management (operationManage delegation)', () => {
     expect(state.empOps).toHaveLength(0);
   });
 
-  it('rejects a scoped employee-op change when any backing dept is out-of-boundary', async () => {
+  it('scoped employee-op change writes only in-boundary backing depts', async () => {
     const { state, prisma } = makeFakePrisma();
     seedSafety(state);
-    // Same op enabled on the sibling dept too — a suppress override would
-    // also kill coverage the PI cannot see, so the whole mutation is denied.
+    // Same op enabled on the sibling dept too. Under scoped overrides the PI
+    // acts only on the in-boundary backing department — the sibling's
+    // coverage is structurally untouched because a scoped row can never
+    // suppress another department's inheritance.
     state.memberships.push({
       companyId: 'c1',
       employeeId: 'e1',
@@ -2073,9 +2222,18 @@ describe('scoped operation management (operationManage delegation)', () => {
     const authz = scopedAuthz(state, [{ scopeType: 'SITE', scopeId: 's1' }], {
       operationManage: true,
     });
-    await expect(
-      svc(prisma, authz).revokeEmployeeOperation(PI, 'c1', 'e1', 'SAFETY_HAZARD_REPORT'),
-    ).rejects.toBeInstanceOf(AccessDeniedError);
+    const res = await svc(prisma, authz).revokeEmployeeOperation(
+      PI,
+      'c1',
+      'e1',
+      'SAFETY_HAZARD_REPORT',
+    );
+    expect(res).toMatchObject({ revoked: true, status: 'INACTIVE' });
+    // Exactly one scoped row, bound to the in-boundary department — never
+    // a global row, never a row for the out-of-boundary sibling.
+    expect(state.empOps).toHaveLength(1);
+    expect(state.empOps[0]?.departmentId).toBe('d-saf');
+    expect(state.empOps[0]?.status).toBe('INACTIVE');
   });
 
   it('rejects a scoped employee-op grant when the employee has no memberships', async () => {

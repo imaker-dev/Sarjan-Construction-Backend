@@ -171,7 +171,7 @@ function fakePrisma(store: FakeStore) {
           companyId: string;
           employeeId: string;
           endedAt?: Date | null;
-          department?: { is?: { category?: string; status?: string } };
+          department?: { is?: { category?: string | { in: string[] }; status?: string } };
         };
         return store.memberships
           .filter((m) => {
@@ -180,7 +180,12 @@ function fakePrisma(store: FakeStore) {
             const deptCond = w.department?.is;
             if (deptCond !== undefined) {
               const dept = store.departments.find((d) => d.id === m.departmentId);
-              if (deptCond.category !== undefined && dept?.category !== deptCond.category) {
+              if (
+                deptCond.category !== undefined &&
+                (typeof deptCond.category === 'string'
+                  ? dept?.category !== deptCond.category
+                  : !deptCond.category.in.includes((dept?.category as string | undefined) ?? ''))
+              ) {
                 return false;
               }
               if (deptCond.status !== undefined && dept?.status !== deptCond.status) {
@@ -200,7 +205,7 @@ function fakePrisma(store: FakeStore) {
           employeeId: string;
           startedAt?: { lte?: Date };
           OR?: { endedAt: null | { gt?: Date } }[];
-          department?: { is?: { category?: string; status?: string } };
+          department?: { is?: { category?: string | { in: string[] }; status?: string } };
         };
         return (
           store.memberships.find((m) => {
@@ -219,7 +224,12 @@ function fakePrisma(store: FakeStore) {
             const deptCond = w.department?.is;
             if (deptCond !== undefined) {
               const dept = store.departments.find((d) => d.id === m.departmentId);
-              if (deptCond.category !== undefined && dept?.category !== deptCond.category) {
+              if (
+                deptCond.category !== undefined &&
+                (typeof deptCond.category === 'string'
+                  ? dept?.category !== deptCond.category
+                  : !deptCond.category.in.includes((dept?.category as string | undefined) ?? ''))
+              ) {
                 return false;
               }
               if (deptCond.status !== undefined && dept?.status !== deptCond.status) {

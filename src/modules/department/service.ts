@@ -69,7 +69,60 @@ export class DepartmentService {
   constructor(
     private readonly uow: DepartmentUnitOfWork,
     private readonly authorizer: Authorizer,
+    private readonly operationEnforcer?: import('../operation/machinery-map.js').DepartmentOperationEnforcer,
+    private readonly operationBatchEvaluator?: import('../operation/machinery-map.js').DepartmentOperationBatchEvaluator,
   ) {}
+
+  /** Machinery read-operation enforcement: the single-department assert
+   *  no-ops for non-machinery categories, so SAFETY and every other category
+   *  are byte-for-byte unaffected. Company-wide DEPT_READ holders (the
+   *  administration path) are exempt — only scoped readers are checked. */
+  private async enforceMachineryRead(
+    actor: ActorContext,
+    companyId: string,
+    departmentId: string,
+    operationKey: string,
+  ): Promise<void> {
+    if (this.operationEnforcer === undefined) return;
+    const companyWide =
+      this.authorizer.hasPermission !== undefined &&
+      (await this.authorizer.hasPermission(actor.actorId, DEPT_READ, {
+        companyId,
+        scopeType: 'COMPANY',
+        scopeId: companyId,
+      }));
+    if (companyWide) return;
+    await this.operationEnforcer(actor, companyId, departmentId, operationKey);
+  }
+
+  /** Batch read filtering for list endpoints: removes MACHINERY rows the
+   *  caller cannot read. Runs BEFORE the route-layer paginator, so page
+   *  counts never leak hidden rows. Company-wide readers and
+   *  non-machinery rows pass through unchanged. */
+  private async filterMachineryReadableRows<T extends { id: string; category: string }>(
+    actor: ActorContext,
+    companyId: string,
+    rows: T[],
+  ): Promise<T[]> {
+    if (this.operationBatchEvaluator === undefined) return rows;
+    const machineryIds = rows.filter((r) => r.category === 'MACHINERY').map((r) => r.id);
+    if (machineryIds.length === 0) return rows;
+    const companyWide =
+      this.authorizer.hasPermission !== undefined &&
+      (await this.authorizer.hasPermission(actor.actorId, DEPT_READ, {
+        companyId,
+        scopeType: 'COMPANY',
+        scopeId: companyId,
+      }));
+    if (companyWide) return rows;
+    const covered = await this.operationBatchEvaluator(
+      actor,
+      companyId,
+      'MACHINERY_DEPARTMENT_VIEW',
+      machineryIds,
+    );
+    return rows.filter((r) => r.category !== 'MACHINERY' || covered.has(r.id));
+  }
 
   async createDepartment(
     actor: ActorContext,
@@ -262,6 +315,7 @@ export class DepartmentService {
       // Per-department scope read — a project/site-scoped grant can read its
       // own departments but not company-level ones.
       await this.authorizeForDepartment(actor, DEPT_READ, dept);
+      await this.enforceMachineryRead(actor, companyId, dept.id, 'MACHINERY_DEPARTMENT_VIEW');
       return dept;
     });
   }
@@ -307,7 +361,7 @@ export class DepartmentService {
             ) {
               return [];
             }
-            return departments.list(companyId, {
+            const rows = await departments.list(companyId, {
               ...filter,
               scopeFilter: {
                 projectIds: scopes.projectIds,
@@ -315,6 +369,7 @@ export class DepartmentService {
                 siteIds: scopes.siteIds,
               },
             });
+            return this.filterMachineryReadableRows(actor, companyId, rows);
           }
         } else {
           await this.authorizer.assertPermission(actor.actorId, DEPT_READ, {
@@ -324,7 +379,8 @@ export class DepartmentService {
           });
         }
       }
-      return departments.list(companyId, filter);
+      const rows = await departments.list(companyId, filter);
+      return this.filterMachineryReadableRows(actor, companyId, rows);
     });
   }
 

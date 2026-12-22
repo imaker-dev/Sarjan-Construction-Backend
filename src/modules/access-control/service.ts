@@ -21,7 +21,7 @@ function hasUnrestrictedTenantRole(
   );
 }
 
-type PlacementCategory = 'FINANCE' | 'SAFETY';
+type PlacementCategory = 'FINANCE' | 'SAFETY' | 'MACHINERY';
 
 /** Category a placement-gated role assignment must be backed by, or
  *  undefined when the role is ungated. Never special-case a single key —
@@ -154,9 +154,13 @@ export class AccessControlService {
     companyId: string,
     category: PlacementCategory,
   ): Promise<boolean> {
-    return category === 'FINANCE'
-      ? this.deps.access.hasActiveFinanceMembership(principalId, companyId, this.now())
-      : this.deps.access.hasActiveSafetyMembership(principalId, companyId, this.now());
+    if (category === 'FINANCE') {
+      return this.deps.access.hasActiveFinanceMembership(principalId, companyId, this.now());
+    }
+    if (category === 'MACHINERY') {
+      return this.deps.access.hasActiveMachineryMembership(principalId, companyId, this.now());
+    }
+    return this.deps.access.hasActiveSafetyMembership(principalId, companyId, this.now());
   }
   async assertPermission(
     principalId: string,

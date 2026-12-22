@@ -38,3 +38,17 @@ export class ForbiddenError extends AppError {
     super(403, code, message);
   }
 }
+
+/** Validation failure carrying structured per-item errors — serialized by
+ *  the error handler when present (additive `details` field). */
+export class DetailedValidationError extends AppError {
+  constructor(
+    code: string,
+    message: string,
+    public readonly details: unknown,
+    statusCode = 422,
+  ) {
+    super(statusCode, code, message);
+    this.name = 'DetailedValidationError';
+  }
+}

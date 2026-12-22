@@ -1,7 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import type { LeaveType } from '@prisma/client';
 import { SYSTEM_PRINCIPAL_ID } from './bootstrap.js';
-import { FINANCE_API_PERMISSIONS, TENANT_ROLE_TEMPLATES } from './role-templates.js';
+import {
+  FINANCE_API_PERMISSIONS,
+  MACHINERY_API_PERMISSIONS,
+  TENANT_ROLE_TEMPLATES,
+} from './role-templates.js';
 import { DEFAULT_LEAVE_TYPES } from './leave-defaults.js';
 
 /**
@@ -64,6 +68,9 @@ export const RECONCILE_KEYS = [
   // including the sensitive/payroll tiers that stay off staff templates.
   // Shared with onboarding (TENANT_OWNER_PERMISSIONS) — one source of truth.
   ...FINANCE_API_PERMISSIONS,
+  // Machinery onboarding keys — same canonical list as onboarding, so
+  // existing tenants' owner roles gain the full machinery surface.
+  ...MACHINERY_API_PERMISSIONS,
 ] as const;
 
 export interface ReconcileTx {
@@ -365,5 +372,40 @@ export async function reconcileSafetyRecordDepartmentOps(
     WHERE d."category" = 'SAFETY'
       AND d."status" = 'ACTIVE'
       AND d."scopeType" IN ('PROJECT', 'SITE')
+    ON CONFLICT ("companyId", "departmentId", "operationKey") DO NOTHING`;
+}
+
+/**
+ * Machinery Phase 1 reconcile: backfills the exact versioned Machinery
+ * operation bundle onto every existing MACHINERY-category department.
+ * Parameterized from MACHINERY_OPERATION_BUNDLE_V1 — never a second
+ * handwritten key list.
+ *
+ * Idempotent and strictly additive:
+ * - ON CONFLICT DO NOTHING preserves existing rows in ANY state — a
+ *   deliberately INACTIVE department operation stays inactive.
+ * - Employee-level INACTIVE/REVOKED overrides live in EmployeeOperation and
+ *   are structurally untouched by anything here.
+ * - Nothing is ever deleted; non-bundle grants (including the seven legacy
+ *   speculative keys) remain exactly as they are. Removal of suspected
+ *   accidental generic-seed grants is a separate reviewed cleanup informed
+ *   by prisma/machinery-inventory.ts — never automatic.
+ * Re-runs add nothing and write no audit rows (matches the reconcile
+ * precedent); provisioning-time seeding is audited with the department
+ * creation itself.
+ */
+export async function reconcileMachineryDepartmentOps(tx: {
+  $executeRaw(strings: TemplateStringsArray, ...values: unknown[]): Promise<number>;
+}): Promise<number> {
+  const { Prisma } = await import('@prisma/client');
+  const { MACHINERY_OPERATION_BUNDLE_CURRENT } = await import('./machinery-bundle.js');
+  return tx.$executeRaw`
+    INSERT INTO "DepartmentOperation" ("id", "companyId", "departmentId", "operationKey")
+    SELECT gen_random_uuid(), d."companyId", d."id", o."key"
+    FROM "Department" d
+    JOIN "OperationCatalogueEntry" o
+      ON o."key" IN (${Prisma.join([...MACHINERY_OPERATION_BUNDLE_CURRENT])})
+      AND d."scopeType" = ANY(o."appliesTo")
+    WHERE d."category" = 'MACHINERY'
     ON CONFLICT ("companyId", "departmentId", "operationKey") DO NOTHING`;
 }

@@ -15,7 +15,7 @@ import { passwordService } from '../identity/password.js';
 import type { MailService } from '../mail/service.js';
 import type { Authorizer } from '../department/service.js';
 import { ForbiddenError } from '../../common/errors/app-error.js';
-import { ensureSafetyReviewerAssignment } from './repository.js';
+import { ensurePlacementRoleAssignment } from './repository.js';
 import {
   buildClaimUrl,
   type ClaimDelivery,
@@ -25,6 +25,12 @@ import {
 export type { ClaimDelivery } from '../../common/claim-url.js';
 
 const CLAIM_TTL_MS = 24 * 60 * 60 * 1000;
+
+/** Department categories whose active membership enables the delegated
+ *  (scoped) employee invite. Membership in any one of these departments,
+ *  inside the caller's authorized boundary, is sufficient — behaviour for
+ *  SAFETY is unchanged because the category set is additive only. */
+const DELEGATED_INVITE_CATEGORIES = ['SAFETY', 'MACHINERY'] as const;
 export function normalizeClaimToken(raw: string): string {
   const trimmed = raw.trim();
   const match = /^(?:token[:=_-\s]*)?([0-9a-f]{64})$/i.exec(trimmed);
@@ -56,6 +62,7 @@ export class EmployeeAccessService {
     private readonly claimUrlOrigins: readonly string[] = [],
     private readonly requireHttpsOrigin = false,
     private readonly authorizer?: Authorizer,
+    private readonly operationEnforcer?: import('../operation/machinery-map.js').DepartmentOperationEnforcer,
   ) {}
 
   /** Build the trusted claim URL — null when no configured origin exists. */
@@ -170,16 +177,29 @@ export class EmployeeAccessService {
         'company has not enabled delegated employee invites (employeeInvite)',
       );
     }
+    // Effective memberships only: started and not yet ended. A future-dated
+    // or already-ended placement must never authorize an invite.
+    const now = new Date();
     const memberships = await this.prisma.departmentMembership.findMany({
       where: {
         companyId,
         employeeId,
-        endedAt: null,
-        department: { is: { status: 'ACTIVE', category: 'SAFETY' } },
+        startedAt: { lte: now },
+        OR: [{ endedAt: null }, { endedAt: { gt: now } }],
+        department: {
+          is: { status: 'ACTIVE', category: { in: [...DELEGATED_INVITE_CATEGORIES] } },
+        },
       },
       select: {
         department: {
-          select: { scopeType: true, projectId: true, siteId: true, companyId: true },
+          select: {
+            id: true,
+            category: true,
+            scopeType: true,
+            projectId: true,
+            siteId: true,
+            companyId: true,
+          },
         },
       },
     });
@@ -191,7 +211,20 @@ export class EmployeeAccessService {
           : d.scopeType === 'PROJECT' && d.projectId !== null
             ? { companyId: d.companyId, scopeType: 'PROJECT', scopeId: d.projectId }
             : { companyId: d.companyId, scopeType: 'COMPANY', scopeId: d.companyId };
-      if (await this.inviteInBoundary(actor, target)) return false;
+      if (!(await this.inviteInBoundary(actor, target))) continue;
+      if (d.category === 'MACHINERY' && this.operationEnforcer !== undefined) {
+        try {
+          const deptId = (m.department as { id?: string }).id;
+          if (typeof deptId === 'string') {
+            await this.operationEnforcer(actor, companyId, deptId, 'MACHINERY_EMPLOYEE_INVITE');
+          }
+        } catch {
+          // The operation is disabled or unassigned at THIS department — but
+          // another membership may still authorize the invite, so keep scanning.
+          continue;
+        }
+      }
+      return false;
     }
     throw new AccessDeniedError();
   }
@@ -335,12 +368,12 @@ export class EmployeeAccessService {
         });
       }
       if (typeof tx.departmentMembership?.findMany === 'function') {
-        const safetyMemberships = await tx.departmentMembership.findMany({
+        const gatedMemberships = await tx.departmentMembership.findMany({
           where: {
             companyId,
             employeeId,
             endedAt: null,
-            department: { companyId, status: 'ACTIVE', category: 'SAFETY' },
+            department: { companyId, status: 'ACTIVE', category: { in: ['SAFETY', 'MACHINERY'] } },
           },
           select: {
             department: {
@@ -354,24 +387,24 @@ export class EmployeeAccessService {
             },
           },
         });
-        for (const sm of safetyMemberships) {
-          const autoRoleId = await ensureSafetyReviewerAssignment(
+        for (const sm of gatedMemberships) {
+          const autoRole = await ensurePlacementRoleAssignment(
             tx,
             companyId,
             principal.id,
             sm.department,
             actor.actorId,
           );
-          if (autoRoleId) {
+          if (autoRole) {
             await tx.auditLog.create({
               data: auditEntry(actor, {
                 action: 'ROLE_ASSIGNMENT_GRANTED',
                 entityType: 'ROLE_ASSIGNMENT',
-                entityId: autoRoleId,
+                entityId: autoRole.assignmentId,
                 companyId,
                 changedFields: {
-                  roleKey: { before: null, after: 'SAFETY_REVIEWER' },
-                  reason: { before: null, after: 'auto-assigned via SAFETY department' },
+                  roleKey: { before: null, after: autoRole.roleKey },
+                  reason: { before: null, after: 'auto-assigned via placement-gated department' },
                 },
               }) as never,
             });

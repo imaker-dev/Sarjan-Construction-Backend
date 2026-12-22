@@ -27,6 +27,12 @@ export const EVT_SAFETY_RECORD_RETURNED = 'SAFETY_RECORD_RETURNED';
 export const EVT_SAFETY_RECORD_RESUBMITTED = 'SAFETY_RECORD_RESUBMITTED';
 export const EVT_SAFETY_RECORD_ACCEPTED = 'SAFETY_RECORD_ACCEPTED';
 
+// Machine onboarding lifecycle — payloads are ids/status/codes only, never
+// machine values, financial terms, or document content.
+export const EVT_MACHINE_SUBMITTED = 'MACHINE_SUBMITTED';
+export const EVT_MACHINE_RETURNED = 'MACHINE_RETURNED';
+export const EVT_MACHINE_REGISTERED = 'MACHINE_REGISTERED';
+
 /** Payload fields are safe identifiers/statuses only — never record values. */
 export interface OutboxEmitInput {
   companyId: string;

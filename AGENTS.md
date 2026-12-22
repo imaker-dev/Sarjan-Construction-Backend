@@ -99,3 +99,9 @@ docker compose up -d      # local PostgreSQL + Redis (see docker-compose.yml)
 
 - **Admin Panel (Web):** Used by `ADMIN` (`COMPANY_OWNER`), `HO_ADMIN`, `FINANCE` (`FINANCE_MANAGER`, `FINANCE_STAFF`), `PI` (`PROJECT_INCHARGE`), and `PD` (`PROJECT_DIRECTOR`). When asked for **Admin APIs**, scope docs/endpoints to these roles.
 - **Mobile App (Flutter):** Used by `SAFETY`, `SITE_ENGINEER`, and other field/employee roles. When asked for **Mobile APIs**, scope docs/endpoints to these field/self-service roles and exclude Admin-panel setup/management APIs.
+
+## Guarded integration tests (erp_test)
+
+- Integration tests are fail-closed to `127.0.0.1:55432/erp_test` only (`test/integration/test-db-url.ts`); files run serially on ONE shared disposable database. Leave the guard unchanged.
+- Test fixtures use hardcoded company codes and imperfect cleanup: always run the suite against a FRESH database (drop + recreate + `migrate deploy`), never twice against the same one — residue causes cascading unique/FK collisions unrelated to code under test.
+- Windows host caveat: Hyper-V/winnat may reserve port 55432 in its dynamic exclusion range (`netsh interface ipv4 show excludedportrange protocol=tcp`). If the host bind fails, run everything inside Docker instead: a `postgres:16-alpine` container started with `postgres -p 55432` (no host port publishing needed) plus a `node:22-bookworm-slim` runner container sharing its network namespace (`--network container:<pg>`) — inside the shared namespace the URL passes the guard verbatim. Tests that log in also need Redis: a `redis:7` container in the same namespace (`--network container:<pg>` running `redis-server --port 56379`) satisfies the `test/integration/test-redis-url.ts` loopback guard as `redis://localhost:56379`. Copy the repo in excluding `node_modules`/`.env`, `npm ci`, `prisma migrate deploy`, `prisma generate`, then run vitest with `DATABASE_URL`/`TEST_DATABASE_URL`/`TEST_REDIS_URL` set.

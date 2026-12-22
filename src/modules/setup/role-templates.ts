@@ -74,6 +74,16 @@ export const SAFETY_REVIEWER_ROLE_KEY = 'SAFETY_REVIEWER';
 export const SAFETY_ROLE_KEYS: ReadonlySet<string> = new Set([SAFETY_REVIEWER_ROLE_KEY]);
 
 /**
+ * MACHINERY_STAFF — auto-provisioned on placement into a MACHINERY-category
+ * department (mirrors SAFETY_REVIEWER). Carries the machine-onboarding REST
+ * permissions; command eligibility is still gated per-operation at the
+ * backing machinery department, and review/accept authority is NOT included
+ * (PI/PD + company administration only).
+ */
+export const MACHINERY_STAFF_ROLE_KEY = 'MACHINERY_STAFF';
+export const MACHINERY_ROLE_KEYS: ReadonlySet<string> = new Set([MACHINERY_STAFF_ROLE_KEY]);
+
+/**
  * Placement-gated roles → required ACTIVE department category. A permission
  * granted only through these roles applies while the principal holds a live
  * membership in a matching ACTIVE department; ending the membership cuts
@@ -81,10 +91,11 @@ export const SAFETY_ROLE_KEYS: ReadonlySet<string> = new Set([SAFETY_REVIEWER_RO
  * Any role key absent from this map is ungated — never treat a missing key
  * as "finance", or a new gated role would silently become unrestricted.
  */
-export const PLACEMENT_ROLE_CATEGORY: Readonly<Record<string, 'FINANCE' | 'SAFETY'>> = {
+export const PLACEMENT_ROLE_CATEGORY: Readonly<Record<string, 'FINANCE' | 'SAFETY' | 'MACHINERY'>> = {
   FINANCE_MANAGER: 'FINANCE',
   FINANCE_STAFF: 'FINANCE',
   SAFETY_REVIEWER: 'SAFETY',
+  MACHINERY_STAFF: 'MACHINERY',
 };
 
 /**
@@ -169,6 +180,36 @@ export const FINANCE_STAFF_API_PERMISSIONS: readonly string[] = [
   'FINANCE_REPORT_READ',
 ];
 
+/**
+ * Machinery machine-onboarding REST keys for placement-gated staff: create,
+ * read, and day-to-day draft/photo/document management. Review/accept are
+ * deliberately absent — review authority belongs to PI/PD and company
+ * administration; sensitive-evidence visibility is enforced per-operation.
+ */
+export const MACHINERY_STAFF_API_PERMISSIONS: readonly string[] = [
+  'MACHINERY_MACHINE_CREATE',
+  'MACHINERY_MACHINE_READ',
+  'MACHINERY_MACHINE_MANAGE',
+  'MACHINERY_PROVIDER_READ',
+];
+
+/**
+ * Complete machinery machine-onboarding REST surface — the canonical list
+ * reconcile grants to existing tenants' owner roles and the onboarding
+ * template grants fresh owners, so the first company administrator can
+ * configure providers/categories and administer machines without a catch-up
+ * run or undocumented inserts.
+ */
+export const MACHINERY_API_PERMISSIONS: readonly string[] = [
+  'MACHINERY_PROVIDER_READ',
+  'MACHINERY_PROVIDER_MANAGE',
+  'MACHINERY_CATEGORY_CONFIGURE',
+  'MACHINERY_MACHINE_CREATE',
+  'MACHINERY_MACHINE_READ',
+  'MACHINERY_MACHINE_MANAGE',
+  'MACHINERY_MACHINE_REVIEW',
+];
+
 export const PROJECT_DIRECTOR_PERMISSIONS: readonly string[] = [
   'ORG_PROJECT_READ',
   'ORG_SITE_READ',
@@ -177,6 +218,10 @@ export const PROJECT_DIRECTOR_PERMISSIONS: readonly string[] = [
   'SITE_WALLET_VIEW',
   'NOTIFICATION_READ',
   'DEPARTMENT_READ',
+  // Scoped project/site-department administration behind the deptManage
+  // delegation switch — company/HO departments stay company-admin territory.
+  // Required for PI/PD parity on Machinery department creation/activation.
+  'DEPARTMENT_CONFIGURE',
   'EMPLOYEE_READ',
   // Scoped membership administration — effective only when the company
   // enables the "placement" delegation switch. Never company-wide access.
@@ -193,7 +238,7 @@ export const PROJECT_DIRECTOR_PERMISSIONS: readonly string[] = [
   'OPERATION_CONFIGURE',
   'OPERATION_EMPLOYEE_ASSIGN',
   // Scoped employee invite — effective only when the company enables the
-  // "employeeInvite" delegation switch; in-boundary safety-dept members only.
+  // "employeeInvite" delegation switch; in-boundary SAFETY/MACHINERY dept members only.
   'EMPLOYEE_INVITE',
   'FORM_READ',
   'COMPLIANCE_READ',
@@ -202,6 +247,12 @@ export const PROJECT_DIRECTOR_PERMISSIONS: readonly string[] = [
   'DOCUMENT_LINK',
   'DOCUMENT_REVIEW',
   'ATTENDANCE_READ',
+  // Personal punching — the self-service key itself (PI parity). The
+  // template invariant requires ATTENDANCE_MANAGE holders to also hold it.
+  'ATTENDANCE_RECORD',
+  // Scoped workforce attendance management (corrections, regularize review,
+  // kiosk) — enforced at project/site scope like PI.
+  'ATTENDANCE_MANAGE',
   'TVT_SESSION_READ',
   'SAFETY_HAZARD_CREATE',
   'SAFETY_HAZARD_READ',
@@ -213,6 +264,9 @@ export const PROJECT_DIRECTOR_PERMISSIONS: readonly string[] = [
   'WORK_SCHEDULE_READ',
   'LEAVE_READ',
   'LEAVE_APPROVE',
+  'MACHINERY_MACHINE_READ',
+  'MACHINERY_MACHINE_REVIEW',
+  'MACHINERY_PROVIDER_READ',
 ];
 export const PROJECT_INCHARGE_PERMISSIONS: readonly string[] = [
   'ORG_PROJECT_READ',
@@ -242,7 +296,7 @@ export const PROJECT_INCHARGE_PERMISSIONS: readonly string[] = [
   'OPERATION_CONFIGURE',
   'OPERATION_EMPLOYEE_ASSIGN',
   // Scoped employee invite — effective only when the company enables the
-  // "employeeInvite" delegation switch; in-boundary safety-dept members only.
+  // "employeeInvite" delegation switch; in-boundary SAFETY/MACHINERY dept members only.
   'EMPLOYEE_INVITE',
   'FORM_READ',
   'DOCUMENT_UPLOAD',
@@ -284,6 +338,9 @@ export const PROJECT_INCHARGE_PERMISSIONS: readonly string[] = [
   // its own authorization first, then starts the instance on the PI's behalf.
   'WORKFLOW_INSTANCE_START',
   'NOTIFICATION_READ',
+  'MACHINERY_MACHINE_READ',
+  'MACHINERY_MACHINE_REVIEW',
+  'MACHINERY_PROVIDER_READ',
 ];
 
 export interface TenantRoleTemplate {
@@ -490,6 +547,22 @@ export const TENANT_ROLE_TEMPLATES: readonly TenantRoleTemplate[] = [
       'SAFETY_RECORD_CREATE',
       'SAFETY_RECORD_READ',
       'SAFETY_RECORD_REVIEW',
+    ],
+  },
+  {
+    // Placement-gated machinery staff — auto-provisioned on MACHINERY
+    // department membership. Machine REST keys plus the document keys needed
+    // to attach onboarding evidence; review/accept authority deliberately
+    // absent. scopeShape SITE matches the dominant machinery placement.
+    key: MACHINERY_STAFF_ROLE_KEY,
+    name: 'Machinery Staff',
+    scopeShape: 'SITE',
+    permissions: [
+      ...MACHINERY_STAFF_API_PERMISSIONS,
+      'DOCUMENT_UPLOAD',
+      'DOCUMENT_READ',
+      'DOCUMENT_LINK',
+      'NOTIFICATION_READ',
     ],
   },
 ];

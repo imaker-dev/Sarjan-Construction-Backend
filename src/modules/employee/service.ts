@@ -27,7 +27,7 @@ import type {
   TeamScopeRef,
 } from './repository.js';
 import type { ScopeTarget } from '../access-control/service.js';
-import { FINANCE_ROLE_KEYS, SAFETY_ROLE_KEYS } from '../setup/role-templates.js';
+import { FINANCE_ROLE_KEYS, MACHINERY_ROLE_KEYS, SAFETY_ROLE_KEYS } from '../setup/role-templates.js';
 
 export const EMPLOYEE_READ = 'EMPLOYEE_READ';
 export const EMPLOYEE_MANAGE = 'EMPLOYEE_MANAGE';
@@ -460,7 +460,61 @@ export class EmployeeService {
     private readonly uow: EmployeeUnitOfWork,
     private readonly authorizer: Authorizer,
     private readonly cache?: import('../auth/cache.js').UserProfileCache,
+    private readonly operationEnforcer?: import('../operation/machinery-map.js').DepartmentOperationEnforcer,
+    private readonly operationBatchEvaluator?: import('../operation/machinery-map.js').DepartmentOperationBatchEvaluator,
   ) {}
+
+  /** Batch TEAM_VIEW evaluation over the MACHINERY departments inside one
+   *  project/site scope — returns the ids the caller CANNOT see. Company-wide
+   *  EMPLOYEE_READ holders (the administration path) are exempt; scoped
+   *  callers are evaluated per department, so coverage through department B
+   *  never authorizes department A. */
+  private async hiddenMachineryDepartmentIds(
+    actor: ActorContext,
+    companyId: string,
+    scope: { scopeType: 'PROJECT' | 'SITE'; scopeId: string },
+    departments: { list: (cid: string, filter?: never) => Promise<{ id: string; category: string }[]> },
+  ): Promise<string[]> {
+    if (this.operationBatchEvaluator === undefined) return [];
+    const companyWide =
+      this.authorizer.hasPermission !== undefined &&
+      (await this.authorizer.hasPermission(actor.actorId, EMPLOYEE_READ, {
+        companyId,
+        scopeType: 'COMPANY',
+        scopeId: companyId,
+      }));
+    if (companyWide) return [];
+    const filter =
+      scope.scopeType === 'PROJECT' ? { projectId: scope.scopeId } : { siteId: scope.scopeId };
+    const candidates = (await departments.list(companyId, filter as never)).filter(
+      (d) => d.category === 'MACHINERY',
+    );
+    if (candidates.length === 0) return [];
+    const covered = await this.operationBatchEvaluator(
+      actor,
+      companyId,
+      'MACHINERY_TEAM_VIEW',
+      candidates.map((d) => d.id),
+    );
+    return candidates.filter((d) => !covered.has(d.id)).map((d) => d.id);
+  }
+
+  /** Machinery operation enforcement on the delegated path: when a shared
+   *  endpoint acts on a MACHINERY-category department target, the scoped
+   *  caller must effectively hold the mapped operation AT that department.
+   *  Company-wide permission holders never reach this check (their path
+   *  returns earlier), and non-machinery departments skip it entirely —
+   *  SAFETY and every other category are byte-for-byte unaffected. */
+  private async enforceMachineryOperation(
+    actor: ActorContext,
+    companyId: string,
+    dept: Department,
+    operationKey: string,
+  ): Promise<void> {
+    if (this.operationEnforcer === undefined) return;
+    if (dept.category !== 'MACHINERY') return;
+    await this.operationEnforcer(actor, companyId, dept.id, operationKey);
+  }
 
   async list(
     actor: ActorContext,
@@ -827,7 +881,7 @@ export class EmployeeService {
     const cursor = query.cursor !== undefined ? decodeRowCursor(query.cursor) : undefined;
     const now = new Date();
     if (!UUID_RE.test(scope.scopeId)) throw new OrgEntityNotFoundError(scope.scopeType);
-    return this.uow.run(async ({ employees, memberships, projects, sites }) => {
+    return this.uow.run(async ({ employees, memberships, projects, sites, departments }) => {
       if (scope.scopeType === 'PROJECT') {
         const project = await projects.findById(companyId, scope.scopeId);
         if (project === null) throw new OrgEntityNotFoundError('PROJECT');
@@ -842,6 +896,15 @@ export class EmployeeService {
       });
       const scopeRef: TeamScopeRef =
         scope.scopeType === 'PROJECT' ? { projectId: scope.scopeId } : { siteId: scope.scopeId };
+      // Machinery TEAM_VIEW filtering happens INSIDE the SQL predicates
+      // (both the employee-visibility join and the nested membership rows),
+      // so exclusion is query-level — never post-pagination filtering.
+      const hiddenDeptIds = await this.hiddenMachineryDepartmentIds(
+        actor,
+        companyId,
+        scope,
+        departments,
+      );
       const rows = await employees.listScopedTeam(
         companyId,
         scopeRef,
@@ -849,6 +912,7 @@ export class EmployeeService {
           ...(query.q !== undefined ? { q: query.q } : {}),
           ...(query.status !== undefined ? { status: query.status } : {}),
           ...(cursor !== undefined ? { cursor } : {}),
+          ...(hiddenDeptIds.length > 0 ? { excludeDepartmentIds: hiddenDeptIds } : {}),
           limit: limit + 1,
         },
         now,
@@ -856,7 +920,15 @@ export class EmployeeService {
       const page = rows.slice(0, limit);
       const ids = page.map((e) => e.id);
       const inScope =
-        ids.length === 0 ? [] : await memberships.currentInScope(companyId, scopeRef, ids, now);
+        ids.length === 0
+          ? []
+          : await memberships.currentInScope(
+              companyId,
+              scopeRef,
+              ids,
+              now,
+              hiddenDeptIds.length > 0 ? hiddenDeptIds : undefined,
+            );
       const byEmployee = new Map<string, typeof inScope>();
       for (const m of inScope) {
         const list = byEmployee.get(m.employeeId);
@@ -905,6 +977,24 @@ export class EmployeeService {
         'DEPARTMENT_READ',
         deptScopeTarget(dept),
       );
+      // Delegated readers of a MACHINERY department roster must effectively
+      // hold TEAM_VIEW at this exact department; company-wide DEPARTMENT_READ
+      // holders keep the administration path. Non-machinery rosters are
+      // unaffected (the enforcer no-ops for other categories).
+      if (
+        dept.category === 'MACHINERY' &&
+        this.operationEnforcer !== undefined &&
+        !(
+          this.authorizer.hasPermission !== undefined &&
+          (await this.authorizer.hasPermission(actor.actorId, 'DEPARTMENT_READ', {
+            companyId,
+            scopeType: 'COMPANY',
+            scopeId: companyId,
+          }))
+        )
+      ) {
+        await this.operationEnforcer(actor, companyId, dept.id, 'MACHINERY_TEAM_VIEW');
+      }
       const rows = await memberships.listForDepartment(
         companyId,
         departmentId,
@@ -943,7 +1033,8 @@ export class EmployeeService {
     dept: Department,
     permissionKey: string,
     flag: DelegationFlag,
-  ): Promise<void> {
+    machineryOperationKey?: string,
+  ): Promise<boolean> {
     const companyWide =
       (await this.authorizer.hasPermission?.(
         actor.actorId,
@@ -955,7 +1046,7 @@ export class EmployeeService {
         permissionKey,
         companyTarget(companyId),
       )) === true;
-    if (companyWide) return;
+    if (companyWide) return false;
     if (dept.scopeType !== 'PROJECT' && dept.scopeType !== 'SITE') {
       throw new ForbiddenError(
         'DELEGATION_NEVER',
@@ -970,14 +1061,25 @@ export class EmployeeService {
       );
     }
     await this.authorizer.assertPermission(actor.actorId, permissionKey, deptScopeTarget(dept));
+    if (machineryOperationKey !== undefined) {
+      await this.enforceMachineryOperation(actor, companyId, dept, machineryOperationKey);
+    }
+    return true;
   }
 
   private assertMembershipMutationScope(
     actor: ActorContext,
     companyId: string,
     dept: Department,
-  ): Promise<void> {
-    return this.assertScopedMutation(actor, companyId, dept, EMPLOYEE_MEMBER_MANAGE, 'placement');
+  ): Promise<boolean> {
+    return this.assertScopedMutation(
+      actor,
+      companyId,
+      dept,
+      EMPLOYEE_MEMBER_MANAGE,
+      'placement',
+      'MACHINERY_EMPLOYEE_MEMBERSHIP_MANAGE',
+    );
   }
 
   /**
@@ -992,7 +1094,7 @@ export class EmployeeService {
     companyId: string,
     target: ScopeTarget,
     flag: DelegationFlag,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const companyWide =
       (await this.authorizer.hasPermission?.(
         actor.actorId,
@@ -1004,7 +1106,7 @@ export class EmployeeService {
         EMPLOYEE_MEMBER_MANAGE,
         companyTarget(companyId),
       )) === true;
-    if (companyWide) return;
+    if (companyWide) return false;
     const delegated = (await this.authorizer.delegationEnabled?.(companyId, flag)) === true;
     if (!delegated) {
       throw new ForbiddenError(
@@ -1013,6 +1115,7 @@ export class EmployeeService {
       );
     }
     await this.authorizer.assertPermission(actor.actorId, EMPLOYEE_MEMBER_MANAGE, target);
+    return true;
   }
 
   /** Non-throwing boundary probe — project grants cover child sites through
@@ -1144,22 +1247,22 @@ export class EmployeeService {
         }),
       );
       if (employee.principalId !== null) {
-        const autoRoleId = await employees.ensureSafetyReviewerForDept?.(
+        const autoRole = await employees.ensurePlacementRolesForDept?.(
           companyId,
           employee.principalId,
           dept,
           actor.actorId,
         );
-        if (autoRoleId) {
+        if (autoRole) {
           await audit.record(
             auditEntry(actor, {
               action: 'ROLE_ASSIGNMENT_GRANTED',
               entityType: 'ROLE_ASSIGNMENT',
-              entityId: autoRoleId,
+              entityId: autoRole.assignmentId,
               companyId,
               changedFields: {
-                roleKey: { before: null, after: 'SAFETY_REVIEWER' },
-                reason: { before: null, after: 'auto-assigned via SAFETY department' },
+                roleKey: { before: null, after: autoRole.roleKey },
+                reason: { before: null, after: 'auto-assigned via placement-gated department' },
               },
             }),
           );
@@ -1429,22 +1532,22 @@ export class EmployeeService {
         }),
       );
       if (m.employee?.principalId) {
-        const autoRoleId = await employees.ensureSafetyReviewerForDept?.(
+        const autoRole = await employees.ensurePlacementRolesForDept?.(
           companyId,
           m.employee.principalId,
           toDept,
           actor.actorId,
         );
-        if (autoRoleId) {
+        if (autoRole) {
           await audit.record(
             auditEntry(actor, {
               action: 'ROLE_ASSIGNMENT_GRANTED',
               entityType: 'ROLE_ASSIGNMENT',
-              entityId: autoRoleId,
+              entityId: autoRole.assignmentId,
               companyId,
               changedFields: {
-                roleKey: { before: null, after: 'SAFETY_REVIEWER' },
-                reason: { before: null, after: 'auto-assigned via SAFETY department transfer' },
+                roleKey: { before: null, after: autoRole.roleKey },
+                reason: { before: null, after: 'auto-assigned via placement-gated department transfer' },
               },
             }),
           );
@@ -1477,6 +1580,7 @@ export class EmployeeService {
     teamScope: TeamScopeRef;
     siteProjectId: string | null;
     employee: Employee;
+    delegated: boolean;
   }> {
     let siteProjectId: string | null = null;
     if (scope.scopeType === 'SITE') {
@@ -1492,13 +1596,31 @@ export class EmployeeService {
       scopeType: scope.scopeType,
       scopeId: scope.scopeId,
     };
-    await this.assertScopedWorkforce(actor, companyId, target, flag);
+    const delegated = await this.assertScopedWorkforce(actor, companyId, target, flag);
     const employee = await repos.employees.findById(companyId, employeeId);
     if (employee === null) throw new OrgEntityNotFoundError('EMPLOYEE');
     await repos.employees.lockForUpdate(companyId, employeeId);
     const teamScope: TeamScopeRef =
       scope.scopeType === 'SITE' ? { siteId: scope.scopeId } : { projectId: scope.scopeId };
-    return { target, teamScope, siteProjectId, employee };
+    return { target, teamScope, siteProjectId, employee, delegated };
+  }
+
+  /** Delegated-path lifecycle enforcement: for every distinct department
+   *  among the affected memberships, a delegated caller must effectively
+   *  hold the mapped machinery operation AT that department. The enforcer
+   *  no-ops for non-machinery departments — mixed-scope suspensions never
+   *  weaken SAFETY or other-category behaviour. */
+  private async enforceLifecycleMachineryOps(
+    actor: ActorContext,
+    companyId: string,
+    delegated: boolean,
+    departmentIds: string[],
+    operationKey: string,
+  ): Promise<void> {
+    if (!delegated || this.operationEnforcer === undefined) return;
+    for (const departmentId of new Set(departmentIds)) {
+      await this.operationEnforcer(actor, companyId, departmentId, operationKey);
+    }
   }
 
   /** True when an exit marker already covers this action's whole scope —
@@ -1618,7 +1740,7 @@ export class EmployeeService {
     if (!UUID_RE.test(employeeId)) throw new OrgEntityNotFoundError('EMPLOYEE');
     const now = new Date();
     return this.uow.run(async (repos) => {
-      const { teamScope, employee } = await this.workforcePrologue(
+      const { teamScope, employee, delegated } = await this.workforcePrologue(
         repos,
         actor,
         companyId,
@@ -1627,6 +1749,13 @@ export class EmployeeService {
         'memberSuspend',
       );
       const affected = await repos.memberships.activeInScope(companyId, employeeId, teamScope);
+      await this.enforceLifecycleMachineryOps(
+        actor,
+        companyId,
+        delegated,
+        affected.map((m) => m.departmentId),
+        'MACHINERY_EMPLOYEE_SITE_SUSPEND',
+      );
       if (affected.length === 0) {
         throw new ConflictError(
           'WORKFORCE_NOT_ACTIVE',
@@ -1719,7 +1848,7 @@ export class EmployeeService {
     if (!UUID_RE.test(employeeId)) throw new OrgEntityNotFoundError('EMPLOYEE');
     const now = new Date();
     return this.uow.run(async (repos) => {
-      const { teamScope, siteProjectId, employee } = await this.workforcePrologue(
+      const { teamScope, siteProjectId, employee, delegated } = await this.workforcePrologue(
         repos,
         actor,
         companyId,
@@ -1728,6 +1857,13 @@ export class EmployeeService {
         'memberExit',
       );
       const affected = await repos.memberships.activeInScope(companyId, employeeId, teamScope);
+      await this.enforceLifecycleMachineryOps(
+        actor,
+        companyId,
+        delegated,
+        affected.map((m) => m.departmentId),
+        'MACHINERY_EMPLOYEE_SITE_EXIT',
+      );
       const markers = await repos.siteWorkforceExits.listForEmployee(companyId, employeeId);
       const covered = EmployeeService.scopeCoveredByMarker(scope, siteProjectId, markers);
       if (affected.length === 0) {
@@ -1843,7 +1979,7 @@ export class EmployeeService {
     if (!UUID_RE.test(employeeId)) throw new OrgEntityNotFoundError('EMPLOYEE');
     const now = new Date();
     return this.uow.run(async (repos) => {
-      const { teamScope, employee } = await this.workforcePrologue(
+      const { teamScope, employee, delegated } = await this.workforcePrologue(
         repos,
         actor,
         companyId,
@@ -1855,6 +1991,13 @@ export class EmployeeService {
         throw new ConflictError('EMPLOYEE_NOT_ACTIVE', 'only ACTIVE employees can be reinstated');
       }
       const suspended = await repos.memberships.suspendedInScope(companyId, employeeId, teamScope);
+      await this.enforceLifecycleMachineryOps(
+        actor,
+        companyId,
+        delegated,
+        suspended.map((m) => m.departmentId),
+        'MACHINERY_EMPLOYEE_SITE_REINSTATE',
+      );
       if (suspended.length === 0) {
         throw new ConflictError(
           'NOTHING_TO_REINSTATE',
@@ -2081,6 +2224,7 @@ export class EmployeeService {
           dept,
           EMPLOYEE_ONBOARD,
           'employeeOnboard',
+          'MACHINERY_EMPLOYEE_ONBOARD',
         );
         if (dept.status !== 'ACTIVE') {
           throw new OrgValidationError('departmentId', 'department must be active');
@@ -2251,22 +2395,22 @@ export class EmployeeService {
         }),
       );
       if (employee.principalId) {
-        const autoRoleId = await employees.ensureSafetyReviewerForDept?.(
+        const autoRole = await employees.ensurePlacementRolesForDept?.(
           companyId,
           employee.principalId,
           dept,
           actor.actorId,
         );
-        if (autoRoleId) {
+        if (autoRole) {
           await audit.record(
             auditEntry(actor, {
               action: 'ROLE_ASSIGNMENT_GRANTED',
               entityType: 'ROLE_ASSIGNMENT',
-              entityId: autoRoleId,
+              entityId: autoRole.assignmentId,
               companyId,
               changedFields: {
-                roleKey: { before: null, after: 'SAFETY_REVIEWER' },
-                reason: { before: null, after: 'auto-assigned via SAFETY department' },
+                roleKey: { before: null, after: autoRole.roleKey },
+                reason: { before: null, after: 'auto-assigned via placement-gated department' },
               },
             }),
           );
@@ -2371,6 +2515,7 @@ export class EmployeeService {
         for (const [category, roleKeys] of [
           ['FINANCE', FINANCE_ROLE_KEYS],
           ['SAFETY', SAFETY_ROLE_KEYS],
+          ['MACHINERY', MACHINERY_ROLE_KEYS],
         ] as const) {
           const remaining = await memberships.activeCategoryCount(
             companyId,

@@ -27,6 +27,8 @@ export interface AccessRepository {
   hasActiveFinanceMembership(principalId: string, companyId: string, at: Date): Promise<boolean>;
   /** Placement gate for SAFETY-category roles (SAFETY_REVIEWER). */
   hasActiveSafetyMembership(principalId: string, companyId: string, at: Date): Promise<boolean>;
+  /** Placement gate for MACHINERY-category roles (MACHINERY_STAFF). */
+  hasActiveMachineryMembership(principalId: string, companyId: string, at: Date): Promise<boolean>;
   companyExists(companyId: string): Promise<boolean>;
   resolveSiteChain(companyId: string, siteId: string): Promise<ScopeChain | null>;
   resolveProjectChain(companyId: string, projectId: string): Promise<ScopeChain | null>;
@@ -69,6 +71,17 @@ export function makeAccessRepository(prisma: PrismaClient): AccessRepository {
           OR: [{ endedAt: null }, { endedAt: { gt: at } }],
           employee: { is: { principalId } },
           department: { is: { category: 'SAFETY', status: 'ACTIVE' } },
+        },
+      })) > 0,
+
+    hasActiveMachineryMembership: async (principalId, companyId, at) =>
+      (await prisma.departmentMembership.count({
+        where: {
+          companyId,
+          startedAt: { lte: at },
+          OR: [{ endedAt: null }, { endedAt: { gt: at } }],
+          employee: { is: { principalId } },
+          department: { is: { category: 'MACHINERY', status: 'ACTIVE' } },
         },
       })) > 0,
 

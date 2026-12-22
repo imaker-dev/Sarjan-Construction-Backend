@@ -1,0 +1,5638 @@
+{
+  "artifact": "machinery-phase1-operation-manifest",
+  "bundleVersion": 1,
+  "generated": "2026-12-20",
+  "metadataAuthority": "PROPOSED — packet carries group notes only; sensitive/inheritable/scopes columns are proposal values for review, applied by documented rubric",
+  "counts": {
+    "suppliedKeys": 280,
+    "existingCatalogueMatches": 0,
+    "newCatalogueEntries": 280,
+    "aliases": 0,
+    "keysWithExistingPlatformRoutes": 11,
+    "businessEndpointsPending": 269,
+    "sensitiveProposed": 8,
+    "leadershipInheritableProposed": 210
+  },
+  "legacyKeysNotInBundle": [
+    "MACHINERY_ALLOCATION_REVIEW",
+    "MACHINERY_BOOKING_REQUEST",
+    "MACHINERY_CHECK_IN_OUT_RECORD",
+    "MACHINERY_DAILY_LOG_SUBMIT",
+    "MACHINERY_FUEL_RECORD",
+    "MACHINERY_MAINTENANCE_REQUEST",
+    "PROJECT_MACHINERY_REPORT_VIEW"
+  ],
+  "operations": [
+    {
+      "key": "MACHINERY_DEPARTMENT_VIEW",
+      "canonicalKey": "MACHINERY_DEPARTMENT_VIEW",
+      "group": 1,
+      "groupTitle": "Department setup and team administration",
+      "descriptionProposed": "Department View",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": "DEPARTMENT_READ",
+      "endpointStatus": "PLATFORM_ROUTE_EXISTS",
+      "existingRoute": "GET /api/v1/departments/:id"
+    },
+    {
+      "key": "MACHINERY_TEAM_VIEW",
+      "canonicalKey": "MACHINERY_TEAM_VIEW",
+      "group": 1,
+      "groupTitle": "Department setup and team administration",
+      "descriptionProposed": "Team View",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": "DEPARTMENT_READ",
+      "endpointStatus": "PLATFORM_ROUTE_EXISTS",
+      "existingRoute": "GET /api/v1/departments/:id/members"
+    },
+    {
+      "key": "MACHINERY_EMPLOYEE_ONBOARD",
+      "canonicalKey": "MACHINERY_EMPLOYEE_ONBOARD",
+      "group": 1,
+      "groupTitle": "Department setup and team administration",
+      "descriptionProposed": "Employee Onboard",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": "EMPLOYEE_ONBOARD",
+      "endpointStatus": "PLATFORM_ROUTE_EXISTS",
+      "existingRoute": "POST /api/v1/departments/:id/onboard"
+    },
+    {
+      "key": "MACHINERY_EMPLOYEE_INVITE",
+      "canonicalKey": "MACHINERY_EMPLOYEE_INVITE",
+      "group": 1,
+      "groupTitle": "Department setup and team administration",
+      "descriptionProposed": "Employee Invite",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": "EMPLOYEE_INVITE",
+      "endpointStatus": "PLATFORM_ROUTE_EXISTS",
+      "existingRoute": "POST /api/v1/employees/:id/invite"
+    },
+    {
+      "key": "MACHINERY_EMPLOYEE_PROFILE_UPDATE",
+      "canonicalKey": "MACHINERY_EMPLOYEE_PROFILE_UPDATE",
+      "group": 1,
+      "groupTitle": "Department setup and team administration",
+      "descriptionProposed": "Employee Profile Update",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": "EMPLOYEE_MANAGE",
+      "endpointStatus": "PLATFORM_ROUTE_EXISTS",
+      "existingRoute": "PATCH /api/v1/employees/:id"
+    },
+    {
+      "key": "MACHINERY_EMPLOYEE_MEMBERSHIP_MANAGE",
+      "canonicalKey": "MACHINERY_EMPLOYEE_MEMBERSHIP_MANAGE",
+      "group": 1,
+      "groupTitle": "Department setup and team administration",
+      "descriptionProposed": "Employee Membership Manage",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": "EMPLOYEE_MEMBER_MANAGE",
+      "endpointStatus": "PLATFORM_ROUTE_EXISTS",
+      "existingRoute": "POST /api/v1/departments/:id/members"
+    },
+    {
+      "key": "MACHINERY_EMPLOYEE_SITE_SUSPEND",
+      "canonicalKey": "MACHINERY_EMPLOYEE_SITE_SUSPEND",
+      "group": 1,
+      "groupTitle": "Department setup and team administration",
+      "descriptionProposed": "Employee Site Suspend",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": "EMPLOYEE_MEMBER_MANAGE",
+      "endpointStatus": "PLATFORM_ROUTE_EXISTS",
+      "existingRoute": "POST /api/v1/org/sites/:id/workforce/:employeeId/suspend"
+    },
+    {
+      "key": "MACHINERY_EMPLOYEE_SITE_REINSTATE",
+      "canonicalKey": "MACHINERY_EMPLOYEE_SITE_REINSTATE",
+      "group": 1,
+      "groupTitle": "Department setup and team administration",
+      "descriptionProposed": "Employee Site Reinstate",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": "EMPLOYEE_MEMBER_MANAGE",
+      "endpointStatus": "PLATFORM_ROUTE_EXISTS",
+      "existingRoute": "POST /api/v1/org/sites/:id/workforce/:employeeId/reinstate"
+    },
+    {
+      "key": "MACHINERY_EMPLOYEE_SITE_EXIT",
+      "canonicalKey": "MACHINERY_EMPLOYEE_SITE_EXIT",
+      "group": 1,
+      "groupTitle": "Department setup and team administration",
+      "descriptionProposed": "Employee Site Exit",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": "EMPLOYEE_MEMBER_MANAGE",
+      "endpointStatus": "PLATFORM_ROUTE_EXISTS",
+      "existingRoute": "POST /api/v1/org/sites/:id/workforce/:employeeId/exit"
+    },
+    {
+      "key": "MACHINERY_RESPONSIBILITY_ASSIGN",
+      "canonicalKey": "MACHINERY_RESPONSIBILITY_ASSIGN",
+      "group": 1,
+      "groupTitle": "Department setup and team administration",
+      "descriptionProposed": "Responsibility Assign",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_EMPLOYEE_OPERATION_ASSIGN",
+      "canonicalKey": "MACHINERY_EMPLOYEE_OPERATION_ASSIGN",
+      "group": 1,
+      "groupTitle": "Department setup and team administration",
+      "descriptionProposed": "Employee Operation Assign",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": "OPERATION_EMPLOYEE_ASSIGN",
+      "endpointStatus": "PLATFORM_ROUTE_EXISTS",
+      "existingRoute": "POST /api/v1/employees/:id/operations"
+    },
+    {
+      "key": "MACHINERY_EMPLOYEE_OPERATION_REVOKE",
+      "canonicalKey": "MACHINERY_EMPLOYEE_OPERATION_REVOKE",
+      "group": 1,
+      "groupTitle": "Department setup and team administration",
+      "descriptionProposed": "Employee Operation Revoke",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": "OPERATION_EMPLOYEE_ASSIGN",
+      "endpointStatus": "PLATFORM_ROUTE_EXISTS",
+      "existingRoute": "DELETE /api/v1/employees/:id/operations/:operationKey"
+    },
+    {
+      "key": "MACHINERY_OPERATOR_VIEW",
+      "canonicalKey": "MACHINERY_OPERATOR_VIEW",
+      "group": 2,
+      "groupTitle": "Operator registration and qualifications",
+      "descriptionProposed": "Operator View",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_OPERATOR_REGISTER",
+      "canonicalKey": "MACHINERY_OPERATOR_REGISTER",
+      "group": 2,
+      "groupTitle": "Operator registration and qualifications",
+      "descriptionProposed": "Operator Register",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_OPERATOR_UPDATE",
+      "canonicalKey": "MACHINERY_OPERATOR_UPDATE",
+      "group": 2,
+      "groupTitle": "Operator registration and qualifications",
+      "descriptionProposed": "Operator Update",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_OPERATOR_QUALIFICATION_SUBMIT",
+      "canonicalKey": "MACHINERY_OPERATOR_QUALIFICATION_SUBMIT",
+      "group": 2,
+      "groupTitle": "Operator registration and qualifications",
+      "descriptionProposed": "Operator Qualification Submit",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_OPERATOR_QUALIFICATION_VERIFY",
+      "canonicalKey": "MACHINERY_OPERATOR_QUALIFICATION_VERIFY",
+      "group": 2,
+      "groupTitle": "Operator registration and qualifications",
+      "descriptionProposed": "Operator Qualification Verify",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_OPERATOR_QUALIFICATION_REJECT",
+      "canonicalKey": "MACHINERY_OPERATOR_QUALIFICATION_REJECT",
+      "group": 2,
+      "groupTitle": "Operator registration and qualifications",
+      "descriptionProposed": "Operator Qualification Reject",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_OPERATOR_DOCUMENT_VIEW",
+      "canonicalKey": "MACHINERY_OPERATOR_DOCUMENT_VIEW",
+      "group": 2,
+      "groupTitle": "Operator registration and qualifications",
+      "descriptionProposed": "Operator Document View",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_OPERATOR_SENSITIVE_DOCUMENT_VIEW",
+      "canonicalKey": "MACHINERY_OPERATOR_SENSITIVE_DOCUMENT_VIEW",
+      "group": 2,
+      "groupTitle": "Operator registration and qualifications",
+      "descriptionProposed": "Operator Sensitive Document View",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": true,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_OPERATOR_ELIGIBILITY_VIEW",
+      "canonicalKey": "MACHINERY_OPERATOR_ELIGIBILITY_VIEW",
+      "group": 2,
+      "groupTitle": "Operator registration and qualifications",
+      "descriptionProposed": "Operator Eligibility View",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": true,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_OPERATOR_HISTORY_VIEW",
+      "canonicalKey": "MACHINERY_OPERATOR_HISTORY_VIEW",
+      "group": 2,
+      "groupTitle": "Operator registration and qualifications",
+      "descriptionProposed": "Operator History View",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_ASSET_VIEW",
+      "canonicalKey": "MACHINERY_ASSET_VIEW",
+      "group": 3,
+      "groupTitle": "Machinery register and identification",
+      "descriptionProposed": "Asset View",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_ASSET_REGISTER",
+      "canonicalKey": "MACHINERY_ASSET_REGISTER",
+      "group": 3,
+      "groupTitle": "Machinery register and identification",
+      "descriptionProposed": "Asset Register",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_ASSET_UPDATE",
+      "canonicalKey": "MACHINERY_ASSET_UPDATE",
+      "group": 3,
+      "groupTitle": "Machinery register and identification",
+      "descriptionProposed": "Asset Update",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_ASSET_ACTIVATE",
+      "canonicalKey": "MACHINERY_ASSET_ACTIVATE",
+      "group": 3,
+      "groupTitle": "Machinery register and identification",
+      "descriptionProposed": "Asset Activate",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_ASSET_DEACTIVATE",
+      "canonicalKey": "MACHINERY_ASSET_DEACTIVATE",
+      "group": 3,
+      "groupTitle": "Machinery register and identification",
+      "descriptionProposed": "Asset Deactivate",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_ASSET_RETIRE",
+      "canonicalKey": "MACHINERY_ASSET_RETIRE",
+      "group": 3,
+      "groupTitle": "Machinery register and identification",
+      "descriptionProposed": "Asset Retire",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_ASSET_PHOTO_MANAGE",
+      "canonicalKey": "MACHINERY_ASSET_PHOTO_MANAGE",
+      "group": 3,
+      "groupTitle": "Machinery register and identification",
+      "descriptionProposed": "Asset Photo Manage",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_ASSET_CONDITION_RECORD",
+      "canonicalKey": "MACHINERY_ASSET_CONDITION_RECORD",
+      "group": 3,
+      "groupTitle": "Machinery register and identification",
+      "descriptionProposed": "Asset Condition Record",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_ASSET_HISTORY_VIEW",
+      "canonicalKey": "MACHINERY_ASSET_HISTORY_VIEW",
+      "group": 3,
+      "groupTitle": "Machinery register and identification",
+      "descriptionProposed": "Asset History View",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_QR_GENERATE",
+      "canonicalKey": "MACHINERY_QR_GENERATE",
+      "group": 3,
+      "groupTitle": "Machinery register and identification",
+      "descriptionProposed": "Qr Generate",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_QR_REISSUE",
+      "canonicalKey": "MACHINERY_QR_REISSUE",
+      "group": 3,
+      "groupTitle": "Machinery register and identification",
+      "descriptionProposed": "Qr Reissue",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_QR_REVOKE",
+      "canonicalKey": "MACHINERY_QR_REVOKE",
+      "group": 3,
+      "groupTitle": "Machinery register and identification",
+      "descriptionProposed": "Qr Revoke",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_QR_PRINT",
+      "canonicalKey": "MACHINERY_QR_PRINT",
+      "group": 3,
+      "groupTitle": "Machinery register and identification",
+      "descriptionProposed": "Qr Print",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_QR_SCAN",
+      "canonicalKey": "MACHINERY_QR_SCAN",
+      "group": 3,
+      "groupTitle": "Machinery register and identification",
+      "descriptionProposed": "Qr Scan",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_OWNERSHIP_VIEW",
+      "canonicalKey": "MACHINERY_OWNERSHIP_VIEW",
+      "group": 4,
+      "groupTitle": "Ownership and rental management",
+      "descriptionProposed": "Ownership View",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_OWNERSHIP_UPDATE",
+      "canonicalKey": "MACHINERY_OWNERSHIP_UPDATE",
+      "group": 4,
+      "groupTitle": "Ownership and rental management",
+      "descriptionProposed": "Ownership Update",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_PURCHASE_DETAILS_VIEW",
+      "canonicalKey": "MACHINERY_PURCHASE_DETAILS_VIEW",
+      "group": 4,
+      "groupTitle": "Ownership and rental management",
+      "descriptionProposed": "Purchase Details View",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": true,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_PURCHASE_DETAILS_RECORD",
+      "canonicalKey": "MACHINERY_PURCHASE_DETAILS_RECORD",
+      "group": 4,
+      "groupTitle": "Ownership and rental management",
+      "descriptionProposed": "Purchase Details Record",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_RENTAL_VIEW",
+      "canonicalKey": "MACHINERY_RENTAL_VIEW",
+      "group": 4,
+      "groupTitle": "Ownership and rental management",
+      "descriptionProposed": "Rental View",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_RENTAL_AGREEMENT_CREATE",
+      "canonicalKey": "MACHINERY_RENTAL_AGREEMENT_CREATE",
+      "group": 4,
+      "groupTitle": "Ownership and rental management",
+      "descriptionProposed": "Rental Agreement Create",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_RENTAL_AGREEMENT_REVISE",
+      "canonicalKey": "MACHINERY_RENTAL_AGREEMENT_REVISE",
+      "group": 4,
+      "groupTitle": "Ownership and rental management",
+      "descriptionProposed": "Rental Agreement Revise",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_RENTAL_EXTENSION_REQUEST",
+      "canonicalKey": "MACHINERY_RENTAL_EXTENSION_REQUEST",
+      "group": 4,
+      "groupTitle": "Ownership and rental management",
+      "descriptionProposed": "Rental Extension Request",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_RENTAL_EXTENSION_REVIEW",
+      "canonicalKey": "MACHINERY_RENTAL_EXTENSION_REVIEW",
+      "group": 4,
+      "groupTitle": "Ownership and rental management",
+      "descriptionProposed": "Rental Extension Review",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_RENTAL_EXTENSION_APPROVE",
+      "canonicalKey": "MACHINERY_RENTAL_EXTENSION_APPROVE",
+      "group": 4,
+      "groupTitle": "Ownership and rental management",
+      "descriptionProposed": "Rental Extension Approve",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_RENTAL_EXTENSION_REJECT",
+      "canonicalKey": "MACHINERY_RENTAL_EXTENSION_REJECT",
+      "group": 4,
+      "groupTitle": "Ownership and rental management",
+      "descriptionProposed": "Rental Extension Reject",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_RENTAL_COST_VIEW",
+      "canonicalKey": "MACHINERY_RENTAL_COST_VIEW",
+      "group": 4,
+      "groupTitle": "Ownership and rental management",
+      "descriptionProposed": "Rental Cost View",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": true,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_RENTAL_USAGE_VERIFY",
+      "canonicalKey": "MACHINERY_RENTAL_USAGE_VERIFY",
+      "group": 4,
+      "groupTitle": "Ownership and rental management",
+      "descriptionProposed": "Rental Usage Verify",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_INSPECTION_VIEW",
+      "canonicalKey": "MACHINERY_INSPECTION_VIEW",
+      "group": 5,
+      "groupTitle": "Inspection and safety clearance",
+      "descriptionProposed": "Inspection View",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_INSPECTION_SCHEDULE",
+      "canonicalKey": "MACHINERY_INSPECTION_SCHEDULE",
+      "group": 5,
+      "groupTitle": "Inspection and safety clearance",
+      "descriptionProposed": "Inspection Schedule",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_INSPECTION_ASSIGN",
+      "canonicalKey": "MACHINERY_INSPECTION_ASSIGN",
+      "group": 5,
+      "groupTitle": "Inspection and safety clearance",
+      "descriptionProposed": "Inspection Assign",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_INSPECTION_CONDUCT",
+      "canonicalKey": "MACHINERY_INSPECTION_CONDUCT",
+      "group": 5,
+      "groupTitle": "Inspection and safety clearance",
+      "descriptionProposed": "Inspection Conduct",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_INSPECTION_SUBMIT",
+      "canonicalKey": "MACHINERY_INSPECTION_SUBMIT",
+      "group": 5,
+      "groupTitle": "Inspection and safety clearance",
+      "descriptionProposed": "Inspection Submit",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_INSPECTION_REVIEW",
+      "canonicalKey": "MACHINERY_INSPECTION_REVIEW",
+      "group": 5,
+      "groupTitle": "Inspection and safety clearance",
+      "descriptionProposed": "Inspection Review",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_INSPECTION_APPROVE",
+      "canonicalKey": "MACHINERY_INSPECTION_APPROVE",
+      "group": 5,
+      "groupTitle": "Inspection and safety clearance",
+      "descriptionProposed": "Inspection Approve",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_INSPECTION_REJECT",
+      "canonicalKey": "MACHINERY_INSPECTION_REJECT",
+      "group": 5,
+      "groupTitle": "Inspection and safety clearance",
+      "descriptionProposed": "Inspection Reject",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_REINSPECTION_REQUEST",
+      "canonicalKey": "MACHINERY_REINSPECTION_REQUEST",
+      "group": 5,
+      "groupTitle": "Inspection and safety clearance",
+      "descriptionProposed": "Reinspection Request",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_DEFECT_REPORT",
+      "canonicalKey": "MACHINERY_DEFECT_REPORT",
+      "group": 5,
+      "groupTitle": "Inspection and safety clearance",
+      "descriptionProposed": "Defect Report",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_DEFECT_RECTIFICATION_SUBMIT",
+      "canonicalKey": "MACHINERY_DEFECT_RECTIFICATION_SUBMIT",
+      "group": 5,
+      "groupTitle": "Inspection and safety clearance",
+      "descriptionProposed": "Defect Rectification Submit",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_SAFETY_HOLD_APPLY",
+      "canonicalKey": "MACHINERY_SAFETY_HOLD_APPLY",
+      "group": 5,
+      "groupTitle": "Inspection and safety clearance",
+      "descriptionProposed": "Safety Hold Apply",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_SAFETY_HOLD_RELEASE",
+      "canonicalKey": "MACHINERY_SAFETY_HOLD_RELEASE",
+      "group": 5,
+      "groupTitle": "Inspection and safety clearance",
+      "descriptionProposed": "Safety Hold Release",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_REQUEST_VIEW",
+      "canonicalKey": "MACHINERY_REQUEST_VIEW",
+      "group": 6,
+      "groupTitle": "Machine requests and booking inbox",
+      "descriptionProposed": "Request View",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_REQUEST_CREATE",
+      "canonicalKey": "MACHINERY_REQUEST_CREATE",
+      "group": 6,
+      "groupTitle": "Machine requests and booking inbox",
+      "descriptionProposed": "Request Create",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_REQUEST_UPDATE",
+      "canonicalKey": "MACHINERY_REQUEST_UPDATE",
+      "group": 6,
+      "groupTitle": "Machine requests and booking inbox",
+      "descriptionProposed": "Request Update",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_REQUEST_SUBMIT",
+      "canonicalKey": "MACHINERY_REQUEST_SUBMIT",
+      "group": 6,
+      "groupTitle": "Machine requests and booking inbox",
+      "descriptionProposed": "Request Submit",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_REQUEST_CANCEL",
+      "canonicalKey": "MACHINERY_REQUEST_CANCEL",
+      "group": 6,
+      "groupTitle": "Machine requests and booking inbox",
+      "descriptionProposed": "Request Cancel",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_REQUEST_REVIEW",
+      "canonicalKey": "MACHINERY_REQUEST_REVIEW",
+      "group": 6,
+      "groupTitle": "Machine requests and booking inbox",
+      "descriptionProposed": "Request Review",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_REQUEST_CLARIFICATION_REQUEST",
+      "canonicalKey": "MACHINERY_REQUEST_CLARIFICATION_REQUEST",
+      "group": 6,
+      "groupTitle": "Machine requests and booking inbox",
+      "descriptionProposed": "Request Clarification Request",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_REQUEST_CLARIFICATION_RESPOND",
+      "canonicalKey": "MACHINERY_REQUEST_CLARIFICATION_RESPOND",
+      "group": 6,
+      "groupTitle": "Machine requests and booking inbox",
+      "descriptionProposed": "Request Clarification Respond",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_REQUEST_ACCEPT",
+      "canonicalKey": "MACHINERY_REQUEST_ACCEPT",
+      "group": 6,
+      "groupTitle": "Machine requests and booking inbox",
+      "descriptionProposed": "Request Accept",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_REQUEST_PARTIALLY_ACCEPT",
+      "canonicalKey": "MACHINERY_REQUEST_PARTIALLY_ACCEPT",
+      "group": 6,
+      "groupTitle": "Machine requests and booking inbox",
+      "descriptionProposed": "Request Partially Accept",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_REQUEST_REJECT",
+      "canonicalKey": "MACHINERY_REQUEST_REJECT",
+      "group": 6,
+      "groupTitle": "Machine requests and booking inbox",
+      "descriptionProposed": "Request Reject",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_REQUEST_ALTERNATIVE_PROPOSE",
+      "canonicalKey": "MACHINERY_REQUEST_ALTERNATIVE_PROPOSE",
+      "group": 6,
+      "groupTitle": "Machine requests and booking inbox",
+      "descriptionProposed": "Request Alternative Propose",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_REQUEST_ALTERNATIVE_ACCEPT",
+      "canonicalKey": "MACHINERY_REQUEST_ALTERNATIVE_ACCEPT",
+      "group": 6,
+      "groupTitle": "Machine requests and booking inbox",
+      "descriptionProposed": "Request Alternative Accept",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_AVAILABILITY_VIEW",
+      "canonicalKey": "MACHINERY_AVAILABILITY_VIEW",
+      "group": 7,
+      "groupTitle": "Availability, queue, and scheduling",
+      "descriptionProposed": "Availability View",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_SCHEDULE_VIEW",
+      "canonicalKey": "MACHINERY_SCHEDULE_VIEW",
+      "group": 7,
+      "groupTitle": "Availability, queue, and scheduling",
+      "descriptionProposed": "Schedule View",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_BOOKING_QUEUE_VIEW",
+      "canonicalKey": "MACHINERY_BOOKING_QUEUE_VIEW",
+      "group": 7,
+      "groupTitle": "Availability, queue, and scheduling",
+      "descriptionProposed": "Booking Queue View",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_BOOKING_CONFLICT_VIEW",
+      "canonicalKey": "MACHINERY_BOOKING_CONFLICT_VIEW",
+      "group": 7,
+      "groupTitle": "Availability, queue, and scheduling",
+      "descriptionProposed": "Booking Conflict View",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_RESERVATION_CREATE",
+      "canonicalKey": "MACHINERY_RESERVATION_CREATE",
+      "group": 7,
+      "groupTitle": "Availability, queue, and scheduling",
+      "descriptionProposed": "Reservation Create",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_RESERVATION_CANCEL",
+      "canonicalKey": "MACHINERY_RESERVATION_CANCEL",
+      "group": 7,
+      "groupTitle": "Availability, queue, and scheduling",
+      "descriptionProposed": "Reservation Cancel",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_BOOKING_PRIORITY_CHANGE",
+      "canonicalKey": "MACHINERY_BOOKING_PRIORITY_CHANGE",
+      "group": 7,
+      "groupTitle": "Availability, queue, and scheduling",
+      "descriptionProposed": "Booking Priority Change",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_BOOKING_QUEUE_OVERRIDE",
+      "canonicalKey": "MACHINERY_BOOKING_QUEUE_OVERRIDE",
+      "group": 7,
+      "groupTitle": "Availability, queue, and scheduling",
+      "descriptionProposed": "Booking Queue Override",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_SCHEDULE_ADJUST",
+      "canonicalKey": "MACHINERY_SCHEDULE_ADJUST",
+      "group": 7,
+      "groupTitle": "Availability, queue, and scheduling",
+      "descriptionProposed": "Schedule Adjust",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_OPERATION_EXTENSION_REQUEST",
+      "canonicalKey": "MACHINERY_OPERATION_EXTENSION_REQUEST",
+      "group": 7,
+      "groupTitle": "Availability, queue, and scheduling",
+      "descriptionProposed": "Operation Extension Request",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_OPERATION_EXTENSION_APPROVE",
+      "canonicalKey": "MACHINERY_OPERATION_EXTENSION_APPROVE",
+      "group": 7,
+      "groupTitle": "Availability, queue, and scheduling",
+      "descriptionProposed": "Operation Extension Approve",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_OPERATION_EXTENSION_REJECT",
+      "canonicalKey": "MACHINERY_OPERATION_EXTENSION_REJECT",
+      "group": 7,
+      "groupTitle": "Availability, queue, and scheduling",
+      "descriptionProposed": "Operation Extension Reject",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_ALLOCATION_VIEW",
+      "canonicalKey": "MACHINERY_ALLOCATION_VIEW",
+      "group": 8,
+      "groupTitle": "Allocation, operator assignment, and arrival",
+      "descriptionProposed": "Allocation View",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_ALLOCATION_CREATE",
+      "canonicalKey": "MACHINERY_ALLOCATION_CREATE",
+      "group": 8,
+      "groupTitle": "Allocation, operator assignment, and arrival",
+      "descriptionProposed": "Allocation Create",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_ALLOCATION_APPROVE",
+      "canonicalKey": "MACHINERY_ALLOCATION_APPROVE",
+      "group": 8,
+      "groupTitle": "Allocation, operator assignment, and arrival",
+      "descriptionProposed": "Allocation Approve",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_ALLOCATION_REJECT",
+      "canonicalKey": "MACHINERY_ALLOCATION_REJECT",
+      "group": 8,
+      "groupTitle": "Allocation, operator assignment, and arrival",
+      "descriptionProposed": "Allocation Reject",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_ALLOCATION_CANCEL",
+      "canonicalKey": "MACHINERY_ALLOCATION_CANCEL",
+      "group": 8,
+      "groupTitle": "Allocation, operator assignment, and arrival",
+      "descriptionProposed": "Allocation Cancel",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_ALLOCATION_VOUCHER_VIEW",
+      "canonicalKey": "MACHINERY_ALLOCATION_VOUCHER_VIEW",
+      "group": 8,
+      "groupTitle": "Allocation, operator assignment, and arrival",
+      "descriptionProposed": "Allocation Voucher View",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_ALLOCATION_VOUCHER_PRINT",
+      "canonicalKey": "MACHINERY_ALLOCATION_VOUCHER_PRINT",
+      "group": 8,
+      "groupTitle": "Allocation, operator assignment, and arrival",
+      "descriptionProposed": "Allocation Voucher Print",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_OPERATOR_ASSIGN",
+      "canonicalKey": "MACHINERY_OPERATOR_ASSIGN",
+      "group": 8,
+      "groupTitle": "Allocation, operator assignment, and arrival",
+      "descriptionProposed": "Operator Assign",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_OPERATOR_REASSIGN",
+      "canonicalKey": "MACHINERY_OPERATOR_REASSIGN",
+      "group": 8,
+      "groupTitle": "Allocation, operator assignment, and arrival",
+      "descriptionProposed": "Operator Reassign",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_OPERATOR_ASSIGNMENT_END",
+      "canonicalKey": "MACHINERY_OPERATOR_ASSIGNMENT_END",
+      "group": 8,
+      "groupTitle": "Allocation, operator assignment, and arrival",
+      "descriptionProposed": "Operator Assignment End",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_ARRIVAL_CONFIRM",
+      "canonicalKey": "MACHINERY_ARRIVAL_CONFIRM",
+      "group": 8,
+      "groupTitle": "Allocation, operator assignment, and arrival",
+      "descriptionProposed": "Arrival Confirm",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_ARRIVAL_ISSUE_REPORT",
+      "canonicalKey": "MACHINERY_ARRIVAL_ISSUE_REPORT",
+      "group": 8,
+      "groupTitle": "Allocation, operator assignment, and arrival",
+      "descriptionProposed": "Arrival Issue Report",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_OPERATION_VIEW",
+      "canonicalKey": "MACHINERY_OPERATION_VIEW",
+      "group": 9,
+      "groupTitle": "Machine start, running activity, and close",
+      "descriptionProposed": "Operation View",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_OPERATION_START",
+      "canonicalKey": "MACHINERY_OPERATION_START",
+      "group": 9,
+      "groupTitle": "Machine start, running activity, and close",
+      "descriptionProposed": "Operation Start",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_OPERATION_PROGRESS_RECORD",
+      "canonicalKey": "MACHINERY_OPERATION_PROGRESS_RECORD",
+      "group": 9,
+      "groupTitle": "Machine start, running activity, and close",
+      "descriptionProposed": "Operation Progress Record",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_OPERATION_IDLE_START",
+      "canonicalKey": "MACHINERY_OPERATION_IDLE_START",
+      "group": 9,
+      "groupTitle": "Machine start, running activity, and close",
+      "descriptionProposed": "Operation Idle Start",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_OPERATION_IDLE_END",
+      "canonicalKey": "MACHINERY_OPERATION_IDLE_END",
+      "group": 9,
+      "groupTitle": "Machine start, running activity, and close",
+      "descriptionProposed": "Operation Idle End",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_OPERATION_DELAY_REPORT",
+      "canonicalKey": "MACHINERY_OPERATION_DELAY_REPORT",
+      "group": 9,
+      "groupTitle": "Machine start, running activity, and close",
+      "descriptionProposed": "Operation Delay Report",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_OPERATION_WORK_QUANTITY_RECORD",
+      "canonicalKey": "MACHINERY_OPERATION_WORK_QUANTITY_RECORD",
+      "group": 9,
+      "groupTitle": "Machine start, running activity, and close",
+      "descriptionProposed": "Operation Work Quantity Record",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_OPERATION_EVIDENCE_UPLOAD",
+      "canonicalKey": "MACHINERY_OPERATION_EVIDENCE_UPLOAD",
+      "group": 9,
+      "groupTitle": "Machine start, running activity, and close",
+      "descriptionProposed": "Operation Evidence Upload",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_OPERATION_CLOSE",
+      "canonicalKey": "MACHINERY_OPERATION_CLOSE",
+      "group": 9,
+      "groupTitle": "Machine start, running activity, and close",
+      "descriptionProposed": "Operation Close",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_OPERATION_REVIEW",
+      "canonicalKey": "MACHINERY_OPERATION_REVIEW",
+      "group": 9,
+      "groupTitle": "Machine start, running activity, and close",
+      "descriptionProposed": "Operation Review",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_OPERATION_RETURN_FOR_CORRECTION",
+      "canonicalKey": "MACHINERY_OPERATION_RETURN_FOR_CORRECTION",
+      "group": 9,
+      "groupTitle": "Machine start, running activity, and close",
+      "descriptionProposed": "Operation Return For Correction",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_OPERATION_CORRECTION_REQUEST",
+      "canonicalKey": "MACHINERY_OPERATION_CORRECTION_REQUEST",
+      "group": 9,
+      "groupTitle": "Machine start, running activity, and close",
+      "descriptionProposed": "Operation Correction Request",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_OPERATION_CORRECTION_APPROVE",
+      "canonicalKey": "MACHINERY_OPERATION_CORRECTION_APPROVE",
+      "group": 9,
+      "groupTitle": "Machine start, running activity, and close",
+      "descriptionProposed": "Operation Correction Approve",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_OPERATION_HISTORY_VIEW",
+      "canonicalKey": "MACHINERY_OPERATION_HISTORY_VIEW",
+      "group": 9,
+      "groupTitle": "Machine start, running activity, and close",
+      "descriptionProposed": "Operation History View",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_METER_VIEW",
+      "canonicalKey": "MACHINERY_METER_VIEW",
+      "group": 10,
+      "groupTitle": "Hour-meter and odometer records",
+      "descriptionProposed": "Meter View",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_METER_READING_RECORD",
+      "canonicalKey": "MACHINERY_METER_READING_RECORD",
+      "group": 10,
+      "groupTitle": "Hour-meter and odometer records",
+      "descriptionProposed": "Meter Reading Record",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_METER_EVIDENCE_UPLOAD",
+      "canonicalKey": "MACHINERY_METER_EVIDENCE_UPLOAD",
+      "group": 10,
+      "groupTitle": "Hour-meter and odometer records",
+      "descriptionProposed": "Meter Evidence Upload",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_METER_CORRECTION_REQUEST",
+      "canonicalKey": "MACHINERY_METER_CORRECTION_REQUEST",
+      "group": 10,
+      "groupTitle": "Hour-meter and odometer records",
+      "descriptionProposed": "Meter Correction Request",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_METER_CORRECTION_APPROVE",
+      "canonicalKey": "MACHINERY_METER_CORRECTION_APPROVE",
+      "group": 10,
+      "groupTitle": "Hour-meter and odometer records",
+      "descriptionProposed": "Meter Correction Approve",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_METER_REPLACEMENT_RECORD",
+      "canonicalKey": "MACHINERY_METER_REPLACEMENT_RECORD",
+      "group": 10,
+      "groupTitle": "Hour-meter and odometer records",
+      "descriptionProposed": "Meter Replacement Record",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_METER_HISTORY_VIEW",
+      "canonicalKey": "MACHINERY_METER_HISTORY_VIEW",
+      "group": 10,
+      "groupTitle": "Hour-meter and odometer records",
+      "descriptionProposed": "Meter History View",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_FUEL_REQUEST_VIEW",
+      "canonicalKey": "MACHINERY_FUEL_REQUEST_VIEW",
+      "group": 11,
+      "groupTitle": "Fuel requests, approval, issue, and consumption",
+      "descriptionProposed": "Fuel Request View",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_FUEL_REQUEST_CREATE",
+      "canonicalKey": "MACHINERY_FUEL_REQUEST_CREATE",
+      "group": 11,
+      "groupTitle": "Fuel requests, approval, issue, and consumption",
+      "descriptionProposed": "Fuel Request Create",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_FUEL_REQUEST_UPDATE",
+      "canonicalKey": "MACHINERY_FUEL_REQUEST_UPDATE",
+      "group": 11,
+      "groupTitle": "Fuel requests, approval, issue, and consumption",
+      "descriptionProposed": "Fuel Request Update",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_FUEL_REQUEST_SUBMIT",
+      "canonicalKey": "MACHINERY_FUEL_REQUEST_SUBMIT",
+      "group": 11,
+      "groupTitle": "Fuel requests, approval, issue, and consumption",
+      "descriptionProposed": "Fuel Request Submit",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_FUEL_REQUEST_CANCEL",
+      "canonicalKey": "MACHINERY_FUEL_REQUEST_CANCEL",
+      "group": 11,
+      "groupTitle": "Fuel requests, approval, issue, and consumption",
+      "descriptionProposed": "Fuel Request Cancel",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_FUEL_REQUEST_REVIEW",
+      "canonicalKey": "MACHINERY_FUEL_REQUEST_REVIEW",
+      "group": 11,
+      "groupTitle": "Fuel requests, approval, issue, and consumption",
+      "descriptionProposed": "Fuel Request Review",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_FUEL_REQUEST_APPROVE",
+      "canonicalKey": "MACHINERY_FUEL_REQUEST_APPROVE",
+      "group": 11,
+      "groupTitle": "Fuel requests, approval, issue, and consumption",
+      "descriptionProposed": "Fuel Request Approve",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_FUEL_REQUEST_PARTIALLY_APPROVE",
+      "canonicalKey": "MACHINERY_FUEL_REQUEST_PARTIALLY_APPROVE",
+      "group": 11,
+      "groupTitle": "Fuel requests, approval, issue, and consumption",
+      "descriptionProposed": "Fuel Request Partially Approve",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_FUEL_REQUEST_REJECT",
+      "canonicalKey": "MACHINERY_FUEL_REQUEST_REJECT",
+      "group": 11,
+      "groupTitle": "Fuel requests, approval, issue, and consumption",
+      "descriptionProposed": "Fuel Request Reject",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_FUEL_ISSUE_RECORD",
+      "canonicalKey": "MACHINERY_FUEL_ISSUE_RECORD",
+      "group": 11,
+      "groupTitle": "Fuel requests, approval, issue, and consumption",
+      "descriptionProposed": "Fuel Issue Record",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_FUEL_RECEIPT_CONFIRM",
+      "canonicalKey": "MACHINERY_FUEL_RECEIPT_CONFIRM",
+      "group": 11,
+      "groupTitle": "Fuel requests, approval, issue, and consumption",
+      "descriptionProposed": "Fuel Receipt Confirm",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_FUEL_RETURN_RECORD",
+      "canonicalKey": "MACHINERY_FUEL_RETURN_RECORD",
+      "group": 11,
+      "groupTitle": "Fuel requests, approval, issue, and consumption",
+      "descriptionProposed": "Fuel Return Record",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_FUEL_TRANSACTION_REVERSAL_REQUEST",
+      "canonicalKey": "MACHINERY_FUEL_TRANSACTION_REVERSAL_REQUEST",
+      "group": 11,
+      "groupTitle": "Fuel requests, approval, issue, and consumption",
+      "descriptionProposed": "Fuel Transaction Reversal Request",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_FUEL_TRANSACTION_REVERSAL_APPROVE",
+      "canonicalKey": "MACHINERY_FUEL_TRANSACTION_REVERSAL_APPROVE",
+      "group": 11,
+      "groupTitle": "Fuel requests, approval, issue, and consumption",
+      "descriptionProposed": "Fuel Transaction Reversal Approve",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_FUEL_LEVEL_RECORD",
+      "canonicalKey": "MACHINERY_FUEL_LEVEL_RECORD",
+      "group": 11,
+      "groupTitle": "Fuel requests, approval, issue, and consumption",
+      "descriptionProposed": "Fuel Level Record",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_FUEL_CONSUMPTION_RECORD",
+      "canonicalKey": "MACHINERY_FUEL_CONSUMPTION_RECORD",
+      "group": 11,
+      "groupTitle": "Fuel requests, approval, issue, and consumption",
+      "descriptionProposed": "Fuel Consumption Record",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_FUEL_CONSUMPTION_REVIEW",
+      "canonicalKey": "MACHINERY_FUEL_CONSUMPTION_REVIEW",
+      "group": 11,
+      "groupTitle": "Fuel requests, approval, issue, and consumption",
+      "descriptionProposed": "Fuel Consumption Review",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_FUEL_VARIANCE_REVIEW",
+      "canonicalKey": "MACHINERY_FUEL_VARIANCE_REVIEW",
+      "group": 11,
+      "groupTitle": "Fuel requests, approval, issue, and consumption",
+      "descriptionProposed": "Fuel Variance Review",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_FUEL_LEDGER_VIEW",
+      "canonicalKey": "MACHINERY_FUEL_LEDGER_VIEW",
+      "group": 11,
+      "groupTitle": "Fuel requests, approval, issue, and consumption",
+      "descriptionProposed": "Fuel Ledger View",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_FUEL_VOUCHER_PRINT",
+      "canonicalKey": "MACHINERY_FUEL_VOUCHER_PRINT",
+      "group": 11,
+      "groupTitle": "Fuel requests, approval, issue, and consumption",
+      "descriptionProposed": "Fuel Voucher Print",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_BREAKDOWN_VIEW",
+      "canonicalKey": "MACHINERY_BREAKDOWN_VIEW",
+      "group": 12,
+      "groupTitle": "Breakdown reporting and response",
+      "descriptionProposed": "Breakdown View",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_BREAKDOWN_REPORT",
+      "canonicalKey": "MACHINERY_BREAKDOWN_REPORT",
+      "group": 12,
+      "groupTitle": "Breakdown reporting and response",
+      "descriptionProposed": "Breakdown Report",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_BREAKDOWN_TRIAGE",
+      "canonicalKey": "MACHINERY_BREAKDOWN_TRIAGE",
+      "group": 12,
+      "groupTitle": "Breakdown reporting and response",
+      "descriptionProposed": "Breakdown Triage",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_BREAKDOWN_TECHNICIAN_ASSIGN",
+      "canonicalKey": "MACHINERY_BREAKDOWN_TECHNICIAN_ASSIGN",
+      "group": 12,
+      "groupTitle": "Breakdown reporting and response",
+      "descriptionProposed": "Breakdown Technician Assign",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_BREAKDOWN_PROGRESS_UPDATE",
+      "canonicalKey": "MACHINERY_BREAKDOWN_PROGRESS_UPDATE",
+      "group": 12,
+      "groupTitle": "Breakdown reporting and response",
+      "descriptionProposed": "Breakdown Progress Update",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_BREAKDOWN_EVIDENCE_UPLOAD",
+      "canonicalKey": "MACHINERY_BREAKDOWN_EVIDENCE_UPLOAD",
+      "group": 12,
+      "groupTitle": "Breakdown reporting and response",
+      "descriptionProposed": "Breakdown Evidence Upload",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_BREAKDOWN_RESOLUTION_SUBMIT",
+      "canonicalKey": "MACHINERY_BREAKDOWN_RESOLUTION_SUBMIT",
+      "group": 12,
+      "groupTitle": "Breakdown reporting and response",
+      "descriptionProposed": "Breakdown Resolution Submit",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_BREAKDOWN_RESOLUTION_VERIFY",
+      "canonicalKey": "MACHINERY_BREAKDOWN_RESOLUTION_VERIFY",
+      "group": 12,
+      "groupTitle": "Breakdown reporting and response",
+      "descriptionProposed": "Breakdown Resolution Verify",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_BREAKDOWN_CLOSE",
+      "canonicalKey": "MACHINERY_BREAKDOWN_CLOSE",
+      "group": 12,
+      "groupTitle": "Breakdown reporting and response",
+      "descriptionProposed": "Breakdown Close",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_BREAKDOWN_REOPEN",
+      "canonicalKey": "MACHINERY_BREAKDOWN_REOPEN",
+      "group": 12,
+      "groupTitle": "Breakdown reporting and response",
+      "descriptionProposed": "Breakdown Reopen",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_DOWNTIME_VIEW",
+      "canonicalKey": "MACHINERY_DOWNTIME_VIEW",
+      "group": 12,
+      "groupTitle": "Breakdown reporting and response",
+      "descriptionProposed": "Downtime View",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_DOWNTIME_CORRECTION_APPROVE",
+      "canonicalKey": "MACHINERY_DOWNTIME_CORRECTION_APPROVE",
+      "group": 12,
+      "groupTitle": "Breakdown reporting and response",
+      "descriptionProposed": "Downtime Correction Approve",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_MAINTENANCE_VIEW",
+      "canonicalKey": "MACHINERY_MAINTENANCE_VIEW",
+      "group": 13,
+      "groupTitle": "Maintenance, servicing, and spare parts",
+      "descriptionProposed": "Maintenance View",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_MAINTENANCE_JOB_CREATE",
+      "canonicalKey": "MACHINERY_MAINTENANCE_JOB_CREATE",
+      "group": 13,
+      "groupTitle": "Maintenance, servicing, and spare parts",
+      "descriptionProposed": "Maintenance Job Create",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_MAINTENANCE_JOB_APPROVE",
+      "canonicalKey": "MACHINERY_MAINTENANCE_JOB_APPROVE",
+      "group": 13,
+      "groupTitle": "Maintenance, servicing, and spare parts",
+      "descriptionProposed": "Maintenance Job Approve",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_MAINTENANCE_JOB_REJECT",
+      "canonicalKey": "MACHINERY_MAINTENANCE_JOB_REJECT",
+      "group": 13,
+      "groupTitle": "Maintenance, servicing, and spare parts",
+      "descriptionProposed": "Maintenance Job Reject",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_MAINTENANCE_TECHNICIAN_ASSIGN",
+      "canonicalKey": "MACHINERY_MAINTENANCE_TECHNICIAN_ASSIGN",
+      "group": 13,
+      "groupTitle": "Maintenance, servicing, and spare parts",
+      "descriptionProposed": "Maintenance Technician Assign",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_MAINTENANCE_VENDOR_ASSIGN",
+      "canonicalKey": "MACHINERY_MAINTENANCE_VENDOR_ASSIGN",
+      "group": 13,
+      "groupTitle": "Maintenance, servicing, and spare parts",
+      "descriptionProposed": "Maintenance Vendor Assign",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_MAINTENANCE_START",
+      "canonicalKey": "MACHINERY_MAINTENANCE_START",
+      "group": 13,
+      "groupTitle": "Maintenance, servicing, and spare parts",
+      "descriptionProposed": "Maintenance Start",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_MAINTENANCE_PROGRESS_UPDATE",
+      "canonicalKey": "MACHINERY_MAINTENANCE_PROGRESS_UPDATE",
+      "group": 13,
+      "groupTitle": "Maintenance, servicing, and spare parts",
+      "descriptionProposed": "Maintenance Progress Update",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_SPARE_PART_REQUEST",
+      "canonicalKey": "MACHINERY_SPARE_PART_REQUEST",
+      "group": 13,
+      "groupTitle": "Maintenance, servicing, and spare parts",
+      "descriptionProposed": "Spare Part Request",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_SPARE_PART_RECEIPT_CONFIRM",
+      "canonicalKey": "MACHINERY_SPARE_PART_RECEIPT_CONFIRM",
+      "group": 13,
+      "groupTitle": "Maintenance, servicing, and spare parts",
+      "descriptionProposed": "Spare Part Receipt Confirm",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_SPARE_PART_USAGE_RECORD",
+      "canonicalKey": "MACHINERY_SPARE_PART_USAGE_RECORD",
+      "group": 13,
+      "groupTitle": "Maintenance, servicing, and spare parts",
+      "descriptionProposed": "Spare Part Usage Record",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_SPARE_PART_RETURN_RECORD",
+      "canonicalKey": "MACHINERY_SPARE_PART_RETURN_RECORD",
+      "group": 13,
+      "groupTitle": "Maintenance, servicing, and spare parts",
+      "descriptionProposed": "Spare Part Return Record",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_MAINTENANCE_COST_SUBMIT",
+      "canonicalKey": "MACHINERY_MAINTENANCE_COST_SUBMIT",
+      "group": 13,
+      "groupTitle": "Maintenance, servicing, and spare parts",
+      "descriptionProposed": "Maintenance Cost Submit",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_MAINTENANCE_COMPLETION_SUBMIT",
+      "canonicalKey": "MACHINERY_MAINTENANCE_COMPLETION_SUBMIT",
+      "group": 13,
+      "groupTitle": "Maintenance, servicing, and spare parts",
+      "descriptionProposed": "Maintenance Completion Submit",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_MAINTENANCE_COMPLETION_VERIFY",
+      "canonicalKey": "MACHINERY_MAINTENANCE_COMPLETION_VERIFY",
+      "group": 13,
+      "groupTitle": "Maintenance, servicing, and spare parts",
+      "descriptionProposed": "Maintenance Completion Verify",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_RETURN_TO_SERVICE_AUTHORIZE",
+      "canonicalKey": "MACHINERY_RETURN_TO_SERVICE_AUTHORIZE",
+      "group": 13,
+      "groupTitle": "Maintenance, servicing, and spare parts",
+      "descriptionProposed": "Return To Service Authorize",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_MAINTENANCE_HISTORY_VIEW",
+      "canonicalKey": "MACHINERY_MAINTENANCE_HISTORY_VIEW",
+      "group": 13,
+      "groupTitle": "Maintenance, servicing, and spare parts",
+      "descriptionProposed": "Maintenance History View",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_LOCATION_VIEW",
+      "canonicalKey": "MACHINERY_LOCATION_VIEW",
+      "group": 14,
+      "groupTitle": "Transfers, replacements, and location",
+      "descriptionProposed": "Location View",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_LOCATION_UPDATE",
+      "canonicalKey": "MACHINERY_LOCATION_UPDATE",
+      "group": 14,
+      "groupTitle": "Transfers, replacements, and location",
+      "descriptionProposed": "Location Update",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_TRANSFER_REQUEST",
+      "canonicalKey": "MACHINERY_TRANSFER_REQUEST",
+      "group": 14,
+      "groupTitle": "Transfers, replacements, and location",
+      "descriptionProposed": "Transfer Request",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_TRANSFER_REVIEW",
+      "canonicalKey": "MACHINERY_TRANSFER_REVIEW",
+      "group": 14,
+      "groupTitle": "Transfers, replacements, and location",
+      "descriptionProposed": "Transfer Review",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_TRANSFER_APPROVE",
+      "canonicalKey": "MACHINERY_TRANSFER_APPROVE",
+      "group": 14,
+      "groupTitle": "Transfers, replacements, and location",
+      "descriptionProposed": "Transfer Approve",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_TRANSFER_REJECT",
+      "canonicalKey": "MACHINERY_TRANSFER_REJECT",
+      "group": 14,
+      "groupTitle": "Transfers, replacements, and location",
+      "descriptionProposed": "Transfer Reject",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_TRANSFER_CANCEL",
+      "canonicalKey": "MACHINERY_TRANSFER_CANCEL",
+      "group": 14,
+      "groupTitle": "Transfers, replacements, and location",
+      "descriptionProposed": "Transfer Cancel",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_TRANSFER_DISPATCH",
+      "canonicalKey": "MACHINERY_TRANSFER_DISPATCH",
+      "group": 14,
+      "groupTitle": "Transfers, replacements, and location",
+      "descriptionProposed": "Transfer Dispatch",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_TRANSFER_RECEIVE",
+      "canonicalKey": "MACHINERY_TRANSFER_RECEIVE",
+      "group": 14,
+      "groupTitle": "Transfers, replacements, and location",
+      "descriptionProposed": "Transfer Receive",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_TRANSFER_DISCREPANCY_REPORT",
+      "canonicalKey": "MACHINERY_TRANSFER_DISCREPANCY_REPORT",
+      "group": 14,
+      "groupTitle": "Transfers, replacements, and location",
+      "descriptionProposed": "Transfer Discrepancy Report",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_REPLACEMENT_REQUEST",
+      "canonicalKey": "MACHINERY_REPLACEMENT_REQUEST",
+      "group": 14,
+      "groupTitle": "Transfers, replacements, and location",
+      "descriptionProposed": "Replacement Request",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_REPLACEMENT_APPROVE",
+      "canonicalKey": "MACHINERY_REPLACEMENT_APPROVE",
+      "group": 14,
+      "groupTitle": "Transfers, replacements, and location",
+      "descriptionProposed": "Replacement Approve",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_REPLACEMENT_REJECT",
+      "canonicalKey": "MACHINERY_REPLACEMENT_REJECT",
+      "group": 14,
+      "groupTitle": "Transfers, replacements, and location",
+      "descriptionProposed": "Replacement Reject",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_REPLACEMENT_CONFIRM",
+      "canonicalKey": "MACHINERY_REPLACEMENT_CONFIRM",
+      "group": 14,
+      "groupTitle": "Transfers, replacements, and location",
+      "descriptionProposed": "Replacement Confirm",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_MOVEMENT_HISTORY_VIEW",
+      "canonicalKey": "MACHINERY_MOVEMENT_HISTORY_VIEW",
+      "group": 14,
+      "groupTitle": "Transfers, replacements, and location",
+      "descriptionProposed": "Movement History View",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_OFFHIRE_VIEW",
+      "canonicalKey": "MACHINERY_OFFHIRE_VIEW",
+      "group": 15,
+      "groupTitle": "Rental return and off-hire",
+      "descriptionProposed": "Offhire View",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_OFFHIRE_REQUEST",
+      "canonicalKey": "MACHINERY_OFFHIRE_REQUEST",
+      "group": 15,
+      "groupTitle": "Rental return and off-hire",
+      "descriptionProposed": "Offhire Request",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_OFFHIRE_APPROVE",
+      "canonicalKey": "MACHINERY_OFFHIRE_APPROVE",
+      "group": 15,
+      "groupTitle": "Rental return and off-hire",
+      "descriptionProposed": "Offhire Approve",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_OFFHIRE_REJECT",
+      "canonicalKey": "MACHINERY_OFFHIRE_REJECT",
+      "group": 15,
+      "groupTitle": "Rental return and off-hire",
+      "descriptionProposed": "Offhire Reject",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_OFFHIRE_CANCEL",
+      "canonicalKey": "MACHINERY_OFFHIRE_CANCEL",
+      "group": 15,
+      "groupTitle": "Rental return and off-hire",
+      "descriptionProposed": "Offhire Cancel",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_RETURN_INSPECTION_RECORD",
+      "canonicalKey": "MACHINERY_RETURN_INSPECTION_RECORD",
+      "group": 15,
+      "groupTitle": "Rental return and off-hire",
+      "descriptionProposed": "Return Inspection Record",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_RETURN_DISPATCH",
+      "canonicalKey": "MACHINERY_RETURN_DISPATCH",
+      "group": 15,
+      "groupTitle": "Rental return and off-hire",
+      "descriptionProposed": "Return Dispatch",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_VENDOR_HANDOVER_RECORD",
+      "canonicalKey": "MACHINERY_VENDOR_HANDOVER_RECORD",
+      "group": 15,
+      "groupTitle": "Rental return and off-hire",
+      "descriptionProposed": "Vendor Handover Record",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_VENDOR_ACKNOWLEDGEMENT_RECORD",
+      "canonicalKey": "MACHINERY_VENDOR_ACKNOWLEDGEMENT_RECORD",
+      "group": 15,
+      "groupTitle": "Rental return and off-hire",
+      "descriptionProposed": "Vendor Acknowledgement Record",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_OFFHIRE_DATE_CONFIRM",
+      "canonicalKey": "MACHINERY_OFFHIRE_DATE_CONFIRM",
+      "group": 15,
+      "groupTitle": "Rental return and off-hire",
+      "descriptionProposed": "Offhire Date Confirm",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_RENTAL_CLOSE",
+      "canonicalKey": "MACHINERY_RENTAL_CLOSE",
+      "group": 15,
+      "groupTitle": "Rental return and off-hire",
+      "descriptionProposed": "Rental Close",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_RETURN_DOCUMENT_PRINT",
+      "canonicalKey": "MACHINERY_RETURN_DOCUMENT_PRINT",
+      "group": 15,
+      "groupTitle": "Rental return and off-hire",
+      "descriptionProposed": "Return Document Print",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_DOCUMENT_VIEW",
+      "canonicalKey": "MACHINERY_DOCUMENT_VIEW",
+      "group": 16,
+      "groupTitle": "Documents and renewals",
+      "descriptionProposed": "Document View",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_DOCUMENT_UPLOAD",
+      "canonicalKey": "MACHINERY_DOCUMENT_UPLOAD",
+      "group": 16,
+      "groupTitle": "Documents and renewals",
+      "descriptionProposed": "Document Upload",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_DOCUMENT_SUBMIT",
+      "canonicalKey": "MACHINERY_DOCUMENT_SUBMIT",
+      "group": 16,
+      "groupTitle": "Documents and renewals",
+      "descriptionProposed": "Document Submit",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_DOCUMENT_VERIFY",
+      "canonicalKey": "MACHINERY_DOCUMENT_VERIFY",
+      "group": 16,
+      "groupTitle": "Documents and renewals",
+      "descriptionProposed": "Document Verify",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_DOCUMENT_REJECT",
+      "canonicalKey": "MACHINERY_DOCUMENT_REJECT",
+      "group": 16,
+      "groupTitle": "Documents and renewals",
+      "descriptionProposed": "Document Reject",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_DOCUMENT_REUPLOAD_REQUEST",
+      "canonicalKey": "MACHINERY_DOCUMENT_REUPLOAD_REQUEST",
+      "group": 16,
+      "groupTitle": "Documents and renewals",
+      "descriptionProposed": "Document Reupload Request",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_DOCUMENT_REPLACE",
+      "canonicalKey": "MACHINERY_DOCUMENT_REPLACE",
+      "group": 16,
+      "groupTitle": "Documents and renewals",
+      "descriptionProposed": "Document Replace",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_DOCUMENT_ARCHIVE",
+      "canonicalKey": "MACHINERY_DOCUMENT_ARCHIVE",
+      "group": 16,
+      "groupTitle": "Documents and renewals",
+      "descriptionProposed": "Document Archive",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_DOCUMENT_HISTORY_VIEW",
+      "canonicalKey": "MACHINERY_DOCUMENT_HISTORY_VIEW",
+      "group": 16,
+      "groupTitle": "Documents and renewals",
+      "descriptionProposed": "Document History View",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_DOCUMENT_EXPIRY_VIEW",
+      "canonicalKey": "MACHINERY_DOCUMENT_EXPIRY_VIEW",
+      "group": 16,
+      "groupTitle": "Documents and renewals",
+      "descriptionProposed": "Document Expiry View",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_DOCUMENT_RENEWAL_REQUEST",
+      "canonicalKey": "MACHINERY_DOCUMENT_RENEWAL_REQUEST",
+      "group": 16,
+      "groupTitle": "Documents and renewals",
+      "descriptionProposed": "Document Renewal Request",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_EXPENSE_SUBMIT",
+      "canonicalKey": "MACHINERY_EXPENSE_SUBMIT",
+      "group": 17,
+      "groupTitle": "Expenses and supporting bills",
+      "descriptionProposed": "Expense Submit",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_EXPENSE_REVIEW",
+      "canonicalKey": "MACHINERY_EXPENSE_REVIEW",
+      "group": 17,
+      "groupTitle": "Expenses and supporting bills",
+      "descriptionProposed": "Expense Review",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_REPAIR_QUOTATION_SUBMIT",
+      "canonicalKey": "MACHINERY_REPAIR_QUOTATION_SUBMIT",
+      "group": 17,
+      "groupTitle": "Expenses and supporting bills",
+      "descriptionProposed": "Repair Quotation Submit",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_REPAIR_QUOTATION_TECHNICAL_REVIEW",
+      "canonicalKey": "MACHINERY_REPAIR_QUOTATION_TECHNICAL_REVIEW",
+      "group": 17,
+      "groupTitle": "Expenses and supporting bills",
+      "descriptionProposed": "Repair Quotation Technical Review",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_VENDOR_BILL_SUBMIT",
+      "canonicalKey": "MACHINERY_VENDOR_BILL_SUBMIT",
+      "group": 17,
+      "groupTitle": "Expenses and supporting bills",
+      "descriptionProposed": "Vendor Bill Submit",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_VENDOR_BILL_USAGE_VERIFY",
+      "canonicalKey": "MACHINERY_VENDOR_BILL_USAGE_VERIFY",
+      "group": 17,
+      "groupTitle": "Expenses and supporting bills",
+      "descriptionProposed": "Vendor Bill Usage Verify",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_RENTAL_BILL_USAGE_VERIFY",
+      "canonicalKey": "MACHINERY_RENTAL_BILL_USAGE_VERIFY",
+      "group": 17,
+      "groupTitle": "Expenses and supporting bills",
+      "descriptionProposed": "Rental Bill Usage Verify",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_PAYMENT_STATUS_VIEW",
+      "canonicalKey": "MACHINERY_PAYMENT_STATUS_VIEW",
+      "group": 17,
+      "groupTitle": "Expenses and supporting bills",
+      "descriptionProposed": "Payment Status View",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": true,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_DASHBOARD_VIEW",
+      "canonicalKey": "MACHINERY_DASHBOARD_VIEW",
+      "group": 18,
+      "groupTitle": "Dashboards, reports, and export",
+      "descriptionProposed": "Dashboard View",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_REGISTER_REPORT_VIEW",
+      "canonicalKey": "MACHINERY_REGISTER_REPORT_VIEW",
+      "group": 18,
+      "groupTitle": "Dashboards, reports, and export",
+      "descriptionProposed": "Register Report View",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_AVAILABILITY_REPORT_VIEW",
+      "canonicalKey": "MACHINERY_AVAILABILITY_REPORT_VIEW",
+      "group": 18,
+      "groupTitle": "Dashboards, reports, and export",
+      "descriptionProposed": "Availability Report View",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_BOOKING_REPORT_VIEW",
+      "canonicalKey": "MACHINERY_BOOKING_REPORT_VIEW",
+      "group": 18,
+      "groupTitle": "Dashboards, reports, and export",
+      "descriptionProposed": "Booking Report View",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_QUEUE_OVERRIDE_REPORT_VIEW",
+      "canonicalKey": "MACHINERY_QUEUE_OVERRIDE_REPORT_VIEW",
+      "group": 18,
+      "groupTitle": "Dashboards, reports, and export",
+      "descriptionProposed": "Queue Override Report View",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_ALLOCATION_REPORT_VIEW",
+      "canonicalKey": "MACHINERY_ALLOCATION_REPORT_VIEW",
+      "group": 18,
+      "groupTitle": "Dashboards, reports, and export",
+      "descriptionProposed": "Allocation Report View",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_OPERATION_REPORT_VIEW",
+      "canonicalKey": "MACHINERY_OPERATION_REPORT_VIEW",
+      "group": 18,
+      "groupTitle": "Dashboards, reports, and export",
+      "descriptionProposed": "Operation Report View",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_UTILIZATION_REPORT_VIEW",
+      "canonicalKey": "MACHINERY_UTILIZATION_REPORT_VIEW",
+      "group": 18,
+      "groupTitle": "Dashboards, reports, and export",
+      "descriptionProposed": "Utilization Report View",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_IDLE_REPORT_VIEW",
+      "canonicalKey": "MACHINERY_IDLE_REPORT_VIEW",
+      "group": 18,
+      "groupTitle": "Dashboards, reports, and export",
+      "descriptionProposed": "Idle Report View",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_OPERATOR_USAGE_REPORT_VIEW",
+      "canonicalKey": "MACHINERY_OPERATOR_USAGE_REPORT_VIEW",
+      "group": 18,
+      "groupTitle": "Dashboards, reports, and export",
+      "descriptionProposed": "Operator Usage Report View",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_FUEL_REQUEST_REPORT_VIEW",
+      "canonicalKey": "MACHINERY_FUEL_REQUEST_REPORT_VIEW",
+      "group": 18,
+      "groupTitle": "Dashboards, reports, and export",
+      "descriptionProposed": "Fuel Request Report View",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_FUEL_ISSUE_REPORT_VIEW",
+      "canonicalKey": "MACHINERY_FUEL_ISSUE_REPORT_VIEW",
+      "group": 18,
+      "groupTitle": "Dashboards, reports, and export",
+      "descriptionProposed": "Fuel Issue Report View",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_FUEL_CONSUMPTION_REPORT_VIEW",
+      "canonicalKey": "MACHINERY_FUEL_CONSUMPTION_REPORT_VIEW",
+      "group": 18,
+      "groupTitle": "Dashboards, reports, and export",
+      "descriptionProposed": "Fuel Consumption Report View",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_FUEL_VARIANCE_REPORT_VIEW",
+      "canonicalKey": "MACHINERY_FUEL_VARIANCE_REPORT_VIEW",
+      "group": 18,
+      "groupTitle": "Dashboards, reports, and export",
+      "descriptionProposed": "Fuel Variance Report View",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_INSPECTION_REPORT_VIEW",
+      "canonicalKey": "MACHINERY_INSPECTION_REPORT_VIEW",
+      "group": 18,
+      "groupTitle": "Dashboards, reports, and export",
+      "descriptionProposed": "Inspection Report View",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_BREAKDOWN_REPORT_VIEW",
+      "canonicalKey": "MACHINERY_BREAKDOWN_REPORT_VIEW",
+      "group": 18,
+      "groupTitle": "Dashboards, reports, and export",
+      "descriptionProposed": "Breakdown Report View",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_DOWNTIME_REPORT_VIEW",
+      "canonicalKey": "MACHINERY_DOWNTIME_REPORT_VIEW",
+      "group": 18,
+      "groupTitle": "Dashboards, reports, and export",
+      "descriptionProposed": "Downtime Report View",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_MAINTENANCE_REPORT_VIEW",
+      "canonicalKey": "MACHINERY_MAINTENANCE_REPORT_VIEW",
+      "group": 18,
+      "groupTitle": "Dashboards, reports, and export",
+      "descriptionProposed": "Maintenance Report View",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_MAINTENANCE_COST_REPORT_VIEW",
+      "canonicalKey": "MACHINERY_MAINTENANCE_COST_REPORT_VIEW",
+      "group": 18,
+      "groupTitle": "Dashboards, reports, and export",
+      "descriptionProposed": "Maintenance Cost Report View",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": true,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_SERVICE_DUE_REPORT_VIEW",
+      "canonicalKey": "MACHINERY_SERVICE_DUE_REPORT_VIEW",
+      "group": 18,
+      "groupTitle": "Dashboards, reports, and export",
+      "descriptionProposed": "Service Due Report View",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_SPARE_PART_USAGE_REPORT_VIEW",
+      "canonicalKey": "MACHINERY_SPARE_PART_USAGE_REPORT_VIEW",
+      "group": 18,
+      "groupTitle": "Dashboards, reports, and export",
+      "descriptionProposed": "Spare Part Usage Report View",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_RENTAL_COST_REPORT_VIEW",
+      "canonicalKey": "MACHINERY_RENTAL_COST_REPORT_VIEW",
+      "group": 18,
+      "groupTitle": "Dashboards, reports, and export",
+      "descriptionProposed": "Rental Cost Report View",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": true,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_RENTAL_UTILIZATION_REPORT_VIEW",
+      "canonicalKey": "MACHINERY_RENTAL_UTILIZATION_REPORT_VIEW",
+      "group": 18,
+      "groupTitle": "Dashboards, reports, and export",
+      "descriptionProposed": "Rental Utilization Report View",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_OFFHIRE_REPORT_VIEW",
+      "canonicalKey": "MACHINERY_OFFHIRE_REPORT_VIEW",
+      "group": 18,
+      "groupTitle": "Dashboards, reports, and export",
+      "descriptionProposed": "Offhire Report View",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_TRANSFER_REPORT_VIEW",
+      "canonicalKey": "MACHINERY_TRANSFER_REPORT_VIEW",
+      "group": 18,
+      "groupTitle": "Dashboards, reports, and export",
+      "descriptionProposed": "Transfer Report View",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_DOCUMENT_EXPIRY_REPORT_VIEW",
+      "canonicalKey": "MACHINERY_DOCUMENT_EXPIRY_REPORT_VIEW",
+      "group": 18,
+      "groupTitle": "Dashboards, reports, and export",
+      "descriptionProposed": "Document Expiry Report View",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_QUALIFICATION_EXPIRY_REPORT_VIEW",
+      "canonicalKey": "MACHINERY_QUALIFICATION_EXPIRY_REPORT_VIEW",
+      "group": 18,
+      "groupTitle": "Dashboards, reports, and export",
+      "descriptionProposed": "Qualification Expiry Report View",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_REPORT_EXPORT",
+      "canonicalKey": "MACHINERY_REPORT_EXPORT",
+      "group": 18,
+      "groupTitle": "Dashboards, reports, and export",
+      "descriptionProposed": "Report Export",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_FEEDBACK_SUBMIT",
+      "canonicalKey": "MACHINERY_FEEDBACK_SUBMIT",
+      "group": 19,
+      "groupTitle": "Feedback, complaints, emergency response, and activity",
+      "descriptionProposed": "Feedback Submit",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_FEEDBACK_REVIEW",
+      "canonicalKey": "MACHINERY_FEEDBACK_REVIEW",
+      "group": 19,
+      "groupTitle": "Feedback, complaints, emergency response, and activity",
+      "descriptionProposed": "Feedback Review",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_COMPLAINT_SUBMIT",
+      "canonicalKey": "MACHINERY_COMPLAINT_SUBMIT",
+      "group": 19,
+      "groupTitle": "Feedback, complaints, emergency response, and activity",
+      "descriptionProposed": "Complaint Submit",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_COMPLAINT_VIEW",
+      "canonicalKey": "MACHINERY_COMPLAINT_VIEW",
+      "group": 19,
+      "groupTitle": "Feedback, complaints, emergency response, and activity",
+      "descriptionProposed": "Complaint View",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_COMPLAINT_ASSIGN",
+      "canonicalKey": "MACHINERY_COMPLAINT_ASSIGN",
+      "group": 19,
+      "groupTitle": "Feedback, complaints, emergency response, and activity",
+      "descriptionProposed": "Complaint Assign",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_COMPLAINT_RESPOND",
+      "canonicalKey": "MACHINERY_COMPLAINT_RESPOND",
+      "group": 19,
+      "groupTitle": "Feedback, complaints, emergency response, and activity",
+      "descriptionProposed": "Complaint Respond",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_COMPLAINT_ESCALATE",
+      "canonicalKey": "MACHINERY_COMPLAINT_ESCALATE",
+      "group": 19,
+      "groupTitle": "Feedback, complaints, emergency response, and activity",
+      "descriptionProposed": "Complaint Escalate",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_COMPLAINT_CLOSE",
+      "canonicalKey": "MACHINERY_COMPLAINT_CLOSE",
+      "group": 19,
+      "groupTitle": "Feedback, complaints, emergency response, and activity",
+      "descriptionProposed": "Complaint Close",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_SOS_RAISE",
+      "canonicalKey": "MACHINERY_SOS_RAISE",
+      "group": 19,
+      "groupTitle": "Feedback, complaints, emergency response, and activity",
+      "descriptionProposed": "Sos Raise",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_SOS_ACKNOWLEDGE",
+      "canonicalKey": "MACHINERY_SOS_ACKNOWLEDGE",
+      "group": 19,
+      "groupTitle": "Feedback, complaints, emergency response, and activity",
+      "descriptionProposed": "Sos Acknowledge",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_SOS_RESPONSE_RECORD",
+      "canonicalKey": "MACHINERY_SOS_RESPONSE_RECORD",
+      "group": 19,
+      "groupTitle": "Feedback, complaints, emergency response, and activity",
+      "descriptionProposed": "Sos Response Record",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_SOS_RESOLVE",
+      "canonicalKey": "MACHINERY_SOS_RESOLVE",
+      "group": 19,
+      "groupTitle": "Feedback, complaints, emergency response, and activity",
+      "descriptionProposed": "Sos Resolve",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_TASK_CREATE",
+      "canonicalKey": "MACHINERY_TASK_CREATE",
+      "group": 19,
+      "groupTitle": "Feedback, complaints, emergency response, and activity",
+      "descriptionProposed": "Task Create",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_TASK_ASSIGN",
+      "canonicalKey": "MACHINERY_TASK_ASSIGN",
+      "group": 19,
+      "groupTitle": "Feedback, complaints, emergency response, and activity",
+      "descriptionProposed": "Task Assign",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_TASK_PROGRESS_UPDATE",
+      "canonicalKey": "MACHINERY_TASK_PROGRESS_UPDATE",
+      "group": 19,
+      "groupTitle": "Feedback, complaints, emergency response, and activity",
+      "descriptionProposed": "Task Progress Update",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_TASK_COMPLETION_SUBMIT",
+      "canonicalKey": "MACHINERY_TASK_COMPLETION_SUBMIT",
+      "group": 19,
+      "groupTitle": "Feedback, complaints, emergency response, and activity",
+      "descriptionProposed": "Task Completion Submit",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_TASK_COMPLETION_VERIFY",
+      "canonicalKey": "MACHINERY_TASK_COMPLETION_VERIFY",
+      "group": 19,
+      "groupTitle": "Feedback, complaints, emergency response, and activity",
+      "descriptionProposed": "Task Completion Verify",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_ACTIVITY_VIEW",
+      "canonicalKey": "MACHINERY_ACTIVITY_VIEW",
+      "group": 19,
+      "groupTitle": "Feedback, complaints, emergency response, and activity",
+      "descriptionProposed": "Activity View",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": true,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_AUDIT_VIEW",
+      "canonicalKey": "MACHINERY_AUDIT_VIEW",
+      "group": 19,
+      "groupTitle": "Feedback, complaints, emergency response, and activity",
+      "descriptionProposed": "Audit View",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": true,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_CATEGORY_CONFIGURE",
+      "canonicalKey": "MACHINERY_CATEGORY_CONFIGURE",
+      "group": 20,
+      "groupTitle": "Configuration and administrative operations",
+      "descriptionProposed": "Category Configure",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_TECHNICAL_FIELDS_CONFIGURE",
+      "canonicalKey": "MACHINERY_TECHNICAL_FIELDS_CONFIGURE",
+      "group": 20,
+      "groupTitle": "Configuration and administrative operations",
+      "descriptionProposed": "Technical Fields Configure",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_OWNERSHIP_OPTIONS_CONFIGURE",
+      "canonicalKey": "MACHINERY_OWNERSHIP_OPTIONS_CONFIGURE",
+      "group": 20,
+      "groupTitle": "Configuration and administrative operations",
+      "descriptionProposed": "Ownership Options Configure",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_OPERATOR_QUALIFICATION_CONFIGURE",
+      "canonicalKey": "MACHINERY_OPERATOR_QUALIFICATION_CONFIGURE",
+      "group": 20,
+      "groupTitle": "Configuration and administrative operations",
+      "descriptionProposed": "Operator Qualification Configure",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_INSPECTION_CHECKLIST_CONFIGURE",
+      "canonicalKey": "MACHINERY_INSPECTION_CHECKLIST_CONFIGURE",
+      "group": 20,
+      "groupTitle": "Configuration and administrative operations",
+      "descriptionProposed": "Inspection Checklist Configure",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_INSPECTION_SCHEDULE_CONFIGURE",
+      "canonicalKey": "MACHINERY_INSPECTION_SCHEDULE_CONFIGURE",
+      "group": 20,
+      "groupTitle": "Configuration and administrative operations",
+      "descriptionProposed": "Inspection Schedule Configure",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_MAINTENANCE_SCHEDULE_CONFIGURE",
+      "canonicalKey": "MACHINERY_MAINTENANCE_SCHEDULE_CONFIGURE",
+      "group": 20,
+      "groupTitle": "Configuration and administrative operations",
+      "descriptionProposed": "Maintenance Schedule Configure",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_BOOKING_RULES_CONFIGURE",
+      "canonicalKey": "MACHINERY_BOOKING_RULES_CONFIGURE",
+      "group": 20,
+      "groupTitle": "Configuration and administrative operations",
+      "descriptionProposed": "Booking Rules Configure",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_PRIORITY_RULES_CONFIGURE",
+      "canonicalKey": "MACHINERY_PRIORITY_RULES_CONFIGURE",
+      "group": 20,
+      "groupTitle": "Configuration and administrative operations",
+      "descriptionProposed": "Priority Rules Configure",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_ALLOCATION_RULES_CONFIGURE",
+      "canonicalKey": "MACHINERY_ALLOCATION_RULES_CONFIGURE",
+      "group": 20,
+      "groupTitle": "Configuration and administrative operations",
+      "descriptionProposed": "Allocation Rules Configure",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_OPERATION_RULES_CONFIGURE",
+      "canonicalKey": "MACHINERY_OPERATION_RULES_CONFIGURE",
+      "group": 20,
+      "groupTitle": "Configuration and administrative operations",
+      "descriptionProposed": "Operation Rules Configure",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_METER_RULES_CONFIGURE",
+      "canonicalKey": "MACHINERY_METER_RULES_CONFIGURE",
+      "group": 20,
+      "groupTitle": "Configuration and administrative operations",
+      "descriptionProposed": "Meter Rules Configure",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_FUEL_RULES_CONFIGURE",
+      "canonicalKey": "MACHINERY_FUEL_RULES_CONFIGURE",
+      "group": 20,
+      "groupTitle": "Configuration and administrative operations",
+      "descriptionProposed": "Fuel Rules Configure",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_DOCUMENT_REQUIREMENTS_CONFIGURE",
+      "canonicalKey": "MACHINERY_DOCUMENT_REQUIREMENTS_CONFIGURE",
+      "group": 20,
+      "groupTitle": "Configuration and administrative operations",
+      "descriptionProposed": "Document Requirements Configure",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_NOTIFICATION_RULES_CONFIGURE",
+      "canonicalKey": "MACHINERY_NOTIFICATION_RULES_CONFIGURE",
+      "group": 20,
+      "groupTitle": "Configuration and administrative operations",
+      "descriptionProposed": "Notification Rules Configure",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_ESCALATION_RULES_CONFIGURE",
+      "canonicalKey": "MACHINERY_ESCALATION_RULES_CONFIGURE",
+      "group": 20,
+      "groupTitle": "Configuration and administrative operations",
+      "descriptionProposed": "Escalation Rules Configure",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_WORKFLOW_CONFIGURE",
+      "canonicalKey": "MACHINERY_WORKFLOW_CONFIGURE",
+      "group": 20,
+      "groupTitle": "Configuration and administrative operations",
+      "descriptionProposed": "Workflow Configure",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    },
+    {
+      "key": "MACHINERY_WORKFLOW_PUBLISH",
+      "canonicalKey": "MACHINERY_WORKFLOW_PUBLISH",
+      "group": 20,
+      "groupTitle": "Configuration and administrative operations",
+      "descriptionProposed": "Workflow Publish",
+      "existingCatalogueMatch": null,
+      "requiresNewCatalogueEntry": true,
+      "appliesToProposed": [
+        "COMPANY",
+        "HEAD_OFFICE",
+        "PROJECT",
+        "SITE"
+      ],
+      "sensitiveProposed": false,
+      "leadershipInheritableProposed": false,
+      "autoAssignment": "DEPARTMENT_INHERITANCE",
+      "apiPermission": null,
+      "endpointStatus": "BUSINESS_ENDPOINT_PENDING"
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 import fp from 'fastify-plugin';
 import type { FastifyError, FastifyInstance } from 'fastify';
-import { AppError } from '../common/errors/app-error.js';
+import { AppError, DetailedValidationError } from '../common/errors/app-error.js';
 
 interface ErrorBody {
   error: {
@@ -46,6 +46,9 @@ export default fp(async function errorHandlerPlugin(app: FastifyInstance) {
       const body: ErrorBody = {
         error: { code: error.code, message: error.message, requestId },
       };
+      if (error instanceof DetailedValidationError) {
+        (body.error as { details?: unknown }).details = error.details;
+      }
       return reply.status(error.statusCode).send(body);
     }
 

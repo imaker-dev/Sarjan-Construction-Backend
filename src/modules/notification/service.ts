@@ -161,6 +161,9 @@ const TITLES: Record<string, (s: Record<string, string>) => string> = {
     `Daily safety record returned for correction (${s.workDate ?? ''})`.trim(),
   SAFETY_RECORD_RESUBMITTED: (s) => `Daily safety record resubmitted (${s.workDate ?? ''})`.trim(),
   SAFETY_RECORD_ACCEPTED: (s) => `Daily safety record accepted (${s.workDate ?? ''})`.trim(),
+  MACHINE_SUBMITTED: (s) => `Machine registration submitted (${s.machineCode ?? ''})`.trim(),
+  MACHINE_RETURNED: (s) => `Machine registration returned for correction (${s.machineCode ?? ''})`.trim(),
+  MACHINE_REGISTERED: (s) => `Machine registered (${s.machineCode ?? ''})`.trim(),
   SAFETY_HAZARD_UPDATED: (s) => `Hazard updated: ${s.hazardTitle ?? 'safety hazard'}`,
 };
 

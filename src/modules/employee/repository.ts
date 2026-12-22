@@ -4,7 +4,11 @@ import type { DepartmentRepos } from '../department/repository.js';
 import { scopedUpdate } from '../organization/repository.js';
 import { mapOrgWriteError } from '../organization/errors.js';
 import { resolveSequenceCode } from '../sequence/service.js';
-import { findRoleTemplate, SAFETY_REVIEWER_ROLE_KEY } from '../setup/role-templates.js';
+import {
+  findRoleTemplate,
+  MACHINERY_STAFF_ROLE_KEY,
+  SAFETY_REVIEWER_ROLE_KEY,
+} from '../setup/role-templates.js';
 
 type Tx = Prisma.TransactionClient;
 
@@ -22,17 +26,30 @@ export interface SafetyDeptScopeInfo {
  * hazards without manual role setup. No-ops for non-SAFETY departments or
  * when an active assignment at that scope already exists.
  */
-export async function ensureSafetyReviewerAssignment(
+const PLACEMENT_ROLE_BY_CATEGORY: Readonly<Record<string, string>> = {
+  SAFETY: SAFETY_REVIEWER_ROLE_KEY,
+  MACHINERY: MACHINERY_STAFF_ROLE_KEY,
+};
+
+/**
+ * Ensures a principal placed in a placement-gated department category holds
+ * the matching auto-provisioned role (SAFETY→SAFETY_REVIEWER,
+ * MACHINERY→MACHINERY_STAFF) at that department's scope. No-ops for other
+ * categories or when an active assignment at that scope already exists.
+ * Returns the assignment id + role key so callers can audit accurately.
+ */
+export async function ensurePlacementRoleAssignment(
   tx: Tx,
   companyId: string,
   principalId: string,
   dept: SafetyDeptScopeInfo,
   grantedByPrincipalId: string,
-): Promise<string | null> {
-  if (dept.category !== 'SAFETY') return null;
-  const tpl = findRoleTemplate(SAFETY_REVIEWER_ROLE_KEY);
+): Promise<{ assignmentId: string; roleKey: string } | null> {
+  const roleKey = PLACEMENT_ROLE_BY_CATEGORY[dept.category];
+  if (roleKey === undefined) return null;
+  const tpl = findRoleTemplate(roleKey);
   let role = await tx.role.findFirst({
-    where: { companyId, key: SAFETY_REVIEWER_ROLE_KEY, isSystem: true },
+    where: { companyId, key: roleKey, isSystem: true },
   });
   if (!role && tpl !== undefined && typeof tx.role.create === 'function') {
     role = await tx.role.create({
@@ -91,7 +108,7 @@ export async function ensureSafetyReviewerAssignment(
     },
     select: { id: true },
   });
-  return created.id;
+  return { assignmentId: created.id, roleKey };
 }
 
 export interface EmployeeWithPrincipal extends Employee {
@@ -132,6 +149,10 @@ export interface EmployeeRowRepository {
       q?: string;
       status?: string;
       cursor?: { createdAt: Date; id: string };
+      /** Departments hidden from the caller (machinery TEAM_VIEW denial) —
+       *  employees visible ONLY through them drop out of the SQL query, so
+       *  pagination never counts hidden rows. */
+      excludeDepartmentIds?: string[];
       limit: number;
     },
     now: Date,
@@ -172,12 +193,12 @@ export interface EmployeeRowRepository {
    * project-lock used for leadership-role replacement.
    */
   lockForUpdate(companyId: string, id: string): Promise<void>;
-  ensureSafetyReviewerForDept?(
+  ensurePlacementRolesForDept?(
     companyId: string,
     principalId: string,
     dept: SafetyDeptScopeInfo,
     grantedByPrincipalId: string,
-  ): Promise<string | null>;
+  ): Promise<{ assignmentId: string; roleKey: string } | null>;
 }
 
 export type DepartmentMembershipWithDepartment = import('@prisma/client').DepartmentMembership & {
@@ -212,11 +233,15 @@ function departmentInScope(scope: TeamScopeRef): Prisma.DepartmentWhereInput {
 function currentMembershipInScope(
   scope: TeamScopeRef,
   now: Date,
+  excludeDepartmentIds?: string[],
 ): Prisma.DepartmentMembershipWhereInput {
   return {
     startedAt: { lte: now },
     OR: [{ endedAt: null }, { endedAt: { gt: now } }],
     department: departmentInScope(scope),
+    ...(excludeDepartmentIds !== undefined && excludeDepartmentIds.length > 0
+      ? { departmentId: { notIn: excludeDepartmentIds } }
+      : {}),
   };
 }
 
@@ -338,7 +363,7 @@ export interface EmployeeRepos extends Omit<DepartmentRepos, 'sequences'> {
     activeCategoryCount(
       companyId: string,
       employeeId: string,
-      category: 'FINANCE' | 'SAFETY',
+      category: 'FINANCE' | 'SAFETY' | 'MACHINERY',
       at: Date,
     ): Promise<number>;
     create(data: {
@@ -412,6 +437,7 @@ export interface EmployeeRepos extends Omit<DepartmentRepos, 'sequences'> {
       scope: TeamScopeRef,
       employeeIds: string[],
       now: Date,
+      excludeDepartmentIds?: string[],
     ): Promise<DepartmentMembershipWithDepartment[]>;
     /**
      * Membership history of one department. `includeEnded=false` returns
@@ -629,7 +655,7 @@ export function makeEmployeeRepos(tx: Tx): EmployeeRepos {
                 ],
               }
             : {}),
-          memberships: { some: currentMembershipInScope(scope, now) },
+          memberships: { some: currentMembershipInScope(scope, now, filter.excludeDepartmentIds) },
         },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         take: filter.limit,
@@ -663,8 +689,8 @@ export function makeEmployeeRepos(tx: Tx): EmployeeRepos {
       }
       return rows.map((r) => r.id);
     },
-    ensureSafetyReviewerForDept: (companyId, principalId, dept, grantedByPrincipalId) =>
-      ensureSafetyReviewerAssignment(tx, companyId, principalId, dept, grantedByPrincipalId),
+    ensurePlacementRolesForDept: (companyId, principalId, dept, grantedByPrincipalId) =>
+      ensurePlacementRoleAssignment(tx, companyId, principalId, dept, grantedByPrincipalId),
     revokeRoleAssignmentsForKeys: async (companyId, principalId, roleKeys, at) => {
       const rows = await tx.roleAssignment.findMany({
         where: {
@@ -751,7 +777,7 @@ export function makeEmployeeRepos(tx: Tx): EmployeeRepos {
     activeCategoryCount: (
       companyId: string,
       employeeId: string,
-      category: 'FINANCE' | 'SAFETY',
+      category: 'FINANCE' | 'SAFETY' | 'MACHINERY',
       at: Date,
     ) =>
       tx.departmentMembership.count({
@@ -851,12 +877,18 @@ export function makeEmployeeRepos(tx: Tx): EmployeeRepos {
           OR: [{ endedAt: null }, { endedAt: { gt: at } }],
         },
       })) > 0,
-    currentInScope: (companyId: string, scope: TeamScopeRef, employeeIds: string[], now: Date) =>
+    currentInScope: (
+      companyId: string,
+      scope: TeamScopeRef,
+      employeeIds: string[],
+      now: Date,
+      excludeDepartmentIds?: string[],
+    ) =>
       tx.departmentMembership.findMany({
         where: {
           companyId,
           employeeId: { in: employeeIds },
-          ...currentMembershipInScope(scope, now),
+          ...currentMembershipInScope(scope, now, excludeDepartmentIds),
         },
         include: { department: true },
       }),

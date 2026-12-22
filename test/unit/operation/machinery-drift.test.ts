@@ -1,0 +1,141 @@
+import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import {
+  MACHINERY_OPERATION_BUNDLE_V1,
+  MACHINERY_OPERATION_BUNDLE_V2,
+  MACHINERY_OPERATION_BUNDLE_CURRENT,
+  MACHINERY_BUNDLE_V2_ADDITIONS,
+  MACHINERY_BUNDLE_V3_ADDITIONS,
+  MACHINERY_OPERATION_BUNDLE_V3,
+  MACHINERY_BUNDLE_CURRENT_KEY_SET,
+  MACHINERY_BUNDLE_VERSION,
+  MACHINERY_BUNDLE_CURRENT_VERSION,
+} from '../../../src/modules/setup/machinery-bundle.js';
+
+// Drift guard: the versioned bundle constant, the planning manifest, and the
+// catalogue migration must describe exactly the same 280 keys — the three
+// artifacts can never silently diverge.
+const manifest = JSON.parse(
+  readFileSync('docs/machinery/PHASE1-OPERATION-MANIFEST.json', 'utf8'),
+) as { operations: { key: string }[] };
+const migrationSql = readFileSync(
+  'prisma/migrations/20270207000000_machinery_phase1_catalogue/migration.sql',
+  'utf8',
+);
+
+const LEGACY_KEYS = [
+  'MACHINERY_ALLOCATION_REVIEW',
+  'MACHINERY_BOOKING_REQUEST',
+  'MACHINERY_CHECK_IN_OUT_RECORD',
+  'MACHINERY_DAILY_LOG_SUBMIT',
+  'MACHINERY_FUEL_RECORD',
+  'MACHINERY_MAINTENANCE_REQUEST',
+  'PROJECT_MACHINERY_REPORT_VIEW',
+];
+
+describe('Machinery bundle integrity', () => {
+  it('the bundle holds exactly 280 distinct keys, matching the supplied manifest exactly', () => {
+    expect(MACHINERY_BUNDLE_VERSION).toBe(1);
+    expect(MACHINERY_OPERATION_BUNDLE_V1).toHaveLength(280);
+    expect(new Set(MACHINERY_OPERATION_BUNDLE_V1).size).toBe(280);
+    const manifestKeys = manifest.operations.map((o) => o.key).sort();
+    expect([...MACHINERY_OPERATION_BUNDLE_V1].sort()).toEqual(manifestKeys);
+  });
+
+  it('every bundle key is seeded by the catalogue migration', () => {
+    for (const key of MACHINERY_OPERATION_BUNDLE_V1) {
+      expect(migrationSql).toContain(`'${key}'`);
+    }
+  });
+
+  it('the migration inserts exactly 280 machinery rows and never relabels sensitivity for inheritance', () => {
+    const rowCount = (migrationSql.match(/'MACHINERY_[A-Z_]+'/g) ?? []).length;
+    expect(rowCount).toBe(280);
+    // No key is both sensitive and leadership-inheritable (the platform
+    // rejects the combination at catalogue level).
+    const matches = migrationSql.match(/'\s*,\s*true\s*,\s*true\s*,/g) ?? [];
+    expect(matches).toHaveLength(0);
+  });
+
+  it('the seven legacy speculative keys are NOT in the bundle', () => {
+    for (const key of LEGACY_KEYS) {
+      expect(MACHINERY_OPERATION_BUNDLE_V1).not.toContain(key);
+    }
+  });
+
+  it('bundle V2 adds exactly the three registration-review keys, preserving V1 immutably', () => {
+    expect(MACHINERY_OPERATION_BUNDLE_V2).toHaveLength(283);
+    expect(new Set(MACHINERY_OPERATION_BUNDLE_V2).size).toBe(283);
+    // V1 is never mutated — the first 280 keys are exactly the V1 bundle in order.
+    expect([...MACHINERY_OPERATION_BUNDLE_V2].slice(0, 280)).toEqual([...MACHINERY_OPERATION_BUNDLE_V1]);
+    expect(MACHINERY_BUNDLE_V2_ADDITIONS).toEqual([
+      'MACHINERY_REGISTRATION_REVIEW',
+      'MACHINERY_REGISTRATION_RETURN',
+      'MACHINERY_REGISTRATION_ACCEPT',
+    ]);
+    for (const key of MACHINERY_BUNDLE_V2_ADDITIONS) {
+      expect(MACHINERY_BUNDLE_CURRENT_KEY_SET.has(key)).toBe(true);
+    }
+  });
+
+  it('bundle V3 adds exactly the three machine-health collaboration keys, preserving V2 immutably', () => {
+    expect(MACHINERY_BUNDLE_CURRENT_VERSION).toBe(3);
+    expect(MACHINERY_OPERATION_BUNDLE_V3).toHaveLength(286);
+    expect(new Set(MACHINERY_OPERATION_BUNDLE_V3).size).toBe(286);
+    // V2 is never mutated — the first 283 keys are exactly the V2 bundle in order.
+    expect([...MACHINERY_OPERATION_BUNDLE_V3].slice(0, 283)).toEqual([...MACHINERY_OPERATION_BUNDLE_V2]);
+    expect(MACHINERY_BUNDLE_V3_ADDITIONS).toEqual([
+      'MACHINERY_LIBRARY_VIEW',
+      'MACHINERY_CHECKLIST_OVERRIDE_PROPOSE',
+      'MACHINERY_CHECKLIST_CRITICAL_OVERRIDE_REVIEW',
+    ]);
+    expect(MACHINERY_OPERATION_BUNDLE_CURRENT).toBe(MACHINERY_OPERATION_BUNDLE_V3);
+    for (const key of MACHINERY_BUNDLE_V3_ADDITIONS) {
+      expect(MACHINERY_BUNDLE_CURRENT_KEY_SET.has(key)).toBe(true);
+    }
+    // catalogue rows exist in the Phase-A migration
+    const sql = readFileSync('prisma/migrations/20270211000000_machine_health_phase_a/migration.sql', 'utf8');
+    for (const key of MACHINERY_BUNDLE_V3_ADDITIONS) {
+      expect(sql).toContain(key);
+    }
+  });
+
+  it('the machine-onboarding migration seeds the three V2 keys with reviewed inheritance', () => {
+    const onboardingSql = readFileSync(
+      'prisma/migrations/20270209000000_machine_onboarding/migration.sql',
+      'utf8',
+    );
+    for (const key of MACHINERY_BUNDLE_V2_ADDITIONS) {
+      expect(onboardingSql).toContain(key);
+    }
+    // REVIEW/RETURN are leadership-inheritable (PI/PD boundary review);
+    // ACCEPT is a high-impact final decision and stays non-inheritable.
+    const acceptRow =
+      onboardingSql
+        .split(/\r?\n/)
+        .find((l) => l.includes('MACHINERY_REGISTRATION_ACCEPT')) ?? '';
+    expect(acceptRow.trimEnd().endsWith('FALSE)')).toBe(true);
+  });
+
+  it('the eight reviewed sensitive keys are present and exactly these', () => {
+    const sensitive = [
+      'MACHINERY_OPERATOR_SENSITIVE_DOCUMENT_VIEW',
+      'MACHINERY_OPERATOR_ELIGIBILITY_VIEW',
+      'MACHINERY_PURCHASE_DETAILS_VIEW',
+      'MACHINERY_RENTAL_COST_VIEW',
+      'MACHINERY_PAYMENT_STATUS_VIEW',
+      'MACHINERY_MAINTENANCE_COST_REPORT_VIEW',
+      'MACHINERY_RENTAL_COST_REPORT_VIEW',
+      'MACHINERY_AUDIT_VIEW',
+    ];
+    for (const key of sensitive) {
+      expect(MACHINERY_OPERATION_BUNDLE_V1).toContain(key);
+    }
+    // Cross-check against the migration metadata: sensitive rows carry true
+    // in the sensitive column — count them directly.
+    const sensitiveRows = migrationSql
+      .split('\n')
+      .filter((line) => /^\s*\('MACHINERY_/.test(line) && line.includes(',TRUE,'));
+    expect(sensitiveRows).toHaveLength(8);
+  });
+});

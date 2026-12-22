@@ -125,6 +125,14 @@ export interface DocumentServiceDeps {
   maxBytes: number;
   staleUploadingMinutes: number;
   now?: () => Date;
+  /**
+   * Optional domain guards invoked AFTER the standard download authorization
+   * passes. Any guard may throw to block the stream — used for sensitive
+   * domain evidence (e.g. machine financial documents) whose typed links sit
+   * outside the generic DocumentLink scope chain. Guards must be cheap,
+   * tenant-scoped, and fail closed.
+   */
+  downloadGuards?: ((actor: ActorContext, companyId: string, documentId: string) => Promise<void>)[];
 }
 
 export class DocumentService {
@@ -358,6 +366,9 @@ export class DocumentService {
         (await this.anyLinkScopeGrantsRead(repos, actor, companyId, links));
       if (!authorized) {
         throw new AccessDeniedError(`${DOCUMENT_READ} required at linked document scope`);
+      }
+      for (const guard of this.deps.downloadGuards ?? []) {
+        await guard(actor, companyId, documentId);
       }
       await repos.audit.record(
         auditEntry(actor, {

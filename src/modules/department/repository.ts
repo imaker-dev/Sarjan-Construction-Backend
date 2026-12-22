@@ -9,6 +9,7 @@ import type {
 import type { DepartmentCategory, Prisma } from '@prisma/client';
 import { mapOrgWriteError } from '../organization/errors.js';
 import { resolveSequenceCode } from '../sequence/service.js';
+import { MACHINERY_OPERATION_BUNDLE_CURRENT } from '../setup/machinery-bundle.js';
 import {
   makeOrgRepos,
   scopedUpdate,
@@ -188,8 +189,24 @@ export function makeDepartmentRepos(tx: Tx): DepartmentRepos {
           where: { id, companyId, headEmployeeId: employeeId },
           data: { headEmployeeId: null, version: { increment: 1 } },
         }),
-      seedDefaultOperations: (companyId, departmentId, scopeType, category) =>
-        tx.$executeRaw`
+      seedDefaultOperations: async (companyId, departmentId, scopeType, category) => {
+        // MACHINERY-category departments seed exactly the reviewed, versioned
+        // Machinery bundle — parameterized from the single-source constant,
+        // never the generic leadership-inheritable set. Sensitive bundle keys
+        // are included deliberately: they reach members through department
+        // inheritance only (never role coverage) per the catalogue metadata.
+        if (category === 'MACHINERY') {
+          const result = await tx.departmentOperation.createMany({
+            data: MACHINERY_OPERATION_BUNDLE_CURRENT.map((operationKey) => ({
+              companyId,
+              departmentId,
+              operationKey,
+            })),
+            skipDuplicates: true,
+          });
+          return result.count;
+        }
+        return tx.$executeRaw`
           INSERT INTO "DepartmentOperation" ("id", "companyId", "departmentId", "operationKey")
           SELECT gen_random_uuid(), ${companyId}::uuid, ${departmentId}::uuid, "key"
           FROM "OperationCatalogueEntry"
@@ -231,7 +248,8 @@ export function makeDepartmentRepos(tx: Tx): DepartmentRepos {
                 )
               )
             )
-          ON CONFLICT ("companyId", "departmentId", "operationKey") DO NOTHING`,
+          ON CONFLICT ("companyId", "departmentId", "operationKey") DO NOTHING`;
+      },
     },
     memberships: {
       hasActive: async (companyId, departmentId, employeeId, at) =>

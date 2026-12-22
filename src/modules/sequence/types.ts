@@ -15,6 +15,7 @@ export const SEQUENCE_ENTITY_KEYS = [
   'HOLIDAY_CALENDAR',
   'SAFETY_HAZARD',
   'SAFETY_INCIDENT',
+  'MACHINE',
 ] as const;
 
 export type SequenceEntityKey = (typeof SEQUENCE_ENTITY_KEYS)[number];
@@ -187,6 +188,20 @@ export const PREDEFINED_SEQUENCES: readonly SequenceDefaults[] = [
     tokenPattern: '{YYYY}',
     padding: 5,
     resetPolicy: 'YEARLY',
+    allowManualOverride: false,
+  },
+  {
+    entityKey: 'MACHINE',
+    label: 'Machine',
+    domain: 'MACHINERY',
+    prefix: 'MCH',
+    separator: '-',
+    tokenPattern: null,
+    padding: 5,
+    resetPolicy: 'NEVER',
+    // Machine codes are permanent identity anchors allocated at draft
+    // creation — never year-reset, never manually invented. Non-gapless by
+    // design: cancelled drafts burn numbers harmlessly.
     allowManualOverride: false,
   },
 ];

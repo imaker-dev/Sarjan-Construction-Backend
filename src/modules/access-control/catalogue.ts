@@ -128,6 +128,16 @@ export const PERMISSIONS = [
   'FINANCE_PAYROLL_READ',
   'FINANCE_PAYROLL_MANAGE',
   'FINANCE_REPORT_READ',
+  // Machinery machine-onboarding API surface — distinct from the
+  // MACHINERY_* operation-catalogue keys: these gate REST routes; employee
+  // operation coverage gates command eligibility per backing department.
+  'MACHINERY_MACHINE_CREATE',
+  'MACHINERY_MACHINE_READ',
+  'MACHINERY_MACHINE_MANAGE',
+  'MACHINERY_MACHINE_REVIEW',
+  'MACHINERY_PROVIDER_READ',
+  'MACHINERY_PROVIDER_MANAGE',
+  'MACHINERY_CATEGORY_CONFIGURE',
   'FINANCE_REPORT_EXPORT',
 ] as const;
 
