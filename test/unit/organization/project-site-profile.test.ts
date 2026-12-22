@@ -365,6 +365,78 @@ describe('document register links', () => {
       service.attachSiteDocument(actor, companyId, site.id, linkInput('doc-wrong')),
     ).rejects.toThrow(OrgValidationError);
   });
+
+  it('authorizes register document download, records DOCUMENT_DOWNLOADED, rejects cross-scope/missing (404) and non-AVAILABLE (422)', async () => {
+    const companyId = await seedCompany();
+    const projectA = await service.createProject(actor, companyId, {
+      code: 'pA',
+      name: 'PA',
+      timezone: 'Asia/Kolkata',
+    });
+    const projectB = await service.createProject(actor, companyId, {
+      code: 'pB',
+      name: 'PB',
+      timezone: 'Asia/Kolkata',
+    });
+    const siteA = (await service.createSite(actor, companyId, projectA.id, {
+      code: 'sA',
+      name: 'Main',
+    })) as { id: string };
+    store.documents.push(
+      {
+        id: 'doc-p-ok',
+        companyId,
+        status: 'AVAILABLE',
+        scopeType: 'PROJECT',
+        projectId: projectA.id,
+        version: 0,
+      },
+      {
+        id: 'doc-s-ok',
+        companyId,
+        status: 'AVAILABLE',
+        scopeType: 'SITE',
+        siteId: siteA.id,
+        version: 0,
+      },
+    );
+    const pLink = (await service.attachProjectDocument(
+      actor,
+      companyId,
+      projectA.id,
+      linkInput('doc-p-ok'),
+    )) as { id: string };
+    const sLink = (await service.attachSiteDocument(
+      actor,
+      companyId,
+      siteA.id,
+      linkInput('doc-s-ok'),
+    )) as { id: string };
+
+    // Authorized project & site downloads return documentId + record audit entry
+    await expect(
+      service.authorizeProjectDocumentDownload(actor, companyId, projectA.id, pLink.id),
+    ).resolves.toEqual({ documentId: 'doc-p-ok' });
+    await expect(
+      service.authorizeSiteDocumentDownload(actor, companyId, siteA.id, sLink.id),
+    ).resolves.toEqual({ documentId: 'doc-s-ok' });
+    expect(store.auditLog.filter((a) => a.action === 'DOCUMENT_DOWNLOADED')).toHaveLength(2);
+
+    // Cross-project / cross-company / missing link returns 404
+    await expect(
+      service.authorizeProjectDocumentDownload(actor, companyId, projectB.id, pLink.id),
+    ).rejects.toThrow(OrgEntityNotFoundError);
+    await expect(
+      service.authorizeProjectDocumentDownload(actor, 'other-company', projectA.id, pLink.id),
+    ).rejects.toThrow(OrgEntityNotFoundError);
+
+    // Non-AVAILABLE document (e.g. QUARANTINED) is rejected with 422 DocumentNotAvailableError
+    const qDoc = store.documents.find((d) => d.id === 'doc-s-ok');
+    if (qDoc) qDoc.status = 'QUARANTINED';
+    await expect(
+      service.authorizeSiteDocumentDownload(actor, companyId, siteA.id, sLink.id),
+    ).rejects.toMatchObject({ statusCode: 422, code: 'DOCUMENT_NOT_AVAILABLE' });
+  });
 });
 
 describe('site profile and sensitive fields', () => {

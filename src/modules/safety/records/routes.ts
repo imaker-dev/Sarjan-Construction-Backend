@@ -167,6 +167,19 @@ const RecordListQuery = Type.Object({
 
 const MissingQuery = Type.Object({ siteId: Uuid, date: DateOnly }, { additionalProperties: false });
 
+const CalendarQuery = Type.Object(
+  {
+    siteId: Uuid,
+    month: Type.String({ pattern: '^\\d{4}-(0[1-9]|1[0-2])$' }),
+    recordTypeId: Type.Optional(Uuid),
+    employeeId: Type.Optional(Uuid),
+    search: Type.Optional(Type.String({ maxLength: 100 })),
+    cursor: Type.Optional(Uuid),
+    limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
+  },
+  { additionalProperties: false },
+);
+
 const RecordDocParams = Type.Object({ id: Uuid, documentId: Uuid });
 
 const SubmissionParams = Type.Object({
@@ -444,6 +457,36 @@ export function safetyRecordRoutes(service: SafetyRecordService) {
           actorOf(req),
           companyIdOf(req),
           req.query as { siteId: string; date: string },
+        ),
+    );
+
+    app.get(
+      '/safety/records/calendar',
+      {
+        schema: {
+          tags: ['Safety Records'],
+          description:
+            'Monthly per-user Daily Report Upload Calendar at a site. Returns each active ' +
+            'non-labour site employee and their per-day upload status (ACCEPTED, UNDER_REVIEW, ' +
+            'SUBMITTED, RETURNED, DRAFT, MISSING, or null for future/pre-joining dates) plus ' +
+            'record and document counts.',
+          querystring: CalendarQuery,
+        },
+        ...perm('SAFETY_RECORD_READ', querySiteScope),
+      },
+      async (req) =>
+        service.recordCalendar(
+          actorOf(req),
+          companyIdOf(req),
+          req.query as {
+            siteId: string;
+            month: string;
+            recordTypeId?: string;
+            employeeId?: string;
+            search?: string;
+            cursor?: string;
+            limit?: number;
+          },
         ),
     );
 

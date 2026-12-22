@@ -33,6 +33,10 @@ import {
   OP_SAFETY_RECORD_VERIFY,
   OP_SAFETY_RECORD_VIEW,
   type RecordAudienceSpec,
+  type RecordCalendarDayCell,
+  type RecordCalendarDayStatus,
+  type RecordCalendarResponse,
+  type RecordCalendarRow,
   type SafetyRecord,
   type SafetyRecordEvent,
   type SafetyRecordEventType,
@@ -51,7 +55,29 @@ const LEADERSHIP_KEYS = ['PROJECT_DIRECTOR', 'PROJECT_INCHARGE'] as const;
 const UNRESTRICTED_ROLE_KEYS = ['COMPANY_OWNER', 'HO_ADMIN', 'FINANCE_MANAGER'] as const;
 
 const DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/;
+const MONTH_ONLY_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 const KEY_RE = /^[a-z][a-z0-9-]{1,79}$/;
+
+const CALENDAR_STATUS_RANK: Record<string, number> = {
+  ACCEPTED: 5,
+  UNDER_REVIEW: 4,
+  SUBMITTED: 3,
+  RETURNED: 2,
+  DRAFT: 1,
+};
+
+function localDateInTimezone(date: Date, timezone: string): string {
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: timezone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(date);
+  } catch {
+    return date.toISOString().slice(0, 10);
+  }
+}
 
 // Boundary/operation/visibility helpers mirror the hazard service's private
 // implementation (src/modules/safety/service.ts). They are duplicated here
@@ -2178,6 +2204,148 @@ export class SafetyRecordService {
         };
       });
       return { siteId: input.siteId, date: input.date, configured: true, expectations };
+    });
+  }
+
+  /** Monthly per-user Daily Report Upload Calendar at a site. */
+  async recordCalendar(
+    actor: ActorContext,
+    companyId: string,
+    input: {
+      siteId: string;
+      month: string;
+      recordTypeId?: string;
+      employeeId?: string;
+      search?: string;
+      cursor?: string;
+      limit?: number;
+    },
+  ): Promise<RecordCalendarResponse> {
+    if (!MONTH_ONLY_RE.test(input.month)) {
+      throw new SafetyValidationError('month', 'must be YYYY-MM');
+    }
+    const [yearStr, monthStr] = input.month.split('-') as [string, string];
+    const year = Number(yearStr);
+    const monthNum = Number(monthStr);
+    const daysInMonth = new Date(Date.UTC(year, monthNum, 0)).getUTCDate();
+    const monthStart = `${input.month}-01`;
+    const monthEnd = `${input.month}-${String(daysInMonth).padStart(2, '0')}`;
+
+    return this.uow.run(async (repos) => {
+      const { employeeId, isOwner } = await this.resolveReadActor(repos, actor, companyId);
+      await this.assertSiteInBoundary(repos, actor, companyId, input.siteId, employeeId, isOwner);
+      if (repos.records.calendarData === undefined) {
+        return {
+          siteId: input.siteId,
+          month: input.month,
+          daysInMonth,
+          timezone: 'Asia/Kolkata',
+          items: [],
+          nextCursor: null,
+        };
+      }
+      const data = await repos.records.calendarData(companyId, {
+        siteId: input.siteId,
+        monthStart,
+        monthEnd,
+        ...(input.recordTypeId !== undefined ? { recordTypeId: input.recordTypeId } : {}),
+        ...(input.employeeId !== undefined ? { employeeId: input.employeeId } : {}),
+        ...(input.search !== undefined ? { search: input.search } : {}),
+        ...(input.cursor !== undefined ? { cursor: input.cursor } : {}),
+        limit: Math.min(Math.max(input.limit ?? 50, 1), 100),
+      });
+
+      const todayLocal = localDateInTimezone(new Date(), data.timezone);
+      const cellMap = new Map<string, RecordCalendarDayCell>();
+      for (const rec of data.records) {
+        if (!rec.submittedByEmployeeId) continue;
+        const dateKey = rec.workDate.toISOString().slice(0, 10);
+        const key = `${rec.submittedByEmployeeId}:${dateKey}`;
+        const existing = cellMap.get(key);
+        const nextStatus = rec.status as RecordCalendarDayStatus;
+        if (!existing) {
+          cellMap.set(key, {
+            status: nextStatus,
+            recordCount: 1,
+            documentCount: rec.documentCount,
+            latestRecordId: rec.id,
+          });
+        } else {
+          existing.recordCount += 1;
+          existing.documentCount += rec.documentCount;
+          if ((CALENDAR_STATUS_RANK[nextStatus] ?? 0) > (CALENDAR_STATUS_RANK[existing.status] ?? 0)) {
+            existing.status = nextStatus;
+            existing.latestRecordId = rec.id;
+          }
+        }
+      }
+
+      const items: RecordCalendarRow[] = data.employees.map((emp) => {
+        const joinDateStr = emp.joiningDate ? emp.joiningDate.toISOString().slice(0, 10) : null;
+        const days: Record<string, RecordCalendarDayCell | null> = {};
+        const totals = {
+          submitted: 0,
+          accepted: 0,
+          underReview: 0,
+          returned: 0,
+          draft: 0,
+          missing: 0,
+          documents: 0,
+        };
+        for (let d = 1; d <= daysInMonth; d++) {
+          const dayKey = String(d).padStart(2, '0');
+          const dateStr = `${input.month}-${dayKey}`;
+          if (dateStr > todayLocal || (joinDateStr !== null && dateStr < joinDateStr)) {
+            days[dayKey] = null;
+            continue;
+          }
+          const cell = cellMap.get(`${emp.id}:${dateStr}`) ?? {
+            status: 'MISSING' as const,
+            recordCount: 0,
+            documentCount: 0,
+            latestRecordId: null,
+          };
+          days[dayKey] = cell;
+          totals.documents += cell.documentCount;
+          switch (cell.status) {
+            case 'ACCEPTED':
+              totals.accepted += 1;
+              break;
+            case 'UNDER_REVIEW':
+              totals.underReview += 1;
+              break;
+            case 'SUBMITTED':
+              totals.submitted += 1;
+              break;
+            case 'RETURNED':
+              totals.returned += 1;
+              break;
+            case 'DRAFT':
+              totals.draft += 1;
+              break;
+            case 'MISSING':
+              totals.missing += 1;
+              break;
+          }
+        }
+        return {
+          employeeId: emp.id,
+          employeeCode: emp.employeeCode,
+          displayName: emp.displayName,
+          designation: emp.designation,
+          days,
+          totals,
+        };
+      });
+
+      return {
+        siteId: input.siteId,
+        month: input.month,
+        daysInMonth,
+        timezone: data.timezone,
+        items,
+        nextCursor: data.nextCursor,
+      };
     });
   }
 }

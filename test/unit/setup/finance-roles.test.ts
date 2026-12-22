@@ -130,6 +130,17 @@ describe('Safety reviewer template', () => {
     expect(tpl.scopeShape).toBe('SITE');
     expect(new Set(tpl.permissions)).toEqual(
       new Set([
+        'ORG_SITE_READ',
+        'DEPARTMENT_READ',
+        'EMPLOYEE_READ',
+        'DOCUMENT_READ',
+        'DOCUMENT_UPLOAD',
+        'OPERATION_READ',
+        'FORM_READ',
+        'TVT_SESSION_READ',
+        'TVT_SESSION_MANAGE',
+        'TVT_SESSION_CONDUCT',
+        'TVT_ATTENDANCE_RECORD',
         'SAFETY_HAZARD_CREATE',
         'SAFETY_HAZARD_READ',
         'SAFETY_HAZARD_RESPOND',

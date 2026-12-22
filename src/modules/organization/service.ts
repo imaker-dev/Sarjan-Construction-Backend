@@ -23,6 +23,7 @@ import type { OrgDocumentScopeInfo, OrgRepos, OrgUnitOfWork } from './repository
 import type { OrgNodeStatus, ProjectStatus } from '@prisma/client';
 import type { ReadableScopes, ScopeTarget } from '../access-control/service.js';
 import { AccessDeniedError } from '../access-control/errors.js';
+import { DocumentNotAvailableError } from '../document/errors.js';
 import { OrgEntityNotFoundError, OrgValidationError } from './errors.js';
 import { ForbiddenError } from '../../common/errors/app-error.js';
 import {
@@ -1156,6 +1157,15 @@ export class OrganizationService {
     });
   }
 
+  async authorizeProjectDocumentDownload(
+    actor: ActorContext,
+    companyId: string,
+    projectId: string,
+    linkId: string,
+  ): Promise<{ documentId: string }> {
+    return this.authorizeRegisterDocumentDownload(actor, companyId, 'PROJECT', projectId, linkId);
+  }
+
   async updateProjectDocument(
     actor: ActorContext,
     companyId: string,
@@ -1226,6 +1236,15 @@ export class OrganizationService {
       }
       return siteDocuments.list(companyId, siteId);
     });
+  }
+
+  async authorizeSiteDocumentDownload(
+    actor: ActorContext,
+    companyId: string,
+    siteId: string,
+    linkId: string,
+  ): Promise<{ documentId: string }> {
+    return this.authorizeRegisterDocumentDownload(actor, companyId, 'SITE', siteId, linkId);
   }
 
   async updateSiteDocument(
@@ -1617,6 +1636,58 @@ export class OrganizationService {
     return owner === 'PROJECT'
       ? repos.projectDocuments.create(companyId, ownerId, data)
       : repos.siteDocuments.create(companyId, ownerId, data);
+  }
+
+  private async authorizeRegisterDocumentDownload(
+    actor: ActorContext,
+    companyId: string,
+    owner: 'PROJECT' | 'SITE',
+    ownerId: string,
+    linkId: string,
+  ): Promise<{ documentId: string }> {
+    return this.uow.run(async (repos) => {
+      let documentId: string;
+      if (owner === 'PROJECT') {
+        if (!(await repos.projects.findById(companyId, ownerId))) {
+          throw new OrgEntityNotFoundError('PROJECT');
+        }
+        const link = await repos.projectDocuments.findById(companyId, linkId);
+        if (!link || link.projectId !== ownerId) {
+          throw new OrgEntityNotFoundError('PROJECT_DOCUMENT');
+        }
+        documentId = link.documentId;
+      } else {
+        if (!(await repos.sites.findById(companyId, ownerId))) {
+          throw new OrgEntityNotFoundError('SITE');
+        }
+        const link = await repos.siteDocuments.findById(companyId, linkId);
+        if (!link || link.siteId !== ownerId) {
+          throw new OrgEntityNotFoundError('SITE_DOCUMENT');
+        }
+        documentId = link.documentId;
+      }
+      const doc = await repos.documents.findScopeInfo(companyId, documentId);
+      if (doc === null) {
+        throw new OrgEntityNotFoundError('DOCUMENT');
+      }
+      if (doc.status !== 'AVAILABLE') {
+        throw new DocumentNotAvailableError(doc.status);
+      }
+      await repos.audit.record(
+        auditEntry(actor, {
+          action: 'DOCUMENT_DOWNLOADED',
+          entityType: 'DOCUMENT',
+          entityId: documentId,
+          companyId,
+          changedFields: {
+            linkId: { before: null, after: linkId },
+            ownerType: { before: null, after: owner },
+            ownerId: { before: null, after: ownerId },
+          },
+        }),
+      );
+      return { documentId };
+    });
   }
 
   private async recordLinkAudit(

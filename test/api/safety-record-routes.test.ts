@@ -341,6 +341,35 @@ function fakeUow(db: Db, opts: { audienceDeptIds?: string[] } = {}): SafetyRecor
         db.records.set(id, updated);
         return updated;
       },
+      calendarData: async (_c, f) => {
+        const emps = [
+          {
+            id: EMP_ID,
+            employeeCode: 'EMP-001',
+            displayName: 'Site Engineer',
+            designation: 'Site Engineer',
+            joiningDate: null,
+          },
+        ].filter((e) => !f.employeeId || e.id === f.employeeId);
+        const start = new Date(f.monthStart + 'T00:00:00.000Z');
+        const end = new Date(f.monthEnd + 'T00:00:00.000Z');
+        const recs = [...db.records.values()]
+          .filter(
+            (r) =>
+              r.siteId === f.siteId &&
+              r.workDate >= start &&
+              r.workDate <= end &&
+              (!f.recordTypeId || r.recordTypeId === f.recordTypeId),
+          )
+          .map((r) => ({
+            id: r.id,
+            submittedByEmployeeId: r.submittedByEmployeeId,
+            workDate: r.workDate,
+            status: r.status,
+            documentCount: (db.documents.get(r.id) ?? []).length,
+          }));
+        return { timezone: 'Asia/Kolkata', employees: emps, nextCursor: null, records: recs };
+      },
     },
     recordTargets: {
       replaceForRecord: async (_c, recordId, employeeIds) => {
@@ -1666,6 +1695,64 @@ describe('evidence + related-record boundaries', () => {
       }),
     });
     expect(local.statusCode).toBe(201);
+    await app.close();
+  });
+
+  it('GET /safety/records/calendar returns per-user monthly upload statuses and document counts', async () => {
+    const db = emptyDb();
+    const { app, auth } = await makeApp(db);
+    await seedActiveType(app, auth);
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/v1/safety/records',
+      headers: auth,
+      payload: createPayload({
+        workDate: '2026-12-10',
+        idempotencyKey: 'k-cal-1',
+        documentIds: [DOC_A],
+      }),
+    });
+    expect(created.statusCode).toBe(201);
+    const rec = created.json<{ id: string }>();
+    const recRowRef = db.records.get(rec.id)!;
+    recRowRef.status = 'SUBMITTED';
+
+    const cal = await app.inject({
+      method: 'GET',
+      url: `/api/v1/safety/records/calendar?siteId=${SITE_A}&month=2026-12`,
+      headers: auth,
+    });
+    expect(cal.statusCode).toBe(200);
+    const body = cal.json<{
+      siteId: string;
+      month: string;
+      daysInMonth: number;
+      items: Array<{
+        employeeId: string;
+        days: Record<string, { status: string; recordCount: number; documentCount: number } | null>;
+        totals: { submitted: number; missing: number; documents: number };
+      }>;
+    }>();
+    expect(body.siteId).toBe(SITE_A);
+    expect(body.month).toBe('2026-12');
+    expect(body.daysInMonth).toBe(31);
+    expect(body.items).toHaveLength(1);
+    expect(body.items[0]?.days['10']).toMatchObject({
+      status: 'SUBMITTED',
+      recordCount: 1,
+      documentCount: 1,
+    });
+    expect(body.items[0]?.days['09']?.status).toBe('MISSING');
+    expect(body.items[0]?.days['28']).toBeNull();
+    expect(body.items[0]?.totals.submitted).toBe(1);
+    expect(body.items[0]?.totals.documents).toBe(1);
+
+    const bad = await app.inject({
+      method: 'GET',
+      url: `/api/v1/safety/records/calendar?siteId=${SITE_A}&month=2026-13`,
+      headers: auth,
+    });
+    expect(bad.statusCode).toBe(400);
     await app.close();
   });
 });

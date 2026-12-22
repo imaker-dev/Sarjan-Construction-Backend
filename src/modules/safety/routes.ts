@@ -5,6 +5,8 @@ import type { ScopeTarget } from '../access-control/service.js';
 import type { ActorContext } from '../organization/types.js';
 import type { SafetyService } from './service.js';
 import type {
+  HazardLifecycleFilter,
+  SafetyHazardEventType,
   SafetyHazardStatus,
   SafetyIncidentType,
   SafetyInspectionItemResult,
@@ -41,6 +43,30 @@ const ListQuery = Type.Object({
   severity: Type.Optional(SeveritySchema),
   type: Type.Optional(Type.Union([Type.Literal('INCIDENT'), Type.Literal('NEAR_MISS')])),
   assignedToEmployeeId: Type.Optional(Uuid),
+  cursor: Type.Optional(Uuid),
+  limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
+});
+
+const HazardEventTypeSchema = Type.Union([
+  Type.Literal('REPORTED'),
+  Type.Literal('UPDATED'),
+  Type.Literal('REVIEWED'),
+  Type.Literal('CLOSED'),
+  Type.Literal('ACCEPTED'),
+  Type.Literal('ASSIGNED'),
+  Type.Literal('PROGRESS'),
+  Type.Literal('RESOLUTION_SUBMITTED'),
+  Type.Literal('RETURNED'),
+  Type.Literal('REOPENED'),
+]);
+
+const HazardLifecycleListQuery = Type.Object({
+  siteId: Type.Optional(Uuid),
+  projectId: Type.Optional(Uuid),
+  hazardId: Type.Optional(Uuid),
+  eventType: Type.Optional(HazardEventTypeSchema),
+  from: Type.Optional(Type.String({ format: 'date-time' })),
+  to: Type.Optional(Type.String({ format: 'date-time' })),
   cursor: Type.Optional(Uuid),
   limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
 });
@@ -439,10 +465,58 @@ export function safetyRoutes(service: SafetyService) {
     );
 
     app.get(
+      '/safety/hazards/lifecycle',
+      {
+        schema: {
+          tags: ['Safety'],
+          description:
+            'Paginated feed of all hazard lifecycle events across hazards visible to the caller.',
+          querystring: HazardLifecycleListQuery,
+        },
+        ...anyScopePerm('SAFETY_HAZARD_READ'),
+      },
+      async (req) => {
+        const q = req.query as Record<string, unknown>;
+        const filter: HazardLifecycleFilter = {
+          limit: typeof q.limit === 'number' ? q.limit : 50,
+          ...(typeof q.siteId === 'string' ? { siteId: q.siteId } : {}),
+          ...(typeof q.projectId === 'string' ? { projectId: q.projectId } : {}),
+          ...(typeof q.hazardId === 'string' ? { hazardId: q.hazardId } : {}),
+          ...(typeof q.eventType === 'string'
+            ? { eventType: q.eventType as SafetyHazardEventType }
+            : {}),
+          ...(typeof q.from === 'string' ? { from: new Date(q.from) } : {}),
+          ...(typeof q.to === 'string' ? { to: new Date(q.to) } : {}),
+          ...(typeof q.cursor === 'string' ? { cursor: q.cursor } : {}),
+        };
+        return service.listAllHazardLifecycle(actorOf(req), companyIdOf(req), filter);
+      },
+    );
+
+    app.get(
       '/safety/hazards/:id',
       { schema: { tags: ['Safety'], params: IdParams }, ...perm('SAFETY_HAZARD_READ', atHazard) },
       async (req) =>
         service.getHazard(actorOf(req), companyIdOf(req), (req.params as { id: string }).id),
+    );
+
+    app.get(
+      '/safety/hazards/:id/lifecycle',
+      {
+        schema: {
+          tags: ['Safety'],
+          description:
+            'Full hazard lifecycle state, allowedActions for the caller, and enriched timeline events.',
+          params: IdParams,
+        },
+        ...perm('SAFETY_HAZARD_READ', atHazard),
+      },
+      async (req) =>
+        service.getHazardLifecycle(
+          actorOf(req),
+          companyIdOf(req),
+          (req.params as { id: string }).id,
+        ),
     );
 
     app.patch(

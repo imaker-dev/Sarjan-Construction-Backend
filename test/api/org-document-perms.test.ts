@@ -78,6 +78,14 @@ describe('project document route gates use DOCUMENT_* keys at PROJECT scope', ()
     });
   });
 
+  it('GET download → DOCUMENT_READ @ PROJECT', async () => {
+    await call('GET', `/api/v1/org/projects/${pid}/documents/${pid}/download`);
+    expect(last()).toEqual({
+      key: 'DOCUMENT_READ',
+      target: { scopeType: 'PROJECT', scopeId: pid, companyId: 'c1' },
+    });
+  });
+
   it('single read → ORG_PROJECT_READ @ PROJECT (PD/PI covered)', async () => {
     await call('GET', `/api/v1/org/projects/${pid}`);
     expect(last()).toEqual({
@@ -114,6 +122,14 @@ describe('site document route gates use DOCUMENT_* keys at SITE scope', () => {
     await call('PATCH', `/api/v1/org/sites/${sid}/documents/l1`, { title: 'x' });
     expect(last()).toEqual({
       key: 'DOCUMENT_LINK',
+      target: { scopeType: 'SITE', scopeId: sid, companyId: 'c1' },
+    });
+  });
+
+  it('GET download → DOCUMENT_READ @ SITE', async () => {
+    await call('GET', `/api/v1/org/sites/${sid}/documents/${sid}/download`);
+    expect(last()).toEqual({
+      key: 'DOCUMENT_READ',
       target: { scopeType: 'SITE', scopeId: sid, companyId: 'c1' },
     });
   });
