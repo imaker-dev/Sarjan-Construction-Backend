@@ -243,7 +243,72 @@ function fakeUow(db: HazardDb, opts: { audienceDeptIds?: string[] } = {}): Safet
         db.events.push(evt);
         return evt;
       },
-      list: async (_c, hazardId) => db.events.filter((e) => e.hazardId === hazardId),
+      list: async (_c, hazardId) =>
+        db.events
+          .filter((e) => e.hazardId === hazardId)
+          .map((e) => ({
+            ...e,
+            actor: {
+              principalId: e.actorPrincipalId,
+              employeeId: null,
+              employeeCode: null,
+              displayName: null,
+            },
+            assignee: null,
+          })),
+      listAll: async (_c, filter) => {
+        const visibleHazardIds = new Set(
+          [...db.hazards.values()]
+            .filter((h) => {
+              if (filter.siteId && h.siteId !== filter.siteId) return false;
+              if (filter.projectId && h.projectId !== filter.projectId) return false;
+              if (filter.privilegedReader === false) {
+                const ok =
+                  h.audienceMode === 'SITE' ||
+                  h.reportedByPrincipalId === filter.visibleForPrincipalId ||
+                  (filter.visibleForEmployeeId &&
+                    (db.targets.get(h.id)?.has(filter.visibleForEmployeeId) ||
+                      h.assignedToEmployeeId === filter.visibleForEmployeeId));
+                if (!ok) return false;
+              }
+              return true;
+            })
+            .map((h) => h.id),
+        );
+        const items = db.events
+          .filter(
+            (e) =>
+              visibleHazardIds.has(e.hazardId) &&
+              (!filter.hazardId || e.hazardId === filter.hazardId) &&
+              (!filter.eventType || e.type === filter.eventType),
+          )
+          .slice(0, filter.limit)
+          .map((e) => {
+            const h = db.hazards.get(e.hazardId);
+            return {
+              ...e,
+              actor: {
+                principalId: e.actorPrincipalId,
+                employeeId: null,
+                employeeCode: null,
+                displayName: null,
+              },
+              assignee: null,
+              hazard: h
+                ? {
+                    id: h.id,
+                    code: h.code,
+                    title: h.title,
+                    status: h.status,
+                    severity: h.severity,
+                    siteId: h.siteId,
+                    projectId: h.projectId,
+                  }
+                : null,
+            };
+          });
+        return { items, nextCursor: null };
+      },
     },
     departments: {
       findById: async (_c, id) =>
@@ -1322,6 +1387,76 @@ describe('safety hazard routes — Safety reviewer authority (Slice 3)', () => {
       });
       expect(res.statusCode).toBe(403);
       expect(res.json<{ error: { code: string } }>().error.code).toBe('OPERATION_NOT_ASSIGNED');
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('GET /safety/hazards/lifecycle and GET /safety/hazards/:id/lifecycle return visibility-gated lifecycle data', async () => {
+    const db = emptyDb([
+      row({ id: HAZARD_ID, status: 'OPEN', reportedByPrincipalId: ACTOR_ID }),
+      row({
+        id: '00000000-0000-4000-8000-000000000777',
+        audienceMode: 'EMPLOYEES',
+        reportedByPrincipalId: 'other-principal',
+      }),
+    ]);
+    db.events.push(
+      {
+        id: '00000000-0000-4000-8000-000000000e01',
+        companyId: CID,
+        hazardId: HAZARD_ID,
+        type: 'REPORTED',
+        actorPrincipalId: ACTOR_ID,
+        payload: { audienceMode: 'SITE' },
+        createdAt: new Date(),
+      },
+      {
+        id: '00000000-0000-4000-8000-000000000e02',
+        companyId: CID,
+        hazardId: '00000000-0000-4000-8000-000000000777',
+        type: 'REPORTED',
+        actorPrincipalId: 'other-principal',
+        payload: { audienceMode: 'EMPLOYEES' },
+        createdAt: new Date(),
+      },
+    );
+    const { app, auth } = await makeApp(db, {
+      perms: new Set(['SAFETY_HAZARD_READ']),
+      ops: ['SAFETY_HAZARD_RESPOND'],
+    });
+    try {
+      const feed = await app.inject({
+        method: 'GET',
+        url: '/api/v1/safety/hazards/lifecycle',
+        headers: auth,
+      });
+      expect(feed.statusCode).toBe(200);
+      const feedBody = feed.json<{ items: Array<{ hazardId: string }> }>();
+      expect(feedBody.items).toHaveLength(1);
+      expect(feedBody.items[0]?.hazardId).toBe(HAZARD_ID);
+
+      const detail = await app.inject({
+        method: 'GET',
+        url: `/api/v1/safety/hazards/${HAZARD_ID}/lifecycle`,
+        headers: auth,
+      });
+      expect(detail.statusCode).toBe(200);
+      const detailBody = detail.json<{
+        hazard: { id: string };
+        allowedActions: string[];
+        events: unknown[];
+      }>();
+      expect(detailBody.hazard.id).toBe(HAZARD_ID);
+      expect(detailBody.allowedActions).toEqual(expect.arrayContaining(['EDIT', 'ACCEPT']));
+      expect(detailBody.events).toHaveLength(1);
+
+      const hidden = await app.inject({
+        method: 'GET',
+        url: '/api/v1/safety/hazards/00000000-0000-4000-8000-000000000777/lifecycle',
+        headers: auth,
+      });
+      expect(hidden.statusCode).toBe(404);
     } finally {
       await app.close();
     }

@@ -3,6 +3,8 @@ import { resolveSequenceCode } from '../sequence/service.js';
 import type {
   CreateCapaRecord,
   CreateHazardRecord,
+  EnrichedHazardEvent,
+  HazardLifecycleFilter,
   SafetyHazardEvent,
   CreateIncidentRecord,
   CreateInspectionRecord,
@@ -254,6 +256,88 @@ async function enrichHazards(
       audienceDepartment:
         r.audienceDepartmentId !== null ? (deptMap.get(r.audienceDepartmentId) ?? null) : null,
     } as unknown as SafetyHazard;
+  });
+}
+
+async function enrichHazardEvents(
+  tx: Prisma.TransactionClient,
+  companyId: string,
+  rows: SafetyHazardEvent[],
+  includeHazard: boolean,
+): Promise<EnrichedHazardEvent[]> {
+  if (rows.length === 0) return [];
+  const principalIds = new Set<string>();
+  const empIds = new Set<string>();
+  const hazardIds = new Set<string>();
+  for (const r of rows) {
+    if (r.actorPrincipalId !== null) principalIds.add(r.actorPrincipalId);
+    const assigneeId =
+      typeof r.payload?.assigneeEmployeeId === 'string'
+        ? r.payload.assigneeEmployeeId
+        : typeof r.payload?.priorAssigneeEmployeeId === 'string'
+          ? r.payload.priorAssigneeEmployeeId
+          : null;
+    if (assigneeId !== null) empIds.add(assigneeId);
+    if (includeHazard) hazardIds.add(r.hazardId);
+  }
+  const [actorEmps, targetEmps, hazards] = await Promise.all([
+    principalIds.size > 0
+      ? tx.employee.findMany({
+          where: { companyId, principalId: { in: [...principalIds] } },
+          select: { id: true, principalId: true, employeeCode: true, displayName: true },
+        })
+      : Promise.resolve([]),
+    empIds.size > 0
+      ? tx.employee.findMany({
+          where: { companyId, id: { in: [...empIds] } },
+          select: { id: true, employeeCode: true, displayName: true },
+        })
+      : Promise.resolve([]),
+    includeHazard && hazardIds.size > 0
+      ? tx.safetyHazard.findMany({
+          where: { companyId, id: { in: [...hazardIds] } },
+          select: {
+            id: true,
+            code: true,
+            title: true,
+            status: true,
+            severity: true,
+            siteId: true,
+            projectId: true,
+          },
+        })
+      : Promise.resolve([]),
+  ]);
+  const actorMap = new Map(actorEmps.map((e) => [e.principalId!, e]));
+  const empMap = new Map(targetEmps.map((e) => [e.id, e]));
+  const hazardMap = new Map(hazards.map((h) => [h.id, h]));
+
+  return rows.map((r) => {
+    const actorEmp = r.actorPrincipalId !== null ? actorMap.get(r.actorPrincipalId) : undefined;
+    const assigneeId =
+      typeof r.payload?.assigneeEmployeeId === 'string'
+        ? r.payload.assigneeEmployeeId
+        : typeof r.payload?.priorAssigneeEmployeeId === 'string'
+          ? r.payload.priorAssigneeEmployeeId
+          : null;
+    const assigneeEmp = assigneeId !== null ? empMap.get(assigneeId) : undefined;
+    return {
+      ...r,
+      actor: {
+        principalId: r.actorPrincipalId,
+        employeeId: actorEmp?.id ?? null,
+        employeeCode: actorEmp?.employeeCode ?? null,
+        displayName: actorEmp?.displayName ?? null,
+      },
+      assignee: assigneeEmp
+        ? {
+            employeeId: assigneeEmp.id,
+            employeeCode: assigneeEmp.employeeCode,
+            displayName: assigneeEmp.displayName,
+          }
+        : null,
+      ...(includeHazard ? { hazard: hazardMap.get(r.hazardId) ?? null } : {}),
+    };
   });
 }
 
@@ -606,7 +690,52 @@ export function makeSafetyRepos(
           orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
           take: 500,
         });
-        return rows as unknown as SafetyHazardEvent[];
+        return enrichHazardEvents(tx, companyId, rows as unknown as SafetyHazardEvent[], false);
+      },
+      listAll: async (companyId, filter: HazardLifecycleFilter) => {
+        const hazardWhere = buildScopeWhere(companyId, {
+          ...(filter.siteId !== undefined ? { siteId: filter.siteId } : {}),
+          ...(filter.projectId !== undefined ? { projectId: filter.projectId } : {}),
+          ...(filter.allowedProjectIds !== undefined
+            ? { allowedProjectIds: filter.allowedProjectIds }
+            : {}),
+          ...(filter.allowedSiteIds !== undefined
+            ? { allowedSiteIds: filter.allowedSiteIds }
+            : {}),
+          ...(filter.privilegedReader !== undefined
+            ? { privilegedReader: filter.privilegedReader }
+            : {}),
+          ...(filter.visibleForPrincipalId !== undefined
+            ? { visibleForPrincipalId: filter.visibleForPrincipalId }
+            : {}),
+          ...(filter.visibleForEmployeeId !== undefined
+            ? { visibleForEmployeeId: filter.visibleForEmployeeId }
+            : {}),
+          ...(filter.visibleAudienceDeptIds !== undefined
+            ? { visibleAudienceDeptIds: filter.visibleAudienceDeptIds }
+            : {}),
+          limit: filter.limit,
+        });
+        const createdAtFilter: Record<string, Date> = {};
+        if (filter.from !== undefined) createdAtFilter.gte = filter.from;
+        if (filter.to !== undefined) createdAtFilter.lte = filter.to;
+        const rows = await tx.safetyHazardEvent.findMany({
+          where: {
+            companyId,
+            ...(filter.hazardId !== undefined ? { hazardId: filter.hazardId } : {}),
+            ...(filter.eventType !== undefined ? { type: filter.eventType } : {}),
+            ...(Object.keys(createdAtFilter).length > 0 ? { createdAt: createdAtFilter } : {}),
+            hazard: hazardWhere,
+          },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          take: filter.limit + 1,
+          ...(filter.cursor !== undefined ? { cursor: { id: filter.cursor }, skip: 1 } : {}),
+        });
+        const page = paginate(rows as unknown as SafetyHazardEvent[], filter.limit);
+        return {
+          ...page,
+          items: await enrichHazardEvents(tx, companyId, page.items, true),
+        };
       },
     },
     departments: {
@@ -940,6 +1069,88 @@ export function makeSafetyRepos(
         });
         if (res.count === 0) return null;
         return tx.safetyRecord.findFirst({ where: { id, companyId } });
+      },
+      calendarData: async (companyId, filter) => {
+        const limit = Math.min(Math.max(filter.limit, 1), 100);
+        const searchTrimmed = filter.search?.trim();
+        const site = await tx.site.findFirst({
+          where: { id: filter.siteId, companyId },
+          select: { timezone: true },
+        });
+        const emps = await tx.employee.findMany({
+          where: {
+            companyId,
+            status: 'ACTIVE',
+            ...(filter.employeeId !== undefined ? { id: filter.employeeId } : {}),
+            memberships: {
+              some: {
+                companyId,
+                endedAt: null,
+                department: { companyId, siteId: filter.siteId, status: 'ACTIVE' },
+              },
+            },
+            labourEngagements: { none: { companyId } },
+            ...(searchTrimmed
+              ? {
+                  OR: [
+                    { displayName: { contains: searchTrimmed, mode: 'insensitive' as const } },
+                    { employeeCode: { contains: searchTrimmed, mode: 'insensitive' as const } },
+                  ],
+                }
+              : {}),
+          },
+          select: {
+            id: true,
+            employeeCode: true,
+            displayName: true,
+            designation: true,
+            joiningDate: true,
+          },
+          orderBy: { id: 'asc' },
+          take: limit + 1,
+          ...(filter.cursor !== undefined ? { cursor: { id: filter.cursor }, skip: 1 } : {}),
+        });
+        const hasMore = emps.length > limit;
+        const pageEmps = hasMore ? emps.slice(0, limit) : emps;
+        const nextCursor = hasMore ? (pageEmps[pageEmps.length - 1]?.id ?? null) : null;
+        const empIds = pageEmps.map((e) => e.id);
+        const records =
+          empIds.length === 0
+            ? []
+            : await tx.safetyRecord.findMany({
+                where: {
+                  companyId,
+                  siteId: filter.siteId,
+                  submittedByEmployeeId: { in: empIds },
+                  workDate: {
+                    gte: new Date(filter.monthStart + 'T00:00:00.000Z'),
+                    lte: new Date(filter.monthEnd + 'T00:00:00.000Z'),
+                  },
+                  ...(filter.recordTypeId !== undefined
+                    ? { recordTypeId: filter.recordTypeId }
+                    : {}),
+                },
+                select: {
+                  id: true,
+                  submittedByEmployeeId: true,
+                  workDate: true,
+                  status: true,
+                  _count: { select: { documents: true } },
+                },
+                orderBy: [{ workDate: 'asc' }, { updatedAt: 'desc' }],
+              });
+        return {
+          timezone: site?.timezone ?? 'Asia/Kolkata',
+          employees: pageEmps,
+          nextCursor,
+          records: records.map((r) => ({
+            id: r.id,
+            submittedByEmployeeId: r.submittedByEmployeeId,
+            workDate: r.workDate,
+            status: r.status,
+            documentCount: r._count.documents,
+          })),
+        };
       },
     },
     recordTargets: {

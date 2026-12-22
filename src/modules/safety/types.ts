@@ -123,6 +123,68 @@ export interface SafetyHazardEvent {
   createdAt: Date;
 }
 
+export type HazardLifecycleAction =
+  | 'EDIT'
+  | 'ACCEPT'
+  | 'ASSIGN'
+  | 'PROGRESS'
+  | 'SUBMIT_RESOLUTION'
+  | 'VERIFY_RETURN'
+  | 'VERIFY_CLOSE'
+  | 'REOPEN';
+
+export interface HazardEventActorRef {
+  principalId: string | null;
+  employeeId: string | null;
+  employeeCode: string | null;
+  displayName: string | null;
+}
+
+export interface HazardEventEmployeeRef {
+  employeeId: string;
+  employeeCode: string;
+  displayName: string;
+}
+
+export interface HazardSummaryRef {
+  id: string;
+  code: string | null;
+  title: string;
+  status: SafetyHazardStatus;
+  severity: SafetySeverity;
+  siteId: string;
+  projectId: string;
+}
+
+export interface EnrichedHazardEvent extends SafetyHazardEvent {
+  actor: HazardEventActorRef;
+  assignee: HazardEventEmployeeRef | null;
+  hazard?: HazardSummaryRef | null;
+}
+
+export interface HazardLifecycleDetail {
+  hazard: SafetyHazard;
+  allowedActions: HazardLifecycleAction[];
+  events: EnrichedHazardEvent[];
+}
+
+export interface HazardLifecycleFilter {
+  siteId?: string;
+  projectId?: string;
+  hazardId?: string;
+  eventType?: SafetyHazardEventType;
+  from?: Date;
+  to?: Date;
+  allowedProjectIds?: readonly string[];
+  allowedSiteIds?: readonly string[];
+  privilegedReader?: boolean;
+  visibleForPrincipalId?: string;
+  visibleForEmployeeId?: string | null;
+  visibleAudienceDeptIds?: readonly string[];
+  cursor?: string;
+  limit: number;
+}
+
 export interface CreateHazardRecord {
   companyId: string;
   projectId: string;
@@ -305,7 +367,11 @@ export interface SafetyRepos {
       actorPrincipalId: string | null;
       payload: Record<string, unknown>;
     }): Promise<SafetyHazardEvent>;
-    list(companyId: string, hazardId: string): Promise<SafetyHazardEvent[]>;
+    list(companyId: string, hazardId: string): Promise<EnrichedHazardEvent[]>;
+    listAll?(
+      companyId: string,
+      filter: HazardLifecycleFilter,
+    ): Promise<SafetyPage<EnrichedHazardEvent>>;
   };
   departments: {
     /** Same-company dept row (status + site for boundary validation). */
@@ -648,6 +714,36 @@ export interface SafetyRecordReposExtension {
       from: readonly string[],
       data: Record<string, unknown>,
     ): Promise<SafetyRecord | null>;
+    calendarData?(
+      companyId: string,
+      filter: {
+        siteId: string;
+        monthStart: string;
+        monthEnd: string;
+        recordTypeId?: string;
+        employeeId?: string;
+        search?: string;
+        cursor?: string;
+        limit: number;
+      },
+    ): Promise<{
+      timezone: string;
+      employees: {
+        id: string;
+        employeeCode: string;
+        displayName: string;
+        designation: string | null;
+        joiningDate: Date | null;
+      }[];
+      nextCursor: string | null;
+      records: {
+        id: string;
+        submittedByEmployeeId: string | null;
+        workDate: Date;
+        status: string;
+        documentCount: number;
+      }[];
+    }>;
   };
   recordTargets: {
     replaceForRecord(companyId: string, recordId: string, employeeIds: string[]): Promise<void>;
@@ -705,4 +801,45 @@ export type SafetyRecordServiceRepos = Pick<
 
 export interface SafetyRecordUnitOfWork {
   run<T>(fn: (repos: SafetyRecordServiceRepos) => Promise<T>): Promise<T>;
+}
+
+export type RecordCalendarDayStatus =
+  | 'ACCEPTED'
+  | 'UNDER_REVIEW'
+  | 'SUBMITTED'
+  | 'RETURNED'
+  | 'DRAFT'
+  | 'MISSING';
+
+export interface RecordCalendarDayCell {
+  status: RecordCalendarDayStatus;
+  recordCount: number;
+  documentCount: number;
+  latestRecordId: string | null;
+}
+
+export interface RecordCalendarRow {
+  employeeId: string;
+  employeeCode: string;
+  displayName: string;
+  designation: string | null;
+  days: Record<string, RecordCalendarDayCell | null>;
+  totals: {
+    submitted: number;
+    accepted: number;
+    underReview: number;
+    returned: number;
+    draft: number;
+    missing: number;
+    documents: number;
+  };
+}
+
+export interface RecordCalendarResponse {
+  siteId: string;
+  month: string;
+  daysInMonth: number;
+  timezone: string;
+  items: RecordCalendarRow[];
+  nextCursor: string | null;
 }

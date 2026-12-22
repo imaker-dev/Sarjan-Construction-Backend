@@ -17,6 +17,41 @@ import type { OrgNodeStatus, ProjectStatus } from '@prisma/client';
 import { VersionConflictError, mapOrgWriteError } from './errors.js';
 import type { AuditRecord, InitialBudgetLineInput } from './types.js';
 
+function withDocMeta<
+  T extends {
+    document?: {
+      originalFileName: string;
+      contentType: string | null;
+      sizeBytes: number | null;
+    } | null;
+  },
+>(
+  row: T,
+): Omit<T, 'document'> & {
+  fileName?: string;
+  contentType?: string | null;
+  sizeBytes?: number | null;
+} {
+  const { document, ...rest } = row;
+  if (!document) return rest;
+  return {
+    ...rest,
+    fileName: document.originalFileName,
+    contentType: document.contentType,
+    sizeBytes: document.sizeBytes,
+  };
+}
+
+const DOC_META_INCLUDE = {
+  document: {
+    select: {
+      originalFileName: true,
+      contentType: true,
+      sizeBytes: true,
+    },
+  },
+} as const;
+
 // ---------------------------------------------------------------------------
 // Repository contracts. Every query is scope-first: scope predicates are part
 // of the database query, never post-filtered.
@@ -410,48 +445,80 @@ export function makeOrgRepos(tx: Tx): OrgRepos {
     projectDocuments: {
       create: async (companyId, projectId, data) => {
         try {
-          return await tx.projectDocument.create({
+          const row = await tx.projectDocument.create({
             data: { ...data, companyId, projectId } as Prisma.ProjectDocumentUncheckedCreateInput,
+            include: DOC_META_INCLUDE,
           });
+          return withDocMeta(row) as unknown as ProjectDocument;
         } catch (error) {
           mapOrgWriteError(error, 'PROJECT_DOCUMENT');
         }
       },
-      list: (companyId, projectId) =>
-        tx.projectDocument.findMany({ where: { companyId, projectId }, orderBy: { id: 'asc' } }),
-      findById: (companyId, id) => tx.projectDocument.findFirst({ where: { id, companyId } }),
-      update: (companyId, id, data, expectedVersion) =>
-        scopedUpdate(
+      list: async (companyId, projectId) => {
+        const rows = await tx.projectDocument.findMany({
+          where: { companyId, projectId },
+          include: DOC_META_INCLUDE,
+          orderBy: { id: 'asc' },
+        });
+        return rows.map((r) => withDocMeta(r) as unknown as ProjectDocument);
+      },
+      findById: async (companyId, id) => {
+        const row = await tx.projectDocument.findFirst({
+          where: { id, companyId },
+          include: DOC_META_INCLUDE,
+        });
+        return row ? (withDocMeta(row) as unknown as ProjectDocument) : null;
+      },
+      update: async (companyId, id, data, expectedVersion) => {
+        const row = await scopedUpdate(
           'PROJECT_DOCUMENT',
           { id, companyId },
           data,
           expectedVersion,
           (args) => tx.projectDocument.updateMany(args),
-          () => tx.projectDocument.findFirst({ where: { id, companyId } }),
-        ),
+          () => tx.projectDocument.findFirst({ where: { id, companyId }, include: DOC_META_INCLUDE }),
+        );
+        return withDocMeta(row) as unknown as ProjectDocument;
+      },
     },
     siteDocuments: {
       create: async (companyId, siteId, data) => {
         try {
-          return await tx.siteDocument.create({
+          const row = await tx.siteDocument.create({
             data: { ...data, companyId, siteId } as Prisma.SiteDocumentUncheckedCreateInput,
+            include: DOC_META_INCLUDE,
           });
+          return withDocMeta(row) as unknown as SiteDocument;
         } catch (error) {
           mapOrgWriteError(error, 'SITE_DOCUMENT');
         }
       },
-      list: (companyId, siteId) =>
-        tx.siteDocument.findMany({ where: { companyId, siteId }, orderBy: { id: 'asc' } }),
-      findById: (companyId, id) => tx.siteDocument.findFirst({ where: { id, companyId } }),
-      update: (companyId, id, data, expectedVersion) =>
-        scopedUpdate(
+      list: async (companyId, siteId) => {
+        const rows = await tx.siteDocument.findMany({
+          where: { companyId, siteId },
+          include: DOC_META_INCLUDE,
+          orderBy: { id: 'asc' },
+        });
+        return rows.map((r) => withDocMeta(r) as unknown as SiteDocument);
+      },
+      findById: async (companyId, id) => {
+        const row = await tx.siteDocument.findFirst({
+          where: { id, companyId },
+          include: DOC_META_INCLUDE,
+        });
+        return row ? (withDocMeta(row) as unknown as SiteDocument) : null;
+      },
+      update: async (companyId, id, data, expectedVersion) => {
+        const row = await scopedUpdate(
           'SITE_DOCUMENT',
           { id, companyId },
           data,
           expectedVersion,
           (args) => tx.siteDocument.updateMany(args),
-          () => tx.siteDocument.findFirst({ where: { id, companyId } }),
-        ),
+          () => tx.siteDocument.findFirst({ where: { id, companyId }, include: DOC_META_INCLUDE }),
+        );
+        return withDocMeta(row) as unknown as SiteDocument;
+      },
     },
     approvals: {
       create: async (companyId, projectId, data) => {

@@ -216,6 +216,7 @@ function makeStubUow(overrides: Partial<SafetyRepos> = {}): SafetyUnitOfWork {
         ...d,
       }),
       list: async () => [],
+      listAll: async () => ({ items: [], nextCursor: null }),
     },
     departments: {
       findById: async () => null,
@@ -1503,5 +1504,52 @@ describe('hazard notification fanout (Slice 3)', () => {
     expect(detail.resolutionDocumentUrls).toEqual([
       `https://api.example.com/api/v1/media/doc-2?companyId=${COMPANY_ID}&sig=ok`,
     ]);
+  });
+
+  it('getHazardLifecycle returns hazard, allowedActions for caller, and events', async () => {
+    const svc = new SafetyService(
+      makeStubUow({
+        ...hazardWith({ status: 'OPEN', reportedByPrincipalId: ACTOR_ID }),
+        access: scopedAccess(),
+      }),
+      async () => ['SAFETY_HAZARD_REPORT', 'SAFETY_HAZARD_RESPOND', 'SAFETY_HAZARD_REVIEW'],
+    );
+    const lifecycle = await svc.getHazardLifecycle(actor, COMPANY_ID, HAZARD_ID);
+    expect(lifecycle.hazard.id).toBe(HAZARD_ID);
+    expect(lifecycle.allowedActions).toEqual(expect.arrayContaining(['EDIT', 'ACCEPT', 'ASSIGN']));
+    expect(lifecycle.events).toEqual([]);
+  });
+
+  it('listAllHazardLifecycle scopes events by actor boundary and audience', async () => {
+    let capturedFilter: Record<string, unknown> | undefined;
+    const baseUow = makeStubUow({
+      ...hazardWith({}),
+      access: scopedAccess(),
+    });
+    const svc = new SafetyService(
+      {
+        run: (fn) =>
+          baseUow.run((repos) =>
+            fn({
+              ...repos,
+              hazardEvents: {
+                ...repos.hazardEvents,
+                listAll: async (_c, f) => {
+                  capturedFilter = f as unknown as Record<string, unknown>;
+                  return { items: [], nextCursor: null };
+                },
+              },
+            }),
+          ),
+      },
+      async () => ['SAFETY_HAZARD_REPORT'],
+    );
+    const out = await svc.listAllHazardLifecycle(actor, COMPANY_ID, {
+      siteId: SITE_A,
+      limit: 20,
+    });
+    expect(out.items).toEqual([]);
+    expect(capturedFilter?.privilegedReader).toBe(false);
+    expect(capturedFilter?.allowedSiteIds).toEqual([SITE_A]);
   });
 });

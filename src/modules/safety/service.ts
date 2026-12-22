@@ -47,6 +47,11 @@ import {
   OP_SAFETY_INSPECTION_VIEW,
   OP_SAFETY_NEAR_MISS_REPORT,
   OP_SAFETY_REPORT_VIEW,
+  type EnrichedHazardEvent,
+  type HazardAudienceSpec,
+  type HazardLifecycleAction,
+  type HazardLifecycleDetail,
+  type HazardLifecycleFilter,
   type SafetyCapaStatus,
   type SafetyCorrectiveAction,
   type SafetyHazard,
@@ -57,7 +62,6 @@ import {
   type SafetyInspection,
   type SafetyInspectionItemResult,
   type SafetyInspectionWithItems,
-  type HazardAudienceSpec,
   type SafetyListFilter,
   type SafetyPage,
   type SafetyRepos,
@@ -942,7 +946,7 @@ export class SafetyService {
     actor: ActorContext,
     companyId: string,
     id: string,
-  ): Promise<SafetyHazardEvent[]> {
+  ): Promise<EnrichedHazardEvent[]> {
     return this.uow.run(async (repos) => {
       const { employeeId, isOwner } = await this.resolveReadActor(repos, actor, companyId);
       const hazard = await repos.hazards.findById(companyId, id);
@@ -950,6 +954,142 @@ export class SafetyService {
       await this.assertHazardVisible(repos, actor, companyId, hazard, employeeId, isOwner);
       return repos.hazardEvents.list(companyId, id);
     });
+  }
+
+  async listAllHazardLifecycle(
+    actor: ActorContext,
+    companyId: string,
+    filter: HazardLifecycleFilter,
+  ): Promise<SafetyPage<EnrichedHazardEvent>> {
+    return this.uow.run(async (repos) => {
+      const { employeeId, isOwner } = await this.resolveReadActor(repos, actor, companyId);
+      const boundary = await this.getActorBoundary(repos, actor, companyId, employeeId, isOwner);
+      if (
+        !boundary.unrestricted &&
+        boundary.projectIds.length === 0 &&
+        boundary.siteIds.length === 0
+      ) {
+        return { items: [], nextCursor: null };
+      }
+      const vis = await this.hazardVisibility(repos, actor, companyId, employeeId, isOwner);
+      if (repos.hazardEvents.listAll === undefined) {
+        return { items: [], nextCursor: null };
+      }
+      return repos.hazardEvents.listAll(companyId, {
+        ...filter,
+        ...(boundary.unrestricted
+          ? {}
+          : { allowedProjectIds: boundary.projectIds, allowedSiteIds: boundary.siteIds }),
+        privilegedReader: isOwner || vis.privileged,
+        visibleForPrincipalId: actor.actorId,
+        visibleForEmployeeId: employeeId,
+        visibleAudienceDeptIds: vis.audienceDeptIds,
+      });
+    });
+  }
+
+  async getHazardLifecycle(
+    actor: ActorContext,
+    companyId: string,
+    id: string,
+  ): Promise<HazardLifecycleDetail> {
+    return this.uow.run(async (repos) => {
+      const { employeeId, isOwner } = await this.resolveReadActor(repos, actor, companyId);
+      const hazard = await repos.hazards.findById(companyId, id);
+      if (hazard === null) throw new SafetyEntityNotFoundError('Hazard');
+      await this.assertHazardVisible(repos, actor, companyId, hazard, employeeId, isOwner);
+      const [events, allowedActions] = await Promise.all([
+        repos.hazardEvents.list(companyId, id),
+        this.computeAllowedHazardActions(repos, actor, companyId, hazard, employeeId, isOwner),
+      ]);
+      return {
+        hazard: this.withHazardUrls(hazard),
+        allowedActions,
+        events,
+      };
+    });
+  }
+
+  private async computeAllowedHazardActions(
+    repos: SafetyRepos,
+    actor: ActorContext,
+    companyId: string,
+    hazard: SafetyHazard,
+    employeeId: string | null,
+    isOwner: boolean,
+  ): Promise<HazardLifecycleAction[]> {
+    const actions: HazardLifecycleAction[] = [];
+    const [ops, isLeadership] = await Promise.all([
+      employeeId !== null ? this.resolveOperations(companyId, employeeId) : Promise.resolve([]),
+      isOwner
+        ? Promise.resolve(true)
+        : repos.access.hasRoleAssignment(companyId, actor.actorId, LEADERSHIP_KEYS, new Date()),
+    ]);
+    const hasOp = (key: string) => isOwner || ops.includes(key);
+    const canAssign = isOwner || isLeadership || ops.includes(OP_SAFETY_HAZARD_REVIEW);
+    const isAssignee = employeeId !== null && hazard.assignedToEmployeeId === employeeId;
+
+    let responderEligible = false;
+    if (employeeId !== null && (isOwner || ops.includes(OP_SAFETY_HAZARD_RESPOND))) {
+      const bound = await repos.employees.filterSiteBoundIds(companyId, hazard.siteId, [employeeId]);
+      if (bound.has(employeeId)) {
+        if (hazard.audienceMode === 'DEPARTMENT' && hazard.audienceDepartmentId !== null) {
+          const deptIds = await repos.departments.listMemberDepartmentIds(companyId, employeeId);
+          responderEligible = deptIds.includes(hazard.audienceDepartmentId);
+        } else if (hazard.audienceMode === 'EMPLOYEES') {
+          const targets = await repos.hazardTargets.employeeIsTarget(companyId, employeeId, [
+            hazard.id,
+          ]);
+          responderEligible = targets.has(hazard.id);
+        } else {
+          responderEligible = true;
+        }
+      }
+    }
+
+    if (
+      hazard.status === 'OPEN' &&
+      (hazard.reportedByPrincipalId === actor.actorId || hasOp(OP_SAFETY_HAZARD_REVIEW))
+    ) {
+      actions.push('EDIT');
+    }
+    if (hazard.status === 'OPEN' && hazard.assignedToEmployeeId === null && responderEligible) {
+      actions.push('ACCEPT');
+    }
+    if (
+      ['OPEN', 'ACCEPTED', 'IN_PROGRESS', 'RETURNED'].includes(hazard.status) &&
+      canAssign
+    ) {
+      actions.push('ASSIGN');
+    }
+    if (
+      ['ACCEPTED', 'IN_PROGRESS', 'RETURNED'].includes(hazard.status) &&
+      isAssignee &&
+      hasOp(OP_SAFETY_HAZARD_RESPOND)
+    ) {
+      actions.push('PROGRESS');
+    }
+    if (
+      hazard.status === 'IN_PROGRESS' &&
+      isAssignee &&
+      hasOp(OP_SAFETY_HAZARD_RESPOND)
+    ) {
+      actions.push('SUBMIT_RESOLUTION');
+    }
+    if (
+      hazard.status === 'RESOLUTION_SUBMITTED' &&
+      hasOp(OP_SAFETY_HAZARD_REVIEW) &&
+      (isOwner || hazard.resolutionSubmittedByPrincipalId !== actor.actorId)
+    ) {
+      actions.push('VERIFY_RETURN');
+      if (hasOp(OP_SAFETY_HAZARD_CLOSE)) {
+        actions.push('VERIFY_CLOSE');
+      }
+    }
+    if (hazard.status === 'CLOSED' && hasOp(OP_SAFETY_HAZARD_REOPEN)) {
+      actions.push('REOPEN');
+    }
+    return actions;
   }
 
   /** Evidence download — gated by hazard visibility, then delegated to the

@@ -449,12 +449,16 @@ const atCompany = (request: FastifyRequest): ScopeTarget => {
 const atProject = (request: FastifyRequest): ScopeTarget => ({
   companyId: companyIdOf(request),
   scopeType: 'PROJECT',
-  scopeId: (request.params as { id?: string }).id ?? '',
+  scopeId: (request.params as { projectId?: string; id?: string }).projectId ??
+    (request.params as { id?: string }).id ??
+    '',
 });
 const atSite = (request: FastifyRequest): ScopeTarget => ({
   companyId: companyIdOf(request),
   scopeType: 'SITE',
-  scopeId: (request.params as { id?: string }).id ?? '',
+  scopeId: (request.params as { siteId?: string; id?: string }).siteId ??
+    (request.params as { id?: string }).id ??
+    '',
 });
 const actorOf = (request: FastifyRequest): ActorContext => ({
   actorId: (request.principal as { actorId: string }).actorId,
@@ -462,6 +466,18 @@ const actorOf = (request: FastifyRequest): ActorContext => ({
   ...(request.principal?.correlationId !== undefined
     ? { correlationId: request.principal.correlationId }
     : {}),
+});
+
+const ProjectDocDownloadParams = Type.Object({
+  projectId: Type.String({ format: 'uuid' }),
+  linkId: Type.String({ format: 'uuid' }),
+});
+const SiteDocDownloadParams = Type.Object({
+  siteId: Type.String({ format: 'uuid' }),
+  linkId: Type.String({ format: 'uuid' }),
+});
+const DownloadQuery = Type.Object({
+  disposition: Type.Optional(Type.Union([Type.Literal('inline'), Type.Literal('attachment')])),
 });
 
 const PROJECT_DATE_KEYS = [
@@ -579,6 +595,35 @@ export function organizationRoutes(
             : await service.attachSiteDocument(actorOf(req), companyIdOf(req), ownerId, link);
         reply.status(201);
         return created;
+      };
+    /** Gated binary stream for Project / Site Register documents. */
+    const downloadRoute =
+      (owner: 'PROJECT' | 'SITE') =>
+      async (req: FastifyRequest, reply: import('fastify').FastifyReply) => {
+        if (deps?.documentService === undefined) {
+          throw new AppError(503, 'DOWNLOAD_UNAVAILABLE', 'document download is not configured');
+        }
+        const companyId = companyIdOf(req);
+        const ownerId = param(req, owner === 'PROJECT' ? 'projectId' : 'siteId');
+        const linkId = param(req, 'linkId');
+        const { disposition = 'attachment' } = req.query as {
+          disposition?: 'inline' | 'attachment';
+        };
+        const { documentId } =
+          owner === 'PROJECT'
+            ? await service.authorizeProjectDocumentDownload(
+                actorOf(req),
+                companyId,
+                ownerId,
+                linkId,
+              )
+            : await service.authorizeSiteDocumentDownload(actorOf(req), companyId, ownerId, linkId);
+        const got = await deps.documentService.getRawStream(companyId, documentId);
+        const safeName = got.fileName.replace(/["\r\n]/g, '_');
+        return reply
+          .header('content-type', got.contentType)
+          .header('content-disposition', `${disposition}; filename="${safeName}"`)
+          .send(got.stream);
       };
 
     // -------------------------------------------------------------- company
@@ -857,6 +902,14 @@ export function organizationRoutes(
     app.get('/org/projects/:id/documents', perm('DOCUMENT_READ', atProject), async (req) =>
       service.listProjectDocuments(companyIdOf(req), param(req, 'id')),
     );
+    app.get(
+      '/org/projects/:projectId/documents/:linkId/download',
+      {
+        schema: { params: ProjectDocDownloadParams, querystring: DownloadQuery },
+        ...perm('DOCUMENT_READ', atProject),
+      },
+      downloadRoute('PROJECT'),
+    );
     app.patch(
       '/org/projects/:id/documents/:linkId',
       { schema: { body: UpdateDocumentLinkBody }, ...perm('DOCUMENT_LINK', atProject) },
@@ -1042,6 +1095,14 @@ export function organizationRoutes(
     );
     app.get('/org/sites/:id/documents', perm('DOCUMENT_READ', atSite), async (req) =>
       service.listSiteDocuments(companyIdOf(req), param(req, 'id')),
+    );
+    app.get(
+      '/org/sites/:siteId/documents/:linkId/download',
+      {
+        schema: { params: SiteDocDownloadParams, querystring: DownloadQuery },
+        ...perm('DOCUMENT_READ', atSite),
+      },
+      downloadRoute('SITE'),
     );
     app.patch(
       '/org/sites/:id/documents/:linkId',

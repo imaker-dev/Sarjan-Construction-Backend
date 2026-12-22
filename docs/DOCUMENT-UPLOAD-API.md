@@ -167,8 +167,7 @@ GET /api/v1/org/projects/{projectId}/documents
 GET /api/v1/org/sites/{siteId}/documents
 ```
 
-`200` → array of link rows (same shape as 3.1), ordered by id. Requires
-`DOCUMENT_READ` at the scope.
+`200` → array of link rows (same shape as 3.1, plus `fileName`, `contentType`, and `sizeBytes` from the underlying `Document`), ordered by id. Requires `DOCUMENT_READ` at the scope.
 
 ### 3.4 Correct register metadata
 
@@ -191,10 +190,17 @@ PATCH /api/v1/org/sites/{siteId}/documents/{linkId}
 `200` → the updated link row. Note: this edits the **register entry only** —
 the underlying file bytes are immutable; a new revision is a new upload.
 
-> **Current limitation (honest):** register documents cannot yet be streamed
-> back through the API — no download endpoint exists for register links in
-> this version. The register is a controlled metadata catalogue; streaming
-> exists today for safety evidence and personnel documents (below).
+### 3.5 Download / stream register documents
+
+```
+GET /api/v1/org/projects/{projectId}/documents/{linkId}/download
+GET /api/v1/org/sites/{siteId}/documents/{linkId}/download
+```
+
+- **Query params:** `disposition` (`attachment` | `inline`, default `attachment`).
+- **Headers & Permission:** `Authorization: Bearer <token>`, `x-company-id: <companyUuid>`. Requires `DOCUMENT_READ` at the target `PROJECT` or `SITE` scope.
+- **Response (`200`):** Streams the raw binary directly through the API with the original `Content-Type` and `Content-Disposition: <disposition>; filename="<originalFileName>"`, and records a `DOCUMENT_DOWNLOADED` audit log entry.
+- **Guards:** Returns `404` for missing or out-of-scope project/site/link, and `422 DOCUMENT_NOT_AVAILABLE` if the underlying `Document` is not `AVAILABLE` (e.g., `QUARANTINED` or `UPLOADING`).
 
 ---
 
@@ -206,6 +212,19 @@ the register upload endpoint in §3.1; they then exist in the site register
 (typically `documentType: SITE_PHOTO` or `OTHER`), which is normal and expected.
 
 ### 4.1 Upload the evidence file (Safety mobile)
+
+Option A — **Common media upload** (recommended for hazard/mobile photos):
+
+```bash
+curl -X POST "$BASE/api/v1/media/upload" \
+  -H "Authorization: Bearer $TOKEN" -H "x-company-id: $COMPANY" \
+  -F "file=@housekeeping.jpg" \
+  -F "siteId=$SITE"
+```
+
+`201` → returns `{ "id": "…", "documentId": "…", "url": "https://…/api/v1/media/…", … }`. Use **`documentId`** in `documentIds` when reporting or resolving a hazard.
+
+Option B — **Site register upload** (adds the file to the site register too):
 
 ```bash
 curl -X POST "$BASE/api/v1/org/sites/$SITE/documents/upload" \
@@ -292,15 +311,17 @@ Everyone else gets a uniform `404`. Evidence attached to a revision you can
 no longer see is unreachable — access follows the _current_ organizational
 binding, and every stream is audit-logged (`DOCUMENT_DOWNLOADED`).
 
-### 4.5 Where evidence ids surface
+### 4.5 Where evidence ids & signed URLs surface
 
-- `GET /api/v1/safety/records/{id}` → detail incl. `documentIds`
+- `GET /api/v1/safety/records/{id}` → detail incl. `documentIds` (bytes require §4.4)
 - `GET /api/v1/safety/records/{id}/submissions` and `…/submissions/{n}` →
   the immutable evidence list frozen into each submission revision
-- `GET /api/v1/safety/hazards/{id}` → hazard evidence ids
+- `GET /api/v1/safety/hazards` & `GET /api/v1/safety/hazards/{id}` (plus all hazard `POST`/`PATCH` responses) →
+  - `documentIds` & `documentUrls` (direct HMAC-signed `/api/v1/media/{id}?…` URLs, 7-day TTL)
+  - `resolutionDocumentIds` & `resolutionDocumentUrls` (direct HMAC-signed URLs for resolution evidence)
+  - Enriched context: `audienceEmployeeIds`, `audienceEmployees`, `site`, `project`, `reportedByEmployee`, `assignedToEmployee`, `reportingDepartment`, and `audienceDepartment`
 
-These return **ids only** — bytes always require the streaming endpoints of
-§4.4 with their own independent authorization.
+Note: `GET /api/v1/safety/hazards/{hazardId}/documents/{documentId}` (§4.4) remains available if the client prefers bearer-authenticated streaming instead of `documentUrls` / `resolutionDocumentUrls`.
 
 ---
 
