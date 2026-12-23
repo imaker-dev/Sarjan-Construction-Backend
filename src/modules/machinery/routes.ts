@@ -4,6 +4,9 @@ import type { ScopeTarget } from '../access-control/service.js';
 import { UnauthorizedError } from '../../common/errors/app-error.js';
 import type { ActorContext } from '../organization/types.js';
 import type { MachinerySetupService } from './setup-service.js';
+import type { MachineryScopedCategoryService } from './scoped-category-service.js';
+import { strictBody } from '../../common/http/strict-body.js';
+import type { JsonSchemaNode } from '../../common/http/strict-body.js';
 import type { MachineService } from './machine-service.js';
 
 function companyIdOf(request: FastifyRequest): string {
@@ -26,9 +29,20 @@ const atCompany = (request: FastifyRequest): ScopeTarget => {
 // TypeBox schemas
 // ---------------------------------------------------------------------------
 const Uuid = Type.String({ format: 'uuid' });
-const DecimalString = Type.String({ pattern: '^[+-]?\\d+(\\.\\d+)?$', description: 'Decimal as a string — never a float' });
-const MoneyString = Type.String({ pattern: '^\\d+(\\.\\d{1,2})?$', description: 'Decimal amount with ≤2 fractional digits as a string; the currency field is mandatory alongside. Sarjan operates in INR — the actual transaction currency is recorded verbatim, never converted.' });
-const CurrencyCode = Type.String({ pattern: '^INR$', description: 'INR only in this milestone — multi-currency awaits a reviewed conversion policy. Deposit/mobilization/demobilization charges share the rental rate currency' });
+const DecimalString = Type.String({
+  pattern: '^[+-]?\\d+(\\.\\d+)?$',
+  description: 'Decimal as a string — never a float',
+});
+const MoneyString = Type.String({
+  pattern: '^\\d+(\\.\\d{1,2})?$',
+  description:
+    'Decimal amount with ≤2 fractional digits as a string; the currency field is mandatory alongside. Sarjan operates in INR — the actual transaction currency is recorded verbatim, never converted.',
+});
+const CurrencyCode = Type.String({
+  pattern: '^INR$',
+  description:
+    'INR only in this milestone — multi-currency awaits a reviewed conversion policy. Deposit/mobilization/demobilization charges share the rental rate currency',
+});
 const DateOnly = Type.String({ pattern: '^\\d{4}-\\d{2}-\\d{2}$' });
 
 const ProviderRoles = Type.Array(
@@ -91,7 +105,10 @@ const CreateCategory = Type.Object({
   key: Type.String({ minLength: 2, maxLength: 80 }),
   name: Type.String({ minLength: 1, maxLength: 200 }),
   description: Type.Optional(Type.String({ maxLength: 1000 })),
-  descriptor: Type.Any({ description: 'Validated category descriptor — fields/sections reuse the shared form-schema shape; applicability/units/evidence are whitelisted keys' }),
+  descriptor: Type.Any({
+    description:
+      'Validated category descriptor — fields/sections reuse the shared form-schema shape; applicability/units/evidence are whitelisted keys',
+  }),
   reviewPolicy: Type.Optional(Type.Any()),
 });
 
@@ -104,6 +121,60 @@ const UpdateCategory = Type.Object({
 });
 
 const VersionBody = Type.Object({ expectedVersion: Type.Integer({ minimum: 0 }) });
+
+const ScopedAvailabilityBody = Type.Object(
+  {
+    scopeType: Type.Union([Type.Literal('PROJECT'), Type.Literal('SITE')]),
+    projectId: Type.Optional(Type.String({ format: 'uuid' })),
+    siteId: Type.Optional(Type.String({ format: 'uuid' })),
+    state: Type.Union([Type.Literal('ENABLED'), Type.Literal('DISABLED')]),
+    reason: Type.String({ minLength: 10, maxLength: 500 }),
+    expectedVersion: Type.Optional(Type.Integer({ minimum: 0 })),
+  },
+  { additionalProperties: false },
+);
+
+const CreateLocalCategory = Type.Object(
+  {
+    key: Type.String({ minLength: 2, maxLength: 80 }),
+    name: Type.String({ minLength: 1, maxLength: 200 }),
+    description: Type.Optional(Type.String({ maxLength: 1000 })),
+    descriptor: Type.Any({ description: 'Same validated descriptor shape as company categories' }),
+    reviewPolicy: Type.Optional(Type.Any()),
+    scopeType: Type.Union([Type.Literal('PROJECT'), Type.Literal('SITE')]),
+    projectId: Type.Optional(Type.String({ format: 'uuid' })),
+    siteId: Type.Optional(Type.String({ format: 'uuid' })),
+  },
+  { additionalProperties: false },
+);
+
+const ScopedArchiveBody = Type.Object(
+  {
+    expectedVersion: Type.Integer({ minimum: 0 }),
+    reason: Type.String({ minLength: 10, maxLength: 500 }),
+  },
+  { additionalProperties: false },
+);
+
+const UpdateLocalCategoryBody = Type.Object(
+  {
+    name: Type.Optional(Type.String({ minLength: 1, maxLength: 200 })),
+    description: Type.Optional(Type.Union([Type.String({ maxLength: 1000 }), Type.Null()])),
+    descriptor: Type.Optional(
+      Type.Any({ description: 'Same validated descriptor shape as company categories' }),
+    ),
+    reviewPolicy: Type.Optional(Type.Any()),
+    expectedVersion: Type.Integer({ minimum: 0 }),
+  },
+  { additionalProperties: false },
+);
+
+const PublishLocalCategoryBody = Type.Object(
+  {
+    expectedVersion: Type.Integer({ minimum: 0 }),
+  },
+  { additionalProperties: false },
+);
 
 const ListCategoryQuery = Type.Object({
   status: Type.Optional(Type.String()),
@@ -129,7 +200,9 @@ const UpdateDocumentType = Type.Object({
   requiresVerification: Type.Optional(Type.Boolean()),
   sensitive: Type.Optional(Type.Boolean()),
   sensitiveOperationKey: Type.Optional(Type.Union([Type.String({ maxLength: 120 }), Type.Null()])),
-  status: Type.Optional(Type.Union([Type.Literal('ACTIVE'), Type.Literal('INACTIVE'), Type.Literal('ARCHIVED')])),
+  status: Type.Optional(
+    Type.Union([Type.Literal('ACTIVE'), Type.Literal('INACTIVE'), Type.Literal('ARCHIVED')]),
+  ),
   expectedVersion: Type.Integer({ minimum: 0 }),
 });
 
@@ -141,28 +214,48 @@ const OwnershipTypeSchema = Type.Union([
 ]);
 
 const EnergyTypeSchema = Type.Union([
-  Type.Literal('DIESEL'), Type.Literal('PETROL'), Type.Literal('ELECTRIC'),
-  Type.Literal('HYBRID'), Type.Literal('CNG'), Type.Literal('MANUAL'),
-  Type.Literal('OTHER'), Type.Literal('NONE'),
+  Type.Literal('DIESEL'),
+  Type.Literal('PETROL'),
+  Type.Literal('ELECTRIC'),
+  Type.Literal('HYBRID'),
+  Type.Literal('CNG'),
+  Type.Literal('MANUAL'),
+  Type.Literal('OTHER'),
+  Type.Literal('NONE'),
 ]);
 
 const ConditionSchema = Type.Union([
-  Type.Literal('NEW'), Type.Literal('GOOD'), Type.Literal('FAIR'),
-  Type.Literal('POOR'), Type.Literal('DAMAGED'),
+  Type.Literal('NEW'),
+  Type.Literal('GOOD'),
+  Type.Literal('FAIR'),
+  Type.Literal('POOR'),
+  Type.Literal('DAMAGED'),
 ]);
 
 const ReceiptSourceSchema = Type.Union([
-  Type.Literal('PURCHASE'), Type.Literal('RENTAL_START'), Type.Literal('CLIENT_HANDOVER'),
-  Type.Literal('TRANSFER_IN'), Type.Literal('EXISTING_ASSET'), Type.Literal('OTHER'),
+  Type.Literal('PURCHASE'),
+  Type.Literal('RENTAL_START'),
+  Type.Literal('CLIENT_HANDOVER'),
+  Type.Literal('TRANSFER_IN'),
+  Type.Literal('EXISTING_ASSET'),
+  Type.Literal('OTHER'),
 ]);
 
 const BillingBasisSchema = Type.Union([
-  Type.Literal('HOURLY'), Type.Literal('DAILY'), Type.Literal('WEEKLY'),
-  Type.Literal('MONTHLY'), Type.Literal('PER_KM'), Type.Literal('PER_TRIP'), Type.Literal('LUMPSUM'),
+  Type.Literal('HOURLY'),
+  Type.Literal('DAILY'),
+  Type.Literal('WEEKLY'),
+  Type.Literal('MONTHLY'),
+  Type.Literal('PER_KM'),
+  Type.Literal('PER_TRIP'),
+  Type.Literal('LUMPSUM'),
 ]);
 
 const ResponsibilitySchema = Type.Union([
-  Type.Literal('OWNER'), Type.Literal('VENDOR'), Type.Literal('SHARED'), Type.Literal('NA'),
+  Type.Literal('OWNER'),
+  Type.Literal('VENDOR'),
+  Type.Literal('SHARED'),
+  Type.Literal('NA'),
 ]);
 
 const OwnedGroup = Type.Object({
@@ -339,7 +432,12 @@ const ReissueQrBody = Type.Object({ reason: Type.Optional(Type.String({ maxLengt
 const RevokeQrBody = Type.Object({ reason: Type.String({ minLength: 3, maxLength: 255 }) });
 
 const ScanBody = Type.Object({
-  qrValue: Type.String({ minLength: 10, maxLength: 80, description: 'Opaque scan value — transported in the request body so it never enters URL request logs' }),
+  qrValue: Type.String({
+    minLength: 10,
+    maxLength: 80,
+    description:
+      'Opaque scan value — transported in the request body so it never enters URL request logs',
+  }),
 });
 
 const EventsQuery = Type.Object({
@@ -352,6 +450,7 @@ const EventsQuery = Type.Object({
 export function machineryRoutes(
   setupService: MachinerySetupService,
   machineService: MachineService,
+  scopedCategoryService?: MachineryScopedCategoryService,
 ) {
   return async function routes(app: FastifyInstance) {
     /** Coarse route gate — the service enforces the precise site/project scope
@@ -372,7 +471,11 @@ export function machineryRoutes(
       '/machinery-providers',
       { schema: { body: CreateProvider }, ...companyScope('MACHINERY_PROVIDER_MANAGE') },
       async (req, reply) => {
-        const out = await setupService.createProvider(actorOf(req), companyIdOf(req), req.body as never);
+        const out = await setupService.createProvider(
+          actorOf(req),
+          companyIdOf(req),
+          req.body as never,
+        );
         return reply.code(201).send(out);
       },
     );
@@ -380,26 +483,43 @@ export function machineryRoutes(
       '/machinery-providers',
       { schema: { querystring: ListProviderQuery }, ...anyScope('MACHINERY_MACHINE_READ') },
       async (req) => {
-        const q = req.query as { status?: string; role?: string; q?: string; cursor?: string; limit?: number };
-        return setupService.listProviders(actorOf(req), companyIdOf(req), { ...q, limit: q.limit ?? 50 });
+        const q = req.query as {
+          status?: string;
+          role?: string;
+          q?: string;
+          cursor?: string;
+          limit?: number;
+        };
+        return setupService.listProviders(actorOf(req), companyIdOf(req), {
+          ...q,
+          limit: q.limit ?? 50,
+        });
       },
     );
-    app.get(
-      '/machinery-providers/:id',
-      { ...anyScope('MACHINERY_MACHINE_READ') },
-      async (req) => setupService.getProvider(actorOf(req), companyIdOf(req), (req.params as { id: string }).id),
+    app.get('/machinery-providers/:id', { ...anyScope('MACHINERY_MACHINE_READ') }, async (req) =>
+      setupService.getProvider(actorOf(req), companyIdOf(req), (req.params as { id: string }).id),
     );
     app.patch(
       '/machinery-providers/:id',
       { schema: { body: UpdateProvider }, ...companyScope('MACHINERY_PROVIDER_MANAGE') },
       async (req) =>
-        setupService.updateProvider(actorOf(req), companyIdOf(req), (req.params as { id: string }).id, req.body as never),
+        setupService.updateProvider(
+          actorOf(req),
+          companyIdOf(req),
+          (req.params as { id: string }).id,
+          req.body as never,
+        ),
     );
     app.post(
       '/machinery-providers/:id/status',
       { schema: { body: ProviderStatusBody }, ...companyScope('MACHINERY_PROVIDER_MANAGE') },
       async (req) =>
-        setupService.setProviderStatus(actorOf(req), companyIdOf(req), (req.params as { id: string }).id, req.body as never),
+        setupService.setProviderStatus(
+          actorOf(req),
+          companyIdOf(req),
+          (req.params as { id: string }).id,
+          req.body as never,
+        ),
     );
 
     // ---------------- Categories ----------------
@@ -407,7 +527,11 @@ export function machineryRoutes(
       '/machinery-categories',
       { schema: { body: CreateCategory }, ...companyScope('MACHINERY_CATEGORY_CONFIGURE') },
       async (req, reply) => {
-        const out = await setupService.createCategory(actorOf(req), companyIdOf(req), req.body as never);
+        const out = await setupService.createCategory(
+          actorOf(req),
+          companyIdOf(req),
+          req.body as never,
+        );
         return reply.code(201).send(out);
       },
     );
@@ -416,37 +540,184 @@ export function machineryRoutes(
       { schema: { querystring: ListCategoryQuery }, ...anyScope('MACHINERY_MACHINE_READ') },
       async (req) => {
         const q = req.query as { status?: string; q?: string; cursor?: string; limit?: number };
-        return setupService.listCategories(actorOf(req), companyIdOf(req), { ...q, limit: q.limit ?? 50 });
+        return setupService.listCategories(actorOf(req), companyIdOf(req), {
+          ...q,
+          limit: q.limit ?? 50,
+        });
       },
     );
-    app.get(
-      '/machinery-categories/:id',
-      { ...anyScope('MACHINERY_MACHINE_READ') },
-      async (req) => setupService.getCategory(actorOf(req), companyIdOf(req), (req.params as { id: string }).id),
+    app.get('/machinery-categories/:id', { ...anyScope('MACHINERY_MACHINE_READ') }, async (req) =>
+      setupService.getCategory(actorOf(req), companyIdOf(req), (req.params as { id: string }).id),
     );
     app.patch(
       '/machinery-categories/:id',
       { schema: { body: UpdateCategory }, ...companyScope('MACHINERY_CATEGORY_CONFIGURE') },
       async (req) =>
-        setupService.updateCategory(actorOf(req), companyIdOf(req), (req.params as { id: string }).id, req.body as never),
+        setupService.updateCategory(
+          actorOf(req),
+          companyIdOf(req),
+          (req.params as { id: string }).id,
+          req.body as never,
+        ),
     );
     app.post(
       '/machinery-categories/:id/publish',
       { schema: { body: VersionBody }, ...companyScope('MACHINERY_CATEGORY_CONFIGURE') },
       async (req) =>
-        setupService.publishCategory(actorOf(req), companyIdOf(req), (req.params as { id: string }).id, req.body as never),
+        setupService.publishCategory(
+          actorOf(req),
+          companyIdOf(req),
+          (req.params as { id: string }).id,
+          req.body as never,
+        ),
     );
     app.post(
       '/machinery-categories/:id/archive',
       { schema: { body: VersionBody }, ...companyScope('MACHINERY_CATEGORY_CONFIGURE') },
       async (req) =>
-        setupService.archiveCategory(actorOf(req), companyIdOf(req), (req.params as { id: string }).id, req.body as never),
+        setupService.archiveCategory(
+          actorOf(req),
+          companyIdOf(req),
+          (req.params as { id: string }).id,
+          req.body as never,
+        ),
     );
+    // ---------------- Scoped PI/PD category management ----------------
+    // Coarse gate: any-scope machine read; the service enforces the precise
+    // company-wide OR delegated-at-scope authority plus scope-chain validity.
+    if (scopedCategoryService !== undefined) {
+      const scoped = scopedCategoryService;
+      app.post(
+        '/machinery-categories/local',
+        {
+          schema: { body: CreateLocalCategory },
+          preValidation: [strictBody(CreateLocalCategory as unknown as JsonSchemaNode)],
+          ...anyScope('MACHINERY_CATEGORY_CONFIGURE'),
+        },
+        async (req, reply) => {
+          const out = await scoped.createLocalCategory(
+            actorOf(req),
+            companyIdOf(req),
+            req.body as never,
+          );
+          return reply.code(201).send(out);
+        },
+      );
+      app.put(
+        '/machinery-categories/:id/availability',
+        {
+          schema: { body: ScopedAvailabilityBody },
+          preValidation: [strictBody(ScopedAvailabilityBody as unknown as JsonSchemaNode)],
+          ...anyScope('MACHINERY_CATEGORY_CONFIGURE'),
+        },
+        async (req) =>
+          scoped.setCategoryAvailability(
+            actorOf(req),
+            companyIdOf(req),
+            (req.params as { id: string }).id,
+            req.body as never,
+          ),
+      );
+      app.get(
+        '/machinery-categories/:id/availability',
+        { ...anyScope('MACHINERY_MACHINE_READ') },
+        async (req) =>
+          scoped.listAvailability(
+            actorOf(req),
+            companyIdOf(req),
+            (req.params as { id: string }).id,
+          ),
+      );
+      app.get(
+        '/machinery-categories/:id/effective-availability',
+        {
+          schema: {
+            querystring: Type.Object({
+              projectId: Type.String({ format: 'uuid' }),
+              siteId: Type.String({ format: 'uuid' }),
+            }),
+          },
+          ...anyScope('MACHINERY_MACHINE_READ'),
+        },
+        async (req) => {
+          const q = req.query as { projectId: string; siteId: string };
+          return scoped.resolveEffectiveAvailability(
+            companyIdOf(req),
+            (req.params as { id: string }).id,
+            { projectId: q.projectId, siteId: q.siteId },
+          );
+        },
+      );
+      app.post(
+        '/machinery-categories/:id/archive-scoped',
+        {
+          schema: { body: ScopedArchiveBody },
+          preValidation: [strictBody(ScopedArchiveBody as unknown as JsonSchemaNode)],
+          ...anyScope('MACHINERY_CATEGORY_CONFIGURE'),
+        },
+        async (req) =>
+          scoped.archiveCategoryScoped(
+            actorOf(req),
+            companyIdOf(req),
+            (req.params as { id: string }).id,
+            req.body as never,
+          ),
+      );
+      // Scoped editing of genuinely local categories — descriptors and
+      // machine-type configuration with revision/publication rules intact.
+      app.put(
+        '/machinery-categories/local/:id',
+        {
+          schema: { body: UpdateLocalCategoryBody },
+          preValidation: [strictBody(UpdateLocalCategoryBody as unknown as JsonSchemaNode)],
+          ...anyScope('MACHINERY_CATEGORY_CONFIGURE'),
+        },
+        async (req) =>
+          scoped.updateLocalCategory(
+            actorOf(req),
+            companyIdOf(req),
+            (req.params as { id: string }).id,
+            req.body as never,
+          ),
+      );
+      app.post(
+        '/machinery-categories/local/:id/publish',
+        {
+          schema: { body: PublishLocalCategoryBody },
+          preValidation: [strictBody(PublishLocalCategoryBody as unknown as JsonSchemaNode)],
+          ...anyScope('MACHINERY_CATEGORY_CONFIGURE'),
+        },
+        async (req) =>
+          scoped.publishLocalCategoryScoped(
+            actorOf(req),
+            companyIdOf(req),
+            (req.params as { id: string }).id,
+            req.body as never,
+          ),
+      );
+      // Origin/publication state plus the actions available to THIS actor —
+      // the frontend never guesses whether publication needs company review.
+      app.get(
+        '/machinery-categories/:id/scoped-detail',
+        { ...anyScope('MACHINERY_MACHINE_READ') },
+        async (req) =>
+          scoped.readCategoryWithActions(
+            actorOf(req),
+            companyIdOf(req),
+            (req.params as { id: string }).id,
+          ),
+      );
+    }
+
     app.get(
       '/machinery-categories/:id/versions',
       { ...anyScope('MACHINERY_MACHINE_READ') },
       async (req) =>
-        setupService.listCategoryVersions(actorOf(req), companyIdOf(req), (req.params as { id: string }).id),
+        setupService.listCategoryVersions(
+          actorOf(req),
+          companyIdOf(req),
+          (req.params as { id: string }).id,
+        ),
     );
 
     // ---------------- Document types ----------------
@@ -454,23 +725,32 @@ export function machineryRoutes(
       '/machinery-document-types',
       { schema: { body: CreateDocumentType }, ...companyScope('MACHINERY_CATEGORY_CONFIGURE') },
       async (req, reply) => {
-        const out = await setupService.createDocumentType(actorOf(req), companyIdOf(req), req.body as never);
+        const out = await setupService.createDocumentType(
+          actorOf(req),
+          companyIdOf(req),
+          req.body as never,
+        );
         return reply.code(201).send(out);
       },
     );
-    app.get(
-      '/machinery-document-types',
-      { ...anyScope('MACHINERY_MACHINE_READ') },
-      async (req) => {
-        const q = req.query as { includeInactive?: string };
-        return setupService.listDocumentTypes(actorOf(req), companyIdOf(req), q.includeInactive === 'true');
-      },
-    );
+    app.get('/machinery-document-types', { ...anyScope('MACHINERY_MACHINE_READ') }, async (req) => {
+      const q = req.query as { includeInactive?: string };
+      return setupService.listDocumentTypes(
+        actorOf(req),
+        companyIdOf(req),
+        q.includeInactive === 'true',
+      );
+    });
     app.patch(
       '/machinery-document-types/:id',
       { schema: { body: UpdateDocumentType }, ...companyScope('MACHINERY_CATEGORY_CONFIGURE') },
       async (req) =>
-        setupService.updateDocumentType(actorOf(req), companyIdOf(req), (req.params as { id: string }).id, req.body as never),
+        setupService.updateDocumentType(
+          actorOf(req),
+          companyIdOf(req),
+          (req.params as { id: string }).id,
+          req.body as never,
+        ),
     );
 
     // ---------------- Machine lookup (before /:id captures) ----------------
@@ -478,7 +758,13 @@ export function machineryRoutes(
       '/machines/lookup',
       { schema: { querystring: LookupQuery }, ...anyScope('MACHINERY_MACHINE_READ') },
       async (req) => {
-        const q = req.query as { serial?: string; manufacturer?: string; model?: string; q?: string; limit?: number };
+        const q = req.query as {
+          serial?: string;
+          manufacturer?: string;
+          model?: string;
+          q?: string;
+          limit?: number;
+        };
         const matches = await machineService.lookup(actorOf(req), companyIdOf(req), q);
         return {
           items: matches.map((m) => ({
@@ -510,7 +796,11 @@ export function machineryRoutes(
       '/machines',
       { schema: { body: CreateMachine }, ...anyScope('MACHINERY_MACHINE_CREATE') },
       async (req, reply) => {
-        const out = await machineService.createDraft(actorOf(req), companyIdOf(req), req.body as never);
+        const out = await machineService.createDraft(
+          actorOf(req),
+          companyIdOf(req),
+          req.body as never,
+        );
         return reply.code(201).send(out);
       },
     );
@@ -519,25 +809,36 @@ export function machineryRoutes(
       { schema: { querystring: ListMachineQuery }, ...anyScope('MACHINERY_MACHINE_READ') },
       async (req) => {
         const q = req.query as never;
-        return machineService.list(actorOf(req), companyIdOf(req), { ...(q as object), limit: (q as { limit?: number }).limit ?? 50 });
+        return machineService.list(actorOf(req), companyIdOf(req), {
+          ...(q as object),
+          limit: (q as { limit?: number }).limit ?? 50,
+        });
       },
     );
-    app.get(
-      '/machines/:id',
-      { ...anyScope('MACHINERY_MACHINE_READ') },
-      async (req) => machineService.getDetail(actorOf(req), companyIdOf(req), (req.params as { id: string }).id),
+    app.get('/machines/:id', { ...anyScope('MACHINERY_MACHINE_READ') }, async (req) =>
+      machineService.getDetail(actorOf(req), companyIdOf(req), (req.params as { id: string }).id),
     );
     app.patch(
       '/machines/:id',
       { schema: { body: UpdateMachine }, ...anyScope('MACHINERY_MACHINE_MANAGE') },
       async (req) =>
-        machineService.updateDraft(actorOf(req), companyIdOf(req), (req.params as { id: string }).id, req.body as never),
+        machineService.updateDraft(
+          actorOf(req),
+          companyIdOf(req),
+          (req.params as { id: string }).id,
+          req.body as never,
+        ),
     );
     app.post(
       '/machines/:id/repin-category',
       { schema: { body: VersionBody }, ...anyScope('MACHINERY_MACHINE_MANAGE') },
       async (req) =>
-        machineService.repinCategory(actorOf(req), companyIdOf(req), (req.params as { id: string }).id, req.body as never),
+        machineService.repinCategory(
+          actorOf(req),
+          companyIdOf(req),
+          (req.params as { id: string }).id,
+          req.body as never,
+        ),
     );
 
     // ---------------- Submission / review ----------------
@@ -545,43 +846,78 @@ export function machineryRoutes(
       '/machines/:id/submit',
       { schema: { body: VersionBody }, ...anyScope('MACHINERY_MACHINE_MANAGE') },
       async (req) =>
-        machineService.submit(actorOf(req), companyIdOf(req), (req.params as { id: string }).id, req.body as never),
+        machineService.submit(
+          actorOf(req),
+          companyIdOf(req),
+          (req.params as { id: string }).id,
+          req.body as never,
+        ),
     );
     app.post(
       '/machines/:id/resubmit',
       { schema: { body: VersionBody }, ...anyScope('MACHINERY_MACHINE_MANAGE') },
       async (req) =>
-        machineService.resubmit(actorOf(req), companyIdOf(req), (req.params as { id: string }).id, req.body as never),
+        machineService.resubmit(
+          actorOf(req),
+          companyIdOf(req),
+          (req.params as { id: string }).id,
+          req.body as never,
+        ),
     );
     app.post(
       '/machines/:id/review-start',
       { schema: { body: VersionBody }, ...anyScope('MACHINERY_MACHINE_REVIEW') },
       async (req) =>
-        machineService.startReview(actorOf(req), companyIdOf(req), (req.params as { id: string }).id, req.body as never),
+        machineService.startReview(
+          actorOf(req),
+          companyIdOf(req),
+          (req.params as { id: string }).id,
+          req.body as never,
+        ),
     );
     app.post(
       '/machines/:id/return',
       { schema: { body: ReturnBody }, ...anyScope('MACHINERY_MACHINE_REVIEW') },
       async (req) =>
-        machineService.returnMachine(actorOf(req), companyIdOf(req), (req.params as { id: string }).id, req.body as never),
+        machineService.returnMachine(
+          actorOf(req),
+          companyIdOf(req),
+          (req.params as { id: string }).id,
+          req.body as never,
+        ),
     );
     app.post(
       '/machines/:id/accept',
       { schema: { body: AcceptBody }, ...anyScope('MACHINERY_MACHINE_REVIEW') },
       async (req) =>
-        machineService.acceptMachine(actorOf(req), companyIdOf(req), (req.params as { id: string }).id, req.body as never),
+        machineService.acceptMachine(
+          actorOf(req),
+          companyIdOf(req),
+          (req.params as { id: string }).id,
+          req.body as never,
+        ),
     );
     app.post(
       '/machines/:id/cancel',
       { schema: { body: CancelBody }, ...anyScope('MACHINERY_MACHINE_MANAGE') },
       async (req) =>
-        machineService.cancelMachine(actorOf(req), companyIdOf(req), (req.params as { id: string }).id, req.body as never),
+        machineService.cancelMachine(
+          actorOf(req),
+          companyIdOf(req),
+          (req.params as { id: string }).id,
+          req.body as never,
+        ),
     );
     app.post(
       '/machines/:id/register-state',
       { schema: { body: RegisterStateBody }, ...anyScope('MACHINERY_MACHINE_MANAGE') },
       async (req) =>
-        machineService.setRegisterState(actorOf(req), companyIdOf(req), (req.params as { id: string }).id, req.body as never),
+        machineService.setRegisterState(
+          actorOf(req),
+          companyIdOf(req),
+          (req.params as { id: string }).id,
+          req.body as never,
+        ),
     );
 
     // ---------------- Photos / documents ----------------
@@ -589,7 +925,12 @@ export function machineryRoutes(
       '/machines/:id/photos',
       { schema: { body: AttachPhotoBody }, ...anyScope('MACHINERY_MACHINE_MANAGE') },
       async (req, reply) => {
-        const out = await machineService.attachPhoto(actorOf(req), companyIdOf(req), (req.params as { id: string }).id, req.body as never);
+        const out = await machineService.attachPhoto(
+          actorOf(req),
+          companyIdOf(req),
+          (req.params as { id: string }).id,
+          req.body as never,
+        );
         return reply.code(201).send(out);
       },
     );
@@ -615,7 +956,12 @@ export function machineryRoutes(
       '/machines/:id/documents',
       { schema: { body: AttachDocumentBody }, ...anyScope('MACHINERY_MACHINE_MANAGE') },
       async (req, reply) => {
-        const out = await machineService.attachDocument(actorOf(req), companyIdOf(req), (req.params as { id: string }).id, req.body as never);
+        const out = await machineService.attachDocument(
+          actorOf(req),
+          companyIdOf(req),
+          (req.params as { id: string }).id,
+          req.body as never,
+        );
         return reply.code(201).send(out);
       },
     );
@@ -624,7 +970,13 @@ export function machineryRoutes(
       { schema: { body: VerifyDocumentBody }, ...anyScope('MACHINERY_MACHINE_REVIEW') },
       async (req) => {
         const p = req.params as { id: string; docId: string };
-        await machineService.verifyDocument(actorOf(req), companyIdOf(req), p.id, p.docId, req.body as never);
+        await machineService.verifyDocument(
+          actorOf(req),
+          companyIdOf(req),
+          p.id,
+          p.docId,
+          req.body as never,
+        );
         return { verificationStatus: 'VERIFIED' };
       },
     );
@@ -633,48 +985,71 @@ export function machineryRoutes(
       { schema: { body: RejectDocumentBody }, ...anyScope('MACHINERY_MACHINE_REVIEW') },
       async (req) => {
         const p = req.params as { id: string; docId: string };
-        await machineService.rejectDocument(actorOf(req), companyIdOf(req), p.id, p.docId, req.body as never);
+        await machineService.rejectDocument(
+          actorOf(req),
+          companyIdOf(req),
+          p.id,
+          p.docId,
+          req.body as never,
+        );
         return { verificationStatus: 'REJECTED' };
       },
     );
 
     // ---------------- History ----------------
-    app.get(
-      '/machines/:id/submissions',
-      { ...anyScope('MACHINERY_MACHINE_READ') },
-      async (req) => machineService.listSubmissions(actorOf(req), companyIdOf(req), (req.params as { id: string }).id),
+    app.get('/machines/:id/submissions', { ...anyScope('MACHINERY_MACHINE_READ') }, async (req) =>
+      machineService.listSubmissions(
+        actorOf(req),
+        companyIdOf(req),
+        (req.params as { id: string }).id,
+      ),
     );
     app.get(
       '/machines/:id/events',
       { schema: { querystring: EventsQuery }, ...anyScope('MACHINERY_MACHINE_READ') },
       async (req) => {
         const q = req.query as { limit?: number };
-        return machineService.listEvents(actorOf(req), companyIdOf(req), (req.params as { id: string }).id, q.limit ?? 100);
+        return machineService.listEvents(
+          actorOf(req),
+          companyIdOf(req),
+          (req.params as { id: string }).id,
+          q.limit ?? 100,
+        );
       },
     );
 
     // ---------------- QR ----------------
-    app.post(
-      '/machines/:id/qr',
-      { ...anyScope('MACHINERY_MACHINE_MANAGE') },
-      async (req) => machineService.issueQr(actorOf(req), companyIdOf(req), (req.params as { id: string }).id),
+    app.post('/machines/:id/qr', { ...anyScope('MACHINERY_MACHINE_MANAGE') }, async (req) =>
+      machineService.issueQr(actorOf(req), companyIdOf(req), (req.params as { id: string }).id),
     );
     app.post(
       '/machines/:id/qr/reissue',
       { schema: { body: ReissueQrBody }, ...anyScope('MACHINERY_MACHINE_MANAGE') },
       async (req) =>
-        machineService.reissueQr(actorOf(req), companyIdOf(req), (req.params as { id: string }).id, req.body as never),
+        machineService.reissueQr(
+          actorOf(req),
+          companyIdOf(req),
+          (req.params as { id: string }).id,
+          req.body as never,
+        ),
     );
     app.post(
       '/machines/:id/qr/revoke',
       { schema: { body: RevokeQrBody }, ...anyScope('MACHINERY_MACHINE_MANAGE') },
       async (req) =>
-        machineService.revokeQr(actorOf(req), companyIdOf(req), (req.params as { id: string }).id, req.body as never),
+        machineService.revokeQr(
+          actorOf(req),
+          companyIdOf(req),
+          (req.params as { id: string }).id,
+          req.body as never,
+        ),
     );
-    app.get(
-      '/machines/:id/qr/print',
-      { ...anyScope('MACHINERY_MACHINE_READ') },
-      async (req) => machineService.getPrintData(actorOf(req), companyIdOf(req), (req.params as { id: string }).id),
+    app.get('/machines/:id/qr/print', { ...anyScope('MACHINERY_MACHINE_READ') }, async (req) =>
+      machineService.getPrintData(
+        actorOf(req),
+        companyIdOf(req),
+        (req.params as { id: string }).id,
+      ),
     );
   };
 }

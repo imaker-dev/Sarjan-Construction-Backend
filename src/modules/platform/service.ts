@@ -102,6 +102,14 @@ export class PlatformService {
     private readonly appBaseUrl = 'http://localhost:3000',
     private readonly impersonationHandler?: ImpersonationHandler | undefined,
     private readonly requireHttpsOrigin = false,
+    /** Post-creation hook — invoked INSIDE the onboarding transaction so the
+     *  machinery starter-library provisioning commits atomically with the
+     *  tenant itself. A hook failure rolls the whole onboarding back: a
+     *  tenant is never reported created without its provisioned content. */
+    private readonly afterCompanyCreated?: (
+      tx: unknown,
+      params: { companyId: string; actorPrincipalId: string },
+    ) => Promise<void>,
   ) {}
 
   /** Create a customer Company + pending first admin + claim code. One tx. */
@@ -129,7 +137,7 @@ export class PlatformService {
     }
     const loginId = input.adminLoginId.toLowerCase().trim();
 
-    return this.uow.run(async (repos) => {
+    const body = async (repos: import('./repository.js').PlatformRepos, tx: unknown) => {
       // The tenant Company — customer only, never platform.
       const company = await repos.companies.create({ code, name, isPlatform: false, ...profile });
 
@@ -238,6 +246,14 @@ export class PlatformService {
         this.appBaseUrl,
         this.requireHttpsOrigin,
       );
+      // Atomic library provisioning: the tenant and its starter-library
+      // categories/checklist drafts commit or roll back together.
+      if (this.afterCompanyCreated !== undefined) {
+        await this.afterCompanyCreated(tx, {
+          companyId: company.id,
+          actorPrincipalId: actor.actorId,
+        });
+      }
       return {
         companyId: company.id,
         companyCode: code,
@@ -246,7 +262,11 @@ export class PlatformService {
         claimUrl,
         claimExpiresAt: expiresAt,
       };
-    });
+    };
+    if (this.afterCompanyCreated !== undefined && this.uow.runWithTx !== undefined) {
+      return this.uow.runWithTx((repos, tx) => body(repos, tx));
+    }
+    return this.uow.run((repos) => body(repos, null));
   }
 
   listCompanies() {

@@ -67,6 +67,8 @@ import {
 } from './modules/attendance/tvt-reminder.js';
 import { tvtReminderRoutes } from './modules/attendance/tvt-reminder-routes.js';
 import attendanceWorkerPlugin from './plugins/attendance-worker.js';
+import machineInspectionWorkerPlugin from './plugins/machine-inspection-worker.js';
+import { MachineInspectionWorker } from './modules/machinery/inspection/worker.js';
 import { LeaveService } from './modules/leave/service.js';
 import { leaveRoutes } from './modules/leave/routes.js';
 import { PrismaLeaveUnitOfWork } from './modules/leave/repository.js';
@@ -96,8 +98,20 @@ import { PrismaMachineryUnitOfWork } from './modules/machinery/repository.js';
 import { makeMachineryDownloadGuard } from './modules/machinery/download-guard.js';
 import { makePrivilegedAdminProbe } from './modules/machinery/privileged-admin.js';
 import { MachineHealthService } from './modules/machinery/health/service.js';
+import { MachineLibraryProvisioningService } from './modules/machinery/health/provisioning.js';
+import { MachineryScopedCategoryService } from './modules/machinery/scoped-category-service.js';
 import { MachineHealthResolution } from './modules/machinery/health/resolution.js';
 import { machineHealthRoutes } from './modules/machinery/health/routes.js';
+import { machineCompetencyRoutes } from './modules/machinery/competency-routes.js';
+import { MachineCompetencyService } from './modules/machinery/competency-service.js';
+import { MachineInspectionService } from './modules/machinery/inspection/service.js';
+import { machineInspectionRoutes } from './modules/machinery/inspection/routes.js';
+import { MachineInspectionPlanService } from './modules/machinery/inspection/plan-service.js';
+import { MachineInspectionMaterializationService } from './modules/machinery/inspection/plan-materialization.js';
+import { MachineInspectionReminderService } from './modules/machinery/inspection/plan-reminders.js';
+import { MachineClearanceService } from './modules/machinery/inspection/clearance-service.js';
+import { machineClearanceRoutes } from './modules/machinery/inspection/clearance-routes.js';
+import { machineInspectionPlanRoutes } from './modules/machinery/inspection/plan-routes.js';
 import { PrismaSafetyUnitOfWork } from './modules/safety/repository.js';
 import { sequenceRoutes } from './modules/sequence/routes.js';
 import { SequenceService } from './modules/sequence/service.js';
@@ -1231,260 +1245,416 @@ const OPERATION_DOCS: Record<
     permission: 'operation: LABOUR_QR_SCAN',
   },
   'POST /machinery-providers': {
-    summary: "Create a machinery provider (supplier / rental vendor / client party — one party may serve multiple roles)",
-    permission: "MACHINERY_PROVIDER_MANAGE at company scope",
+    summary:
+      'Create a machinery provider (supplier / rental vendor / client party — one party may serve multiple roles)',
+    permission: 'MACHINERY_PROVIDER_MANAGE at company scope',
   },
   'GET /machinery-providers': {
-    summary: "List machinery providers — contact/financial identifiers only for company-scope provider readers; machine readers see party identity",
-    permission: "MACHINERY_PROVIDER_READ (full) or MACHINERY_MACHINE_READ any scope (redacted)",
+    summary:
+      'List machinery providers — contact/financial identifiers only for company-scope provider readers; machine readers see party identity',
+    permission: 'MACHINERY_PROVIDER_READ (full) or MACHINERY_MACHINE_READ any scope (redacted)',
   },
   'GET /machinery-providers/{id}': {
-    summary: "Provider detail — sensitive identifiers redacted unless company-scope MACHINERY_PROVIDER_READ",
-    permission: "MACHINERY_PROVIDER_READ (full) or MACHINERY_MACHINE_READ any scope (redacted)",
+    summary:
+      'Provider detail — sensitive identifiers redacted unless company-scope MACHINERY_PROVIDER_READ',
+    permission: 'MACHINERY_PROVIDER_READ (full) or MACHINERY_MACHINE_READ any scope (redacted)',
   },
   'PATCH /machinery-providers/{id}': {
-    summary: "Update provider party details",
-    permission: "MACHINERY_PROVIDER_MANAGE at company scope",
+    summary: 'Update provider party details',
+    permission: 'MACHINERY_PROVIDER_MANAGE at company scope',
   },
   'POST /machinery-providers/{id}/status': {
-    summary: "Activate / deactivate / archive a provider",
-    permission: "MACHINERY_PROVIDER_MANAGE at company scope",
+    summary: 'Activate / deactivate / archive a provider',
+    permission: 'MACHINERY_PROVIDER_MANAGE at company scope',
   },
   'POST /machinery-categories': {
-    summary: "Create a machine category in DRAFT status",
-    permission: "MACHINERY_CATEGORY_CONFIGURE at company scope",
+    summary: 'Create a machine category in DRAFT status',
+    permission: 'MACHINERY_CATEGORY_CONFIGURE at company scope',
   },
   'GET /machinery-categories': {
-    summary: "List machine categories",
-    permission: "MACHINERY_MACHINE_READ at any scope",
+    summary: 'List machine categories',
+    permission: 'MACHINERY_MACHINE_READ at any scope',
   },
   'GET /machinery-categories/{id}': {
-    summary: "Category detail including current descriptor draft",
-    permission: "MACHINERY_MACHINE_READ at any scope",
+    summary: 'Category detail including current descriptor draft',
+    permission: 'MACHINERY_MACHINE_READ at any scope',
   },
   'PATCH /machinery-categories/{id}': {
-    summary: "Edit category draft descriptor/review policy — published versions are immutable",
-    permission: "MACHINERY_CATEGORY_CONFIGURE at company scope",
+    summary: 'Edit category draft descriptor/review policy — published versions are immutable',
+    permission: 'MACHINERY_CATEGORY_CONFIGURE at company scope',
   },
   'POST /machinery-categories/{id}/publish': {
-    summary: "Publish an immutable category version — machine drafts pin the revision at creation",
-    permission: "MACHINERY_CATEGORY_CONFIGURE at company scope",
+    summary: 'Publish an immutable category version — machine drafts pin the revision at creation',
+    permission: 'MACHINERY_CATEGORY_CONFIGURE at company scope',
   },
   'POST /machinery-categories/{id}/archive': {
-    summary: "Archive a category — existing machines keep their pinned revision",
-    permission: "MACHINERY_CATEGORY_CONFIGURE at company scope",
+    summary: 'Archive a category — existing machines keep their pinned revision',
+    permission: 'MACHINERY_CATEGORY_CONFIGURE at company scope',
   },
   'GET /machinery-categories/{id}/versions': {
-    summary: "List published immutable category versions",
-    permission: "MACHINERY_MACHINE_READ at any scope",
+    summary: 'List published immutable category versions',
+    permission: 'MACHINERY_MACHINE_READ at any scope',
+  },
+  'GET /machinery/inspection/settings': {
+    summary: 'Inspection settings — initial-receipt department routing configuration',
+    permission: 'MACHINERY_MACHINE_READ at company scope',
+  },
+  'PUT /machinery/inspection/settings': {
+    summary: 'Configure initial-receipt inspection routing — versioned, audited',
+    permission: 'MACHINERY_MACHINE_MANAGE at company scope',
+  },
+  'POST /machinery/inspection/tasks': {
+    summary: 'Create a manual one-off inspection task — idempotent, scope-validated',
+    description:
+      'INITIAL_RECEIPT is never manually creatable — it is system-triggered on registration acceptance. Assignment never grants inspection authority.',
+    permission: 'MACHINERY_MACHINE_MANAGE at machine site + effective MACHINERY_INSPECTION_ASSIGN',
+  },
+  'GET /machinery/inspection/tasks': {
+    summary: 'PI/PD oversight task list — scope-filtered, paginated',
+    permission: 'MACHINERY_MACHINE_READ within authorized project/site scope',
+  },
+  'GET /machinery/inspection/tasks/{id}': {
+    summary: 'Task detail with members, report reference, and lifecycle state',
+    permission: 'MACHINERY_MACHINE_READ at task site',
+  },
+  'GET /machinery/inspection/tasks/{id}/history': {
+    summary: 'Append-only task event history — assignment, claim, reassignment, escalation',
+    permission: 'MACHINERY_MACHINE_READ at task site',
+  },
+  'POST /machinery/inspection/tasks/{id}/reassign': {
+    summary:
+      'Reassign within scope — reason mandatory, history append-only, authorship never transfers',
+    permission: 'MACHINERY_MACHINE_MANAGE at machine site + effective MACHINERY_INSPECTION_ASSIGN',
+  },
+  'POST /machinery/inspection/tasks/{id}/cancel': {
+    summary: 'Cancel an open task — reason mandatory, terminal state',
+    permission: 'MACHINERY_MACHINE_MANAGE at machine site + effective MACHINERY_INSPECTION_ASSIGN',
+  },
+  'GET /machinery/inspection/my-tasks': {
+    summary: 'Inspector work inbox — tasks where the caller is an active member',
+    permission: 'authenticated employee with MACHINERY_MACHINE_READ',
+  },
+  'GET /machinery/inspection/department-inbox': {
+    summary: 'Claimable department pool — open tasks at departments the caller belongs to',
+    permission: 'authenticated employee with department membership',
+  },
+  'POST /machinery/inspection/tasks/{id}/claim': {
+    summary: 'Claim a department task — exactly one winner under concurrency',
+    permission:
+      'department membership + MACHINERY_MACHINE_READ at site + effective MACHINERY_INSPECTION_CONDUCT',
+  },
+  'POST /machinery/inspection/tasks/{id}/start': {
+    summary: 'Start inspection — pins the complete Phase A checklist resolution exactly once',
+    permission:
+      'active lead + MACHINERY_MACHINE_READ at site + effective MACHINERY_INSPECTION_CONDUCT',
+  },
+  'PUT /machinery/inspection/reports/{id}/draft': {
+    summary:
+      'Save draft answers/evidence — critical findings atomically persist defect + protective hold + outbox',
+    description:
+      'Offline synchronization contract: expectedVersion optimistic concurrency, stale edits rejected never overwritten. A critical FAIL is protected at the first durable server record.',
+    permission: 'active lead or contributor + effective MACHINERY_INSPECTION_CONDUCT',
+  },
+  'POST /machinery/inspection/reports/{id}/submit': {
+    summary: 'Submit the report — immutable revision, declaration, required-answer gates',
+    permission: 'active lead + effective MACHINERY_INSPECTION_SUBMIT',
+  },
+  'POST /machinery/inspection/reports/{id}/review': {
+    summary:
+      'Review a submitted revision — content-hash bound, self-review prohibited for all contributors',
+    description:
+      'Report acceptance means the report was reviewed — never that the machine is safe to operate.',
+    permission: 'MACHINERY_MACHINE_REVIEW at site + effective MACHINERY_INSPECTION_REVIEW/APPROVE',
+  },
+  'GET /machinery/inspection/reports/{id}': {
+    summary: 'Report detail — pinned resolution, revisions, decisions, evidence',
+    permission: 'MACHINERY_MACHINE_READ at report site',
+  },
+  'POST /machinery/inspection/machines/{machineId}/damage-reports': {
+    summary: 'Report damage — CRITICAL severity atomically applies a provisional protective hold',
+    permission: 'MACHINERY_MACHINE_READ at site + effective MACHINERY_DEFECT_REPORT',
+  },
+  'GET /machinery/inspection/machines/{machineId}/damage-reports': {
+    summary: 'Damage report history for a machine — paginated',
+    permission: 'MACHINERY_MACHINE_READ at machine site',
+  },
+  'POST /machinery/inspection/machines/{machineId}/holds': {
+    summary: 'Apply a manual safety hold — separately permission-gated, never a report side effect',
+    permission: 'MACHINERY_MACHINE_MANAGE at site + effective MACHINERY_SAFETY_HOLD_APPLY',
+  },
+  'GET /machinery/inspection/machines/{machineId}/holds': {
+    summary: 'All holds — multiple independent holds coexist, none cleared indirectly in B1',
+    permission: 'MACHINERY_MACHINE_READ at machine site',
+  },
+  'POST /machinery/inspection/machines/{machineId}/placements': {
+    summary: 'Record garage/workshop placement — one open placement at a time',
+    permission: 'MACHINERY_MACHINE_MANAGE at site + effective MACHINERY_PLACEMENT_RECORD',
+  },
+  'GET /machinery/inspection/machines/{machineId}/placements': {
+    summary: 'Placement history — the physical facet, independent of holds and register state',
+    permission: 'MACHINERY_MACHINE_READ at machine site',
+  },
+  'POST /machinery/inspection/placements/{id}/close': {
+    summary: 'Close a placement administratively — never clears holds, never implies readiness',
+    permission: 'MACHINERY_MACHINE_MANAGE at site + effective MACHINERY_PLACEMENT_RECORD',
+  },
+  'GET /machinery/inspection/machines/{machineId}/readiness-preview': {
+    summary:
+      'Explicitly incomplete readiness preview — blockers and unassessed domains, never READY by absence',
+    description:
+      'Informational only: the operational-clearance decision is a B3 gated authority. Zero holds never means READY.',
+    permission: 'MACHINERY_MACHINE_READ at machine site',
+  },
+  'GET /machinery/inspection/machines/{machineId}/health-reports': {
+    summary: 'Health report history for a machine — paginated, revision counts',
+    permission: 'MACHINERY_MACHINE_READ at machine site',
+  },
+  'GET /machinery/inspection/machines/{machineId}/health-history': {
+    summary: 'Consolidated machine health timeline — reports, damage, holds, placements',
+    permission: 'MACHINERY_MACHINE_READ at machine site',
   },
   'GET /machinery/health/library': {
-    summary: "Starter library catalogue — sources with verification status, categories, purpose coverage",
-    permission: "MACHINERY_MACHINE_READ at any scope or effective MACHINERY_LIBRARY_VIEW",
+    summary:
+      'Starter library catalogue — sources with verification status, categories, purpose coverage',
+    permission: 'MACHINERY_MACHINE_READ at any scope or effective MACHINERY_LIBRARY_VIEW',
   },
   'GET /machinery/health/library/coverage-matrix': {
-    summary: "Category x purpose coverage matrix — supported/missing/not_applicable, never gap-filled",
-    permission: "MACHINERY_MACHINE_READ at any scope or effective MACHINERY_LIBRARY_VIEW",
+    summary:
+      'Category x purpose coverage matrix — supported/missing/not_applicable, never gap-filled',
+    permission: 'MACHINERY_MACHINE_READ at any scope or effective MACHINERY_LIBRARY_VIEW',
   },
   'POST /machinery/health/library/import': {
-    summary: "Import starter-library templates as DRAFT — idempotent, never activates compliance restrictions",
-    permission: "MACHINERY_CATEGORY_CONFIGURE at company scope",
+    summary:
+      'Import starter-library templates as DRAFT — idempotent, never activates compliance restrictions',
+    permission: 'MACHINERY_CATEGORY_CONFIGURE at company scope',
   },
   'GET /machinery/health/library/upgrades': {
-    summary: "Compare imported library rows against the bundled version — never mutates local customization",
-    permission: "MACHINERY_MACHINE_READ at any scope or effective MACHINERY_LIBRARY_VIEW",
+    summary:
+      'Compare imported library rows against the bundled version — never mutates local customization',
+    permission: 'MACHINERY_MACHINE_READ at any scope or effective MACHINERY_LIBRARY_VIEW',
   },
   'GET /machinery/health/checklist-templates': {
-    summary: "List checklist templates — cursor-paginated, filterable by purpose/scope/category/status",
-    permission: "MACHINERY_MACHINE_READ at any scope or effective MACHINERY_LIBRARY_VIEW",
+    summary:
+      'List checklist templates — cursor-paginated, filterable by purpose/scope/category/status',
+    permission: 'MACHINERY_MACHINE_READ at any scope or effective MACHINERY_LIBRARY_VIEW',
   },
   'POST /machinery/health/checklist-templates': {
-    summary: "Create a checklist template in DRAFT with structured items",
-    permission: "MACHINERY_CATEGORY_CONFIGURE + effective MACHINERY_CHECKLIST_CONFIGURE for site/machine scopes",
+    summary: 'Create a checklist template in DRAFT with structured items',
+    permission:
+      'MACHINERY_CATEGORY_CONFIGURE + effective MACHINERY_CHECKLIST_CONFIGURE for site/machine scopes',
   },
   'GET /machinery/health/checklist-templates/{id}': {
-    summary: "Template detail with current revision metadata and library provenance",
-    permission: "MACHINERY_MACHINE_READ at any scope or effective MACHINERY_LIBRARY_VIEW",
+    summary: 'Template detail with current revision metadata and library provenance',
+    permission: 'MACHINERY_MACHINE_READ at any scope or effective MACHINERY_LIBRARY_VIEW',
   },
   'PATCH /machinery/health/checklist-templates/{id}': {
-    summary: "Edit draft metadata/items — published content immutable, recurrence weakening requires review",
-    permission: "MACHINERY_CATEGORY_CONFIGURE + effective MACHINERY_CHECKLIST_CONFIGURE for site/machine scopes",
+    summary:
+      'Edit draft metadata/items — published content immutable, recurrence weakening requires review',
+    permission:
+      'MACHINERY_CATEGORY_CONFIGURE + effective MACHINERY_CHECKLIST_CONFIGURE for site/machine scopes',
   },
   'POST /machinery/health/checklist-templates/{id}/revisions': {
-    summary: "Open a new revision draft on a published template — copies current published items",
-    permission: "MACHINERY_CATEGORY_CONFIGURE + effective MACHINERY_CHECKLIST_CONFIGURE for site/machine scopes",
+    summary: 'Open a new revision draft on a published template — copies current published items',
+    permission:
+      'MACHINERY_CATEGORY_CONFIGURE + effective MACHINERY_CHECKLIST_CONFIGURE for site/machine scopes',
   },
   'POST /machinery/health/checklist-templates/{id}/publish': {
-    summary: "Publish an immutable revision — optimistic concurrency, weakening requires independent review",
-    permission: "MACHINERY_CATEGORY_CONFIGURE + effective MACHINERY_CHECKLIST_CONFIGURE for site/machine scopes",
+    summary:
+      'Publish an immutable revision — optimistic concurrency, weakening requires independent review',
+    permission:
+      'MACHINERY_CATEGORY_CONFIGURE + effective MACHINERY_CHECKLIST_CONFIGURE for site/machine scopes',
   },
   'POST /machinery/health/checklist-templates/{id}/retire': {
-    summary: "Retire a template — archival preserves machines, versions, and evidence",
-    permission: "MACHINERY_CATEGORY_CONFIGURE at company scope",
+    summary: 'Retire a template — archival preserves machines, versions, and evidence',
+    permission: 'MACHINERY_CATEGORY_CONFIGURE at company scope',
   },
   'GET /machinery/health/checklist-templates/{id}/versions/{revision}': {
-    summary: "Pinned historical read of one revision including weakening review metadata",
-    permission: "MACHINERY_MACHINE_READ at any scope or effective MACHINERY_LIBRARY_VIEW",
+    summary: 'Pinned historical read of one revision including weakening review metadata',
+    permission: 'MACHINERY_MACHINE_READ at any scope or effective MACHINERY_LIBRARY_VIEW',
   },
   'POST /machinery/health/checklist-templates/{id}/weakening-reviews': {
-    summary: "Record an independent weakening review — self-review prohibited",
-    permission: "effective MACHINERY_CHECKLIST_CRITICAL_OVERRIDE_REVIEW for the template scope",
+    summary: 'Record an independent weakening review — self-review prohibited',
+    permission: 'effective MACHINERY_CHECKLIST_CRITICAL_OVERRIDE_REVIEW for the template scope',
   },
   'GET /machinery/health/overrides': {
-    summary: "List site/machine checklist override proposals — cursor-paginated",
-    permission: "MACHINERY_MACHINE_READ at any scope or effective MACHINERY_LIBRARY_VIEW",
+    summary: 'List site/machine checklist override proposals — cursor-paginated',
+    permission: 'MACHINERY_MACHINE_READ at any scope or effective MACHINERY_LIBRARY_VIEW',
   },
   'POST /machinery/health/overrides': {
-    summary: "Propose a site/machine checklist addition, removal, or modification for review",
-    permission: "effective MACHINERY_CHECKLIST_OVERRIDE_PROPOSE at the backing machinery department",
+    summary: 'Propose a site/machine checklist addition, removal, or modification for review',
+    permission:
+      'effective MACHINERY_CHECKLIST_OVERRIDE_PROPOSE at the backing machinery department',
   },
   'GET /machinery/health/overrides/{id}': {
-    summary: "Override detail with proposer, reviewer, decision, and audit metadata",
-    permission: "MACHINERY_MACHINE_READ at any scope or effective MACHINERY_LIBRARY_VIEW",
+    summary: 'Override detail with proposer, reviewer, decision, and audit metadata',
+    permission: 'MACHINERY_MACHINE_READ at any scope or effective MACHINERY_LIBRARY_VIEW',
   },
   'POST /machinery/health/overrides/{id}/submit': {
-    summary: "Submit a draft override for review",
-    permission: "effective MACHINERY_CHECKLIST_OVERRIDE_PROPOSE at the backing machinery department",
+    summary: 'Submit a draft override for review',
+    permission:
+      'effective MACHINERY_CHECKLIST_OVERRIDE_PROPOSE at the backing machinery department',
   },
   'POST /machinery/health/overrides/{id}/review': {
-    summary: "Approve or reject a submitted override — self-review prohibited, critical class needs review authority",
-    permission: "review authority at scope; CRITICAL_REVIEW class requires MACHINERY_CHECKLIST_CRITICAL_OVERRIDE_REVIEW",
+    summary:
+      'Approve or reject a submitted override — self-review prohibited, critical class needs review authority',
+    permission:
+      'review authority at scope; CRITICAL_REVIEW class requires MACHINERY_CHECKLIST_CRITICAL_OVERRIDE_REVIEW',
   },
   'GET /machinery/health/document-requirements': {
-    summary: "List machine document-requirement configuration — cursor-paginated",
-    permission: "MACHINERY_MACHINE_READ at any scope or effective MACHINERY_LIBRARY_VIEW",
+    summary: 'List machine document-requirement configuration — cursor-paginated',
+    permission: 'MACHINERY_MACHINE_READ at any scope or effective MACHINERY_LIBRARY_VIEW',
   },
   'POST /machinery/health/document-requirements': {
-    summary: "Create a document requirement in DRAFT — activate explicitly; never auto-blocks acceptance",
-    permission: "MACHINERY_CATEGORY_CONFIGURE at company scope",
+    summary:
+      'Create a document requirement in DRAFT — activate explicitly; never auto-blocks acceptance',
+    permission: 'MACHINERY_CATEGORY_CONFIGURE at company scope',
   },
   'PATCH /machinery/health/document-requirements/{id}': {
-    summary: "Update a document requirement — lifecycle DRAFT/ACTIVE/RETIRED, optimistic concurrency",
-    permission: "MACHINERY_CATEGORY_CONFIGURE at company scope",
+    summary:
+      'Update a document requirement — lifecycle DRAFT/ACTIVE/RETIRED, optimistic concurrency',
+    permission: 'MACHINERY_CATEGORY_CONFIGURE at company scope',
   },
   'GET /machinery/health/machines/{machineId}/checklist-preview': {
-    summary: "Deterministic resolved-checklist preview — gap/ambiguity explicit, never a fabricated pass",
-    permission: "MACHINERY_MACHINE_READ at the machine scope",
+    summary:
+      'Deterministic resolved-checklist preview — gap/ambiguity explicit, never a fabricated pass',
+    permission: 'MACHINERY_MACHINE_READ at the machine scope',
   },
   'GET /machinery/health/machines/{machineId}/document-compliance-preview': {
-    summary: "Document-compliance preview — sensitive identifiers withheld for restricted readers",
-    permission: "MACHINERY_MACHINE_READ at the machine scope",
+    summary: 'Document-compliance preview — sensitive identifiers withheld for restricted readers',
+    permission: 'MACHINERY_MACHINE_READ at the machine scope',
   },
   'POST /machinery-document-types': {
-    summary: "Create a configurable machine document type",
-    permission: "MACHINERY_CATEGORY_CONFIGURE at company scope",
+    summary: 'Create a configurable machine document type',
+    permission: 'MACHINERY_CATEGORY_CONFIGURE at company scope',
   },
   'GET /machinery-document-types': {
-    summary: "List machine document types",
-    permission: "MACHINERY_MACHINE_READ at any scope",
+    summary: 'List machine document types',
+    permission: 'MACHINERY_MACHINE_READ at any scope',
   },
   'PATCH /machinery-document-types/{id}': {
-    summary: "Update a document type (sensitivity, verification/expiry requirements)",
-    permission: "MACHINERY_CATEGORY_CONFIGURE at company scope",
+    summary: 'Update a document type (sensitivity, verification/expiry requirements)',
+    permission: 'MACHINERY_CATEGORY_CONFIGURE at company scope',
   },
   'GET /machines/lookup': {
-    summary: "Privacy-aware machine lookup — returns only machines inside the caller's authority; confirmed vs possible identity matches distinguished",
-    permission: "MACHINERY_MACHINE_READ at any scope + MACHINERY_ASSET_VIEW per backing department",
+    summary:
+      "Privacy-aware machine lookup — returns only machines inside the caller's authority; confirmed vs possible identity matches distinguished",
+    permission: 'MACHINERY_MACHINE_READ at any scope + MACHINERY_ASSET_VIEW per backing department',
   },
   'POST /machines/scan': {
-    summary: "Scan an opaque machine QR value — transported in the request body, never the URL, and redacted from body logging; QR possession alone grants no authority",
-    permission: "MACHINERY_MACHINE_READ at machine site + MACHINERY_QR_SCAN operation",
+    summary:
+      'Scan an opaque machine QR value — transported in the request body, never the URL, and redacted from body logging; QR possession alone grants no authority',
+    permission: 'MACHINERY_MACHINE_READ at machine site + MACHINERY_QR_SCAN operation',
   },
   'POST /machines': {
-    summary: "Create a machine registration draft — the permanent machine code is allocated now via the transactional sequence service (non-gapless; preserved through cancellation)",
-    permission: "MACHINERY_MACHINE_CREATE at site scope + MACHINERY_ASSET_REGISTER operation",
+    summary:
+      'Create a machine registration draft — the permanent machine code is allocated now via the transactional sequence service (non-gapless; preserved through cancellation)',
+    permission: 'MACHINERY_MACHINE_CREATE at site scope + MACHINERY_ASSET_REGISTER operation',
   },
   'GET /machines': {
-    summary: "List machines with keyset pagination — rows outside caller authority are never revealed",
-    permission: "MACHINERY_MACHINE_READ at any scope + MACHINERY_ASSET_VIEW per backing department",
+    summary:
+      'List machines with keyset pagination — rows outside caller authority are never revealed',
+    permission: 'MACHINERY_MACHINE_READ at any scope + MACHINERY_ASSET_VIEW per backing department',
   },
   'GET /machines/{id}': {
-    summary: "Machine detail — ownership/financial fields and sensitive documents stripped unless the caller clears the matching operation",
-    permission: "MACHINERY_MACHINE_READ at site + MACHINERY_ASSET_VIEW operation",
+    summary:
+      'Machine detail — ownership/financial fields and sensitive documents stripped unless the caller clears the matching operation',
+    permission: 'MACHINERY_MACHINE_READ at site + MACHINERY_ASSET_VIEW operation',
   },
   'PATCH /machines/{id}': {
-    summary: "Edit a DRAFT or RETURNED machine — values validated immediately; full requiredness enforced at submission",
-    permission: "MACHINERY_MACHINE_MANAGE at site + MACHINERY_ASSET_UPDATE operation",
+    summary:
+      'Edit a DRAFT or RETURNED machine — values validated immediately; full requiredness enforced at submission',
+    permission: 'MACHINERY_MACHINE_MANAGE at site + MACHINERY_ASSET_UPDATE operation',
   },
   'POST /machines/{id}/repin-category': {
-    summary: "Re-pin to a newer published category revision — audited, revalidated, never weakens required review",
-    permission: "MACHINERY_MACHINE_MANAGE at site + MACHINERY_ASSET_UPDATE operation",
+    summary:
+      'Re-pin to a newer published category revision — audited, revalidated, never weakens required review',
+    permission: 'MACHINERY_MACHINE_MANAGE at site + MACHINERY_ASSET_UPDATE operation',
   },
   'POST /machines/{id}/submit': {
-    summary: "Submit for registration review — freezes an immutable revision snapshot of values, ownership terms, photos, and document references",
-    permission: "MACHINERY_MACHINE_MANAGE at site + MACHINERY_ASSET_UPDATE operation",
+    summary:
+      'Submit for registration review — freezes an immutable revision snapshot of values, ownership terms, photos, and document references',
+    permission: 'MACHINERY_MACHINE_MANAGE at site + MACHINERY_ASSET_UPDATE operation',
   },
   'POST /machines/{id}/resubmit': {
-    summary: "Resubmit a RETURNED machine after correction — creates the next immutable revision",
-    permission: "MACHINERY_MACHINE_MANAGE at site + MACHINERY_ASSET_UPDATE operation",
+    summary: 'Resubmit a RETURNED machine after correction — creates the next immutable revision',
+    permission: 'MACHINERY_MACHINE_MANAGE at site + MACHINERY_ASSET_UPDATE operation',
   },
   'POST /machines/{id}/review-start': {
-    summary: "Move a submitted machine to UNDER_REVIEW",
-    permission: "MACHINERY_MACHINE_REVIEW + MACHINERY_REGISTRATION_REVIEW operation; no self-review",
+    summary: 'Move a submitted machine to UNDER_REVIEW',
+    permission:
+      'MACHINERY_MACHINE_REVIEW + MACHINERY_REGISTRATION_REVIEW operation; no self-review',
   },
   'POST /machines/{id}/return': {
-    summary: "Return the submission for correction with a mandatory reason",
-    permission: "MACHINERY_MACHINE_REVIEW + MACHINERY_REGISTRATION_RETURN operation; no self-review",
+    summary: 'Return the submission for correction with a mandatory reason',
+    permission:
+      'MACHINERY_MACHINE_REVIEW + MACHINERY_REGISTRATION_RETURN operation; no self-review',
   },
   'POST /machines/{id}/accept': {
-    summary: "Accept the submission — the machine enters the register as ACTIVE_ENTRY (register state only, never operational clearance)",
-    permission: "MACHINERY_MACHINE_REVIEW + MACHINERY_REGISTRATION_ACCEPT operation; no self-approval, including company administrators",
+    summary:
+      'Accept the submission — the machine enters the register as ACTIVE_ENTRY (register state only, never operational clearance)',
+    permission:
+      'MACHINERY_MACHINE_REVIEW + MACHINERY_REGISTRATION_ACCEPT operation; no self-approval, including company administrators',
   },
   'POST /machines/{id}/cancel': {
-    summary: "Cancel an abandoned DRAFT/RETURNED machine — the permanent code is preserved and never reused; active QR revoked",
-    permission: "MACHINERY_MACHINE_MANAGE at site + MACHINERY_ASSET_UPDATE operation",
+    summary:
+      'Cancel an abandoned DRAFT/RETURNED machine — the permanent code is preserved and never reused; active QR revoked',
+    permission: 'MACHINERY_MACHINE_MANAGE at site + MACHINERY_ASSET_UPDATE operation',
   },
   'POST /machines/{id}/register-state': {
-    summary: "Activate or deactivate the register entry of a REGISTERED machine — register lifecycle only, separate from operational status",
-    permission: "MACHINERY_MACHINE_MANAGE at site + MACHINERY_ASSET_ACTIVATE / MACHINERY_ASSET_DEACTIVATE operation",
+    summary:
+      'Activate or deactivate the register entry of a REGISTERED machine — register lifecycle only, separate from operational status',
+    permission:
+      'MACHINERY_MACHINE_MANAGE at site + MACHINERY_ASSET_ACTIVATE / MACHINERY_ASSET_DEACTIVATE operation',
   },
   'POST /machines/{id}/photos': {
-    summary: "Attach a photo — server-side image type check, category attachment caps, first photo deterministically primary",
-    permission: "MACHINERY_MACHINE_MANAGE at site + MACHINERY_ASSET_PHOTO_MANAGE operation",
+    summary:
+      'Attach a photo — server-side image type check, category attachment caps, first photo deterministically primary',
+    permission: 'MACHINERY_MACHINE_MANAGE at site + MACHINERY_ASSET_PHOTO_MANAGE operation',
   },
   'DELETE /machines/{id}/photos/{photoId}': {
-    summary: "Remove a photo before submission",
-    permission: "MACHINERY_MACHINE_MANAGE at site + MACHINERY_ASSET_PHOTO_MANAGE operation",
+    summary: 'Remove a photo before submission',
+    permission: 'MACHINERY_MACHINE_MANAGE at site + MACHINERY_ASSET_PHOTO_MANAGE operation',
   },
   'POST /machines/{id}/photos/{photoId}/primary': {
-    summary: "Set the primary photo deterministically",
-    permission: "MACHINERY_MACHINE_MANAGE at site + MACHINERY_ASSET_PHOTO_MANAGE operation",
+    summary: 'Set the primary photo deterministically',
+    permission: 'MACHINERY_MACHINE_MANAGE at site + MACHINERY_ASSET_PHOTO_MANAGE operation',
   },
   'POST /machines/{id}/documents': {
-    summary: "Attach an AVAILABLE document of a configured type",
-    permission: "MACHINERY_MACHINE_MANAGE at site + MACHINERY_DOCUMENT_UPLOAD operation",
+    summary: 'Attach an AVAILABLE document of a configured type',
+    permission: 'MACHINERY_MACHINE_MANAGE at site + MACHINERY_DOCUMENT_UPLOAD operation',
   },
   'POST /machines/{id}/documents/{docId}/verify': {
-    summary: "Verify an attached machine document",
-    permission: "MACHINERY_MACHINE_REVIEW + MACHINERY_DOCUMENT_VERIFY operation",
+    summary: 'Verify an attached machine document',
+    permission: 'MACHINERY_MACHINE_REVIEW + MACHINERY_DOCUMENT_VERIFY operation',
   },
   'POST /machines/{id}/documents/{docId}/reject': {
-    summary: "Reject an attached machine document",
-    permission: "MACHINERY_MACHINE_REVIEW + MACHINERY_DOCUMENT_REJECT operation",
+    summary: 'Reject an attached machine document',
+    permission: 'MACHINERY_MACHINE_REVIEW + MACHINERY_DOCUMENT_REJECT operation',
   },
   'GET /machines/{id}/submissions': {
-    summary: "Immutable submission revision history — sensitive content stripped per caller authority",
-    permission: "MACHINERY_MACHINE_READ at site + MACHINERY_ASSET_HISTORY_VIEW operation",
+    summary:
+      'Immutable submission revision history — sensitive content stripped per caller authority',
+    permission: 'MACHINERY_MACHINE_READ at site + MACHINERY_ASSET_HISTORY_VIEW operation',
   },
   'GET /machines/{id}/events': {
-    summary: "Machine domain-event timeline",
-    permission: "MACHINERY_MACHINE_READ at site + MACHINERY_ASSET_HISTORY_VIEW operation",
+    summary: 'Machine domain-event timeline',
+    permission: 'MACHINERY_MACHINE_READ at site + MACHINERY_ASSET_HISTORY_VIEW operation',
   },
   'POST /machines/{id}/qr': {
-    summary: "Issue the QR card for a REGISTERED machine",
-    permission: "MACHINERY_MACHINE_MANAGE at site + MACHINERY_QR_GENERATE operation",
+    summary: 'Issue the QR card for a REGISTERED machine',
+    permission: 'MACHINERY_MACHINE_MANAGE at site + MACHINERY_QR_GENERATE operation',
   },
   'POST /machines/{id}/qr/reissue': {
-    summary: "Reissue the QR card — the previous value is revoked immediately",
-    permission: "MACHINERY_MACHINE_MANAGE at site + MACHINERY_QR_REISSUE operation",
+    summary: 'Reissue the QR card — the previous value is revoked immediately',
+    permission: 'MACHINERY_MACHINE_MANAGE at site + MACHINERY_QR_REISSUE operation',
   },
   'POST /machines/{id}/qr/revoke': {
-    summary: "Revoke the active QR card",
-    permission: "MACHINERY_MACHINE_MANAGE at site + MACHINERY_QR_REVOKE operation",
+    summary: 'Revoke the active QR card',
+    permission: 'MACHINERY_MACHINE_MANAGE at site + MACHINERY_QR_REVOKE operation',
   },
   'GET /machines/{id}/qr/print': {
-    summary: "Print payload for the active QR card",
-    permission: "MACHINERY_MACHINE_READ at site + MACHINERY_QR_PRINT operation",
+    summary: 'Print payload for the active QR card',
+    permission: 'MACHINERY_MACHINE_READ at site + MACHINERY_QR_PRINT operation',
   },
 };
 
@@ -1666,7 +1836,8 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           },
           {
             name: 'Media',
-            description: 'Common image upload returning direct signed URLs and reusable documentIds',
+            description:
+              'Common image upload returning direct signed URLs and reusable documentIds',
           },
         ],
       },
@@ -1720,6 +1891,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           ['/labour-contractors', 'labour'],
           ['/safety', 'safety'],
           ['/machinery/health', 'machinery'],
+          ['/machinery/inspection', 'machinery'],
           ['/machines', 'machinery'],
           ['/machinery-providers', 'machinery'],
           ['/machinery-categories', 'machinery'],
@@ -2152,25 +2324,83 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     companyId: string,
     departmentId: string,
     operationKey: string,
-  ) => opAssignment.assertMachineryOperationAtDepartment(actor, companyId, departmentId, operationKey);
+  ) =>
+    opAssignment.assertMachineryOperationAtDepartment(actor, companyId, departmentId, operationKey);
+  // Machine Health Phase B1 — inspection execution: scoped assignments,
+  // reports, damage, protective holds, placements. No hold-release or
+  // return-to-service endpoints exist in B1 by design.
+  const machineInspectionService = new MachineInspectionService(
+    app.prisma,
+    machineryAuthorizer,
+    machineryOpAssert,
+    (companyId, employeeId, departmentId) =>
+      opAssignment.getEffectiveOperationsAtDepartment(companyId, employeeId, departmentId),
+  );
+  const machineryScopedCategoryService = new MachineryScopedCategoryService(
+    app.prisma,
+    machineryAuthorizer,
+    (companyId, flag) => delegationService.isEnabled(companyId, flag as never),
+  );
   const machineService =
     services.machineService ??
     new MachineService(
-        machineryUow,
-        machineryAuthorizer,
-        machineryOpAssert,
-        machineryBatchEvaluator,
-        makePrivilegedAdminProbe(app.prisma),
-      );
+      machineryUow,
+      machineryAuthorizer,
+      machineryOpAssert,
+      machineryBatchEvaluator,
+      makePrivilegedAdminProbe(app.prisma),
+      (tx, params) =>
+        machineInspectionService
+          .triggerInitialReceiptInTx(tx as never, params)
+          .then(() => undefined),
+      async ({ companyId, categoryId, projectId, siteId }) => {
+        const category = await app.prisma.machineryCategory.findFirst({
+          where: { id: categoryId, companyId },
+          select: {
+            id: true,
+            originType: true,
+            originProjectId: true,
+            originSiteId: true,
+          },
+        });
+        if (category === null) return; // missing-category failure surfaces on the PUBLISHED check
+        await machineryScopedCategoryService.assertCategoryUsableAtLocation(companyId, category, {
+          projectId,
+          siteId,
+        });
+      },
+    );
   // Same delivery-time revocation guard as safety records: a recipient whose
   // machinery read authority was revoked after emit never receives the row.
   notificationService.registerAccessRevalidator('MACHINE', (companyId, machineId, pid) =>
     machineService.canPrincipalAccessMachine(companyId, machineId, pid),
   );
+  // Same delivery-time revocation guard for every machine-health B1 aggregate:
+  // resolve the machine behind the notification, then apply the identical
+  // read-authority check. Revoked recipients never receive stale rows.
+  for (const aggType of [
+    'MACHINE_INSPECTION_TASK',
+    'MACHINE_HEALTH_REPORT',
+    'MACHINE_DAMAGE_REPORT',
+    'MACHINE_SAFETY_HOLD',
+    'MACHINE_PLACEMENT',
+  ]) {
+    notificationService.registerAccessRevalidator(aggType, async (companyId, aggregateId, pid) => {
+      const machineId = await machineInspectionService.machineIdForAggregate(
+        companyId,
+        aggType,
+        aggregateId,
+      );
+      if (machineId === null) return false;
+      return machineService.canPrincipalAccessMachine(companyId, machineId, pid);
+    });
+  }
   await app.register(
     machineryRoutes(
-      services.machinerySetupService ?? new MachinerySetupService(machineryUow, machineryAuthorizer),
+      services.machinerySetupService ??
+        new MachinerySetupService(machineryUow, machineryAuthorizer),
       machineService,
+      machineryScopedCategoryService,
     ),
     { prefix: '/api/v1' },
   );
@@ -2182,10 +2412,42 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     machineryOpAssert,
     machineryBatchEvaluator,
   );
+  const machineLibraryProvisioning = new MachineLibraryProvisioningService(
+    app.prisma,
+    machineryAuthorizer,
+  );
   const machineHealthResolution = new MachineHealthResolution(app.prisma, machineryAuthorizer);
-  await app.register(machineHealthRoutes(machineHealthService, machineHealthResolution), {
+  await app.register(
+    machineHealthRoutes(machineHealthService, machineHealthResolution, machineLibraryProvisioning),
+    {
+      prefix: '/api/v1',
+    },
+  );
+  const machineInspectionRemindersRef: {
+    current: { listForTask: (companyId: string, taskId: string) => Promise<unknown> } | null;
+  } = { current: null };
+  await app.register(
+    machineInspectionRoutes(machineInspectionService, {
+      listForTask: (companyId, taskId) =>
+        machineInspectionRemindersRef.current?.listForTask(companyId, taskId) ??
+        Promise.resolve([]),
+    }),
+    { prefix: '/api/v1' },
+  );
+  // Machine Health B2-1 — inspection plans: configuration, lifecycle, preview.
+  // No workers, no materialization, no reminders — activation executes nothing.
+  const machineInspectionPlanService = new MachineInspectionPlanService(
+    app.prisma,
+    machineryAuthorizer,
+    machineryOpAssert,
+    (companyId, category, location) =>
+      machineryScopedCategoryService.assertCategoryUsableAtLocation(companyId, category, location),
+  );
+  await app.register(machineInspectionPlanRoutes(machineInspectionPlanService), {
     prefix: '/api/v1',
   });
+  const machineCompetencyService = new MachineCompetencyService(app.prisma, machineryAuthorizer);
+  await app.register(machineCompetencyRoutes(machineCompetencyService), { prefix: '/api/v1' });
   await app.register(operationAssignmentRoutes(opAssignment), { prefix: '/api/v1' });
   await app.register(
     complianceRoutes(services.complianceService ?? new ComplianceService(app.prisma)),
@@ -2256,6 +2518,60 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
       },
       tvtReminderService,
       tvtService,
+    ),
+  });
+  // Machine inspection reconciliation — abandoned/ineligible assignments and
+  // the initial-receipt backstop. Retry-safe; business logic in the service.
+  // B2-3 reminder dispatch — durable rows fired by the worker; recipient
+  // resolution delegates to the inspection service's live audience logic.
+  const machineInspectionReminders = new MachineInspectionReminderService(app.prisma, {
+    resolveTaskAudienceInTx: (tx, companyId, task) =>
+      machineInspectionService.resolveTaskAudienceInTx(tx, companyId, task),
+    piPdRecipientsInTx: (tx, companyId, projectId, siteId) =>
+      machineInspectionService.resolvePiPdAudienceInTx(tx, companyId, projectId, siteId),
+  });
+  machineInspectionRemindersRef.current = machineInspectionReminders;
+  const machineInspectionMaterialization = new MachineInspectionMaterializationService(
+    app.prisma,
+    machineInspectionService,
+    machineInspectionPlanService,
+    (msg, meta) => {
+      app.log.info(meta ?? {}, msg);
+    },
+    undefined,
+    machineInspectionReminders,
+  );
+  // Machine Health B3 — clearance surface: external examinations, hold
+  // release, return to service, episodes, derived readiness, expiry monitor.
+  const machineClearanceService = new MachineClearanceService(
+    app.prisma,
+    machineryAuthorizer,
+    machineryOpAssert,
+  );
+  await app.register(machineClearanceRoutes(machineClearanceService), { prefix: '/api/v1' });
+  // Same revocation guard as the other machine-health aggregates.
+  notificationService.registerAccessRevalidator(
+    'MACHINE_EXTERNAL_EXAMINATION',
+    async (companyId, examinationId, pid) => {
+      const exam = await app.prisma.machineExternalExamination.findFirst({
+        where: { id: examinationId, companyId },
+        select: { machineId: true },
+      });
+      if (exam === null) return false;
+      return machineService.canPrincipalAccessMachine(companyId, exam.machineId, pid);
+    },
+  );
+  await app.register(machineInspectionWorkerPlugin, {
+    worker: new MachineInspectionWorker(
+      app.prisma,
+      machineInspectionService,
+      app.redis.duplicate({ maxRetriesPerRequest: null }),
+      (msg, meta) => {
+        app.log.info(meta ?? {}, msg);
+      },
+      machineInspectionMaterialization,
+      machineInspectionReminders,
+      machineClearanceService,
     ),
   });
   await app.register(mailRoutes(mailService), { prefix: '/api/v1' });
@@ -2455,6 +2771,16 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           (actor, principalId, meta) =>
             authService.createImpersonationSession(actor, principalId, meta),
           nodeEnv === 'production',
+          // Atomic library provisioning: tenant + starter-library content
+          // commit or roll back together inside the onboarding transaction.
+          (tx, params) =>
+            machineLibraryProvisioning
+              .provisionCompanyLibraryInTx(tx as never, {
+                companyId: params.companyId,
+                actorPrincipalId: params.actorPrincipalId,
+                mode: 'ONBOARDING',
+              })
+              .then(() => undefined),
         ),
       platformResolver,
     ),

@@ -65,7 +65,14 @@ import {
 } from './validation.js';
 
 const IMAGE_CONTENT_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/avif']);
-const MACHINE_STATUSES = new Set(['DRAFT', 'SUBMITTED', 'UNDER_REVIEW', 'RETURNED', 'REGISTERED', 'CANCELLED']);
+const MACHINE_STATUSES = new Set([
+  'DRAFT',
+  'SUBMITTED',
+  'UNDER_REVIEW',
+  'RETURNED',
+  'REGISTERED',
+  'CANCELLED',
+]);
 const EDITABLE_STATUSES = new Set(['DRAFT', 'RETURNED']);
 const ATTACHABLE_STATUSES = new Set(['DRAFT', 'RETURNED', 'REGISTERED']);
 const DEFAULT_MAX_PHOTOS = 25;
@@ -80,11 +87,16 @@ function companyTarget(companyId: string): ScopeTarget {
 }
 
 function encodeCursor(updatedAt: Date, id: string): string {
-  return Buffer.from(JSON.stringify({ u: updatedAt.toISOString(), id }), 'utf8').toString('base64url');
+  return Buffer.from(JSON.stringify({ u: updatedAt.toISOString(), id }), 'utf8').toString(
+    'base64url',
+  );
 }
 function decodeCursor(cursor: string): { updatedAt: Date; id: string } {
   try {
-    const parsed = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')) as { u?: unknown; id?: unknown };
+    const parsed = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')) as {
+      u?: unknown;
+      id?: unknown;
+    };
     if (typeof parsed.u !== 'string' || typeof parsed.id !== 'string') throw new Error('bad');
     const updatedAt = new Date(parsed.u);
     if (Number.isNaN(updatedAt.getTime())) throw new Error('bad');
@@ -101,6 +113,34 @@ export class MachineService {
     private readonly assertOperation: AssertMachineOperation,
     private readonly batchEvaluator: BatchMachineOperationEvaluator,
     private readonly privilegedAdmin: (principalId: string, companyId: string) => Promise<boolean>,
+    /** Post-registration hook — invoked INSIDE the registration transaction so
+     *  the machine-health initial-receipt task commits atomically with the
+     *  registration itself. Exactly-once is structural (partial unique index);
+     *  the reconciliation worker backstops any machine registered while the
+     *  hook was absent. */
+    private readonly afterMachineRegistered?: (
+      tx: import('./types.js').Tx,
+      params: {
+        companyId: string;
+        machine: {
+          id: string;
+          code: string;
+          departmentId: string;
+          siteId: string;
+          projectId: string;
+        };
+        actorPrincipalId: string | null;
+      },
+    ) => Promise<void>,
+    /** Scoped-category use validation — origin boundary plus effective
+     *  availability at the machine location. Injected from app wiring where
+     *  the scoped-category service lives; inside the registration tx. */
+    private readonly validateCategoryAtLocation?: (params: {
+      companyId: string;
+      categoryId: string;
+      projectId: string;
+      siteId: string;
+    }) => Promise<void>,
   ) {}
 
   // ------------------------------------------------------------------
@@ -117,7 +157,11 @@ export class MachineService {
     operationKey: string,
     apiPermission: string,
   ): Promise<void> {
-    const companyWide = await this.authorizer.hasPermission(actor.actorId, apiPermission, companyTarget(companyId));
+    const companyWide = await this.authorizer.hasPermission(
+      actor.actorId,
+      apiPermission,
+      companyTarget(companyId),
+    );
     if (companyWide) return;
     await this.assertOperation(actor, companyId, machine.departmentId, operationKey);
   }
@@ -130,7 +174,11 @@ export class MachineService {
     apiPermission: string,
     operationKey: string,
   ): Promise<void> {
-    await this.authorizer.assertPermission(actor.actorId, apiPermission, siteTarget(companyId, machine.siteId));
+    await this.authorizer.assertPermission(
+      actor.actorId,
+      apiPermission,
+      siteTarget(companyId, machine.siteId),
+    );
     await this.enforceOperation(actor, companyId, machine, operationKey, apiPermission);
   }
 
@@ -140,11 +188,19 @@ export class MachineService {
     machine: { departmentId: string; siteId: string },
     operationKey: string = OP_ASSET_VIEW,
   ): Promise<void> {
-    await this.authorizer.assertPermission(actor.actorId, PERM_MACHINE_READ, siteTarget(companyId, machine.siteId));
+    await this.authorizer.assertPermission(
+      actor.actorId,
+      PERM_MACHINE_READ,
+      siteTarget(companyId, machine.siteId),
+    );
     await this.enforceOperation(actor, companyId, machine, operationKey, PERM_MACHINE_READ);
   }
 
-  private async loadMachine(repos: MachineryRepos, companyId: string, id: string): Promise<Machine> {
+  private async loadMachine(
+    repos: MachineryRepos,
+    companyId: string,
+    id: string,
+  ): Promise<Machine> {
     const machine = await repos.machines.findById(companyId, id);
     if (machine === null) throw new MachineryEntityNotFoundError('MACHINE');
     return machine;
@@ -154,8 +210,16 @@ export class MachineService {
     repos: MachineryRepos,
     companyId: string,
     machine: Machine,
-  ): Promise<{ descriptor: CategoryDescriptor; reviewPolicy: CategoryReviewPolicy; revision: number }> {
-    const version = await repos.categories.findVersion(companyId, machine.categoryId, machine.categoryRevision);
+  ): Promise<{
+    descriptor: CategoryDescriptor;
+    reviewPolicy: CategoryReviewPolicy;
+    revision: number;
+  }> {
+    const version = await repos.categories.findVersion(
+      companyId,
+      machine.categoryId,
+      machine.categoryRevision,
+    );
     if (version === null) {
       // Structural invariant — a pinned published version is never deleted.
       throw new MachineryConflictError('pinned category revision is missing');
@@ -175,7 +239,11 @@ export class MachineService {
     companyId: string,
     input: MachineDraftInput & { idempotencyKey: string },
   ): Promise<Machine> {
-    if (typeof input.idempotencyKey !== 'string' || input.idempotencyKey.length < 8 || input.idempotencyKey.length > 80) {
+    if (
+      typeof input.idempotencyKey !== 'string' ||
+      input.idempotencyKey.length < 8 ||
+      input.idempotencyKey.length > 80
+    ) {
       fail('idempotencyKey', 'must be 8-80 characters');
     }
     assertValidDraftValues(input);
@@ -190,14 +258,16 @@ export class MachineService {
       // Idempotency: exact replay returns the original; different payload conflicts.
       const existing = await repos.machines.findByIdempotencyKey(companyId, input.idempotencyKey);
       if (existing !== null) {
-        if (existing.idempotencyFingerprint !== fingerprint) throw new MachineryIdempotencyConflictError();
+        if (existing.idempotencyFingerprint !== fingerprint)
+          throw new MachineryIdempotencyConflictError();
         return existing;
       }
 
       // References: backing department must be an ACTIVE MACHINERY department.
       const dept = await repos.departments.findById(companyId, input.departmentId);
       if (dept === null) throw new MachineryEntityNotFoundError('DEPARTMENT');
-      if (dept.category !== 'MACHINERY') fail('departmentId', 'must be a MACHINERY-category department');
+      if (dept.category !== 'MACHINERY')
+        fail('departmentId', 'must be a MACHINERY-category department');
       if (dept.status !== 'ACTIVE') fail('departmentId', 'department is not ACTIVE');
 
       const site = await repos.sites.findById(companyId, input.siteId);
@@ -207,7 +277,10 @@ export class MachineService {
       // The backing department must cover the machine's site — a company/HO
       // department covers everything; project/site departments must match.
       if (dept.scopeType === 'PROJECT' && dept.projectId !== site.projectId) {
-        fail('departmentId', 'the backing department is scoped to a different project than the site');
+        fail(
+          'departmentId',
+          'the backing department is scoped to a different project than the site',
+        );
       }
       if (dept.scopeType === 'SITE' && dept.siteId !== site.id) {
         fail('departmentId', 'the backing department is scoped to a different site');
@@ -218,10 +291,30 @@ export class MachineService {
       if (category.status !== 'PUBLISHED' || category.currentVersionId === null) {
         fail('categoryId', 'category must be PUBLISHED before machines can pin it');
       }
+      // Scoped availability + origin boundary — a PI/PD disable blocks new
+      // use inside their subtree; local categories never escape their origin.
+      if (this.validateCategoryAtLocation !== undefined) {
+        await this.validateCategoryAtLocation({
+          companyId,
+          categoryId: category.id,
+          projectId: site.projectId,
+          siteId: site.id,
+        });
+      }
 
       // Permission at the target site + REGISTER operation at the backing dept.
-      await this.authorizer.assertPermission(actor.actorId, PERM_MACHINE_CREATE, siteTarget(companyId, site.id));
-      await this.enforceOperation(actor, companyId, { departmentId: dept.id }, OP_ASSET_REGISTER, PERM_MACHINE_CREATE);
+      await this.authorizer.assertPermission(
+        actor.actorId,
+        PERM_MACHINE_CREATE,
+        siteTarget(companyId, site.id),
+      );
+      await this.enforceOperation(
+        actor,
+        companyId,
+        { departmentId: dept.id },
+        OP_ASSET_REGISTER,
+        PERM_MACHINE_CREATE,
+      );
 
       // Ownership-group reference validation.
       await this.validateOwnershipReferences(repos, companyId, input);
@@ -233,9 +326,17 @@ export class MachineService {
 
       // Category descriptor — validate supplied specification values against
       // the PINNED revision's declared field types.
-      const pinnedVersion = await repos.categories.findVersion(companyId, category.id, category.latestRevision);
-      if (pinnedVersion === null) throw new MachineryConflictError('published category revision missing');
-      this.validateSpecificationValues(input.specifications, pinnedVersion.descriptor as CategoryDescriptor);
+      const pinnedVersion = await repos.categories.findVersion(
+        companyId,
+        category.id,
+        category.latestRevision,
+      );
+      if (pinnedVersion === null)
+        throw new MachineryConflictError('published category revision missing');
+      this.validateSpecificationValues(
+        input.specifications,
+        pinnedVersion.descriptor as CategoryDescriptor,
+      );
 
       // Confirmed identity collision — checked at creation AND again at submit.
       if (input.serialNumber !== undefined && input.manufacturer !== undefined) {
@@ -268,8 +369,10 @@ export class MachineService {
           categoryRevision: category.latestRevision,
           ownershipType: input.ownershipType as never,
           ...this.scalarFields(input),
-          serialNormalized: input.serialNumber !== undefined ? normalizeIdentity(input.serialNumber) : null,
-          manufacturerNormalized: input.manufacturer !== undefined ? normalizeIdentity(input.manufacturer) : null,
+          serialNormalized:
+            input.serialNumber !== undefined ? normalizeIdentity(input.serialNumber) : null,
+          manufacturerNormalized:
+            input.manufacturer !== undefined ? normalizeIdentity(input.manufacturer) : null,
           ...this.ownershipFields(input),
           status: 'DRAFT',
           idempotencyKey: input.idempotencyKey,
@@ -288,7 +391,11 @@ export class MachineService {
         machineId: machine.id,
         type: 'CREATED',
         actorPrincipalId: actor.actorId,
-        payload: { code: machine.code, categoryRevision: machine.categoryRevision, employeeId: employee?.id ?? null },
+        payload: {
+          code: machine.code,
+          categoryRevision: machine.categoryRevision,
+          employeeId: employee?.id ?? null,
+        },
       });
       await repos.audit.record(
         auditEntry(actor, {
@@ -307,11 +414,31 @@ export class MachineService {
   private scalarFields(input: Partial<MachineDraftInput>): Record<string, unknown> {
     const out: Record<string, unknown> = {};
     const copy = [
-      'name', 'subcategory', 'description', 'manufacturer', 'model', 'manufacturingYear',
-      'serialNumber', 'registrationNumber', 'engineNumber', 'chassisNumber', 'vendorEquipmentRef',
-      'capacityUnit', 'ratedPowerUnit', 'energyType', 'hasHourMeter', 'hasOdometer',
-      'workArea', 'zone', 'storageLocation', 'receiptSource', 'receiptReference',
-      'initialCondition', 'observedDamage', 'conditionRemarks', 'receivedByEmployeeId',
+      'name',
+      'subcategory',
+      'description',
+      'manufacturer',
+      'model',
+      'manufacturingYear',
+      'serialNumber',
+      'registrationNumber',
+      'engineNumber',
+      'chassisNumber',
+      'vendorEquipmentRef',
+      'capacityUnit',
+      'ratedPowerUnit',
+      'energyType',
+      'hasHourMeter',
+      'hasOdometer',
+      'workArea',
+      'zone',
+      'storageLocation',
+      'receiptSource',
+      'receiptReference',
+      'initialCondition',
+      'observedDamage',
+      'conditionRemarks',
+      'receivedByEmployeeId',
       'provenanceExplanation',
     ] as const;
     for (const key of copy) {
@@ -328,8 +455,10 @@ export class MachineService {
       if (input[key] !== undefined) out[col] = input[key];
     }
     if (input.readingAt !== undefined) out.readingAt = new Date(input.readingAt);
-    if (input.plannedArrivalAt !== undefined) out.plannedArrivalAt = new Date(`${input.plannedArrivalAt}T00:00:00.000Z`);
-    if (input.receivedAt !== undefined) out.receivedAt = new Date(`${input.receivedAt}T00:00:00.000Z`);
+    if (input.plannedArrivalAt !== undefined)
+      out.plannedArrivalAt = new Date(`${input.plannedArrivalAt}T00:00:00.000Z`);
+    if (input.receivedAt !== undefined)
+      out.receivedAt = new Date(`${input.receivedAt}T00:00:00.000Z`);
     return out;
   }
 
@@ -337,13 +466,15 @@ export class MachineService {
     const out: Record<string, unknown> = {};
     if (input.owned !== undefined) {
       const o = input.owned;
-      if (o.purchaseDate !== undefined) out.purchaseDate = new Date(`${o.purchaseDate}T00:00:00.000Z`);
+      if (o.purchaseDate !== undefined)
+        out.purchaseDate = new Date(`${o.purchaseDate}T00:00:00.000Z`);
       if (o.supplierId !== undefined) out.supplierId = o.supplierId;
       if (o.invoiceNumber !== undefined) out.invoiceNumber = o.invoiceNumber;
       if (o.purchaseAmount !== undefined) out.purchaseAmount = o.purchaseAmount;
       if (o.purchaseCurrency !== undefined) out.purchaseCurrency = o.purchaseCurrency;
       if (o.assetAccountingRef !== undefined) out.assetAccountingRef = o.assetAccountingRef;
-      if (o.warrantyStart !== undefined) out.warrantyStart = new Date(`${o.warrantyStart}T00:00:00.000Z`);
+      if (o.warrantyStart !== undefined)
+        out.warrantyStart = new Date(`${o.warrantyStart}T00:00:00.000Z`);
       if (o.warrantyEnd !== undefined) out.warrantyEnd = new Date(`${o.warrantyEnd}T00:00:00.000Z`);
       if (o.serviceContact !== undefined) out.serviceContact = o.serviceContact;
     }
@@ -351,34 +482,48 @@ export class MachineService {
       const r = input.rented;
       if (r.rentalVendorId !== undefined) out.rentalVendorId = r.rentalVendorId;
       if (r.agreementReference !== undefined) out.agreementReference = r.agreementReference;
-      if (r.agreementStart !== undefined) out.agreementStart = new Date(`${r.agreementStart}T00:00:00.000Z`);
-      if (r.agreementEnd !== undefined) out.agreementEnd = new Date(`${r.agreementEnd}T00:00:00.000Z`);
+      if (r.agreementStart !== undefined)
+        out.agreementStart = new Date(`${r.agreementStart}T00:00:00.000Z`);
+      if (r.agreementEnd !== undefined)
+        out.agreementEnd = new Date(`${r.agreementEnd}T00:00:00.000Z`);
       if (r.rateAmount !== undefined) out.rateAmount = r.rateAmount;
       if (r.rateCurrency !== undefined) out.rateCurrency = r.rateCurrency;
       if (r.billingBasis !== undefined) out.billingBasis = r.billingBasis;
-      if (r.minimumBillingQuantity !== undefined) out.minimumBillingQuantity = r.minimumBillingQuantity;
+      if (r.minimumBillingQuantity !== undefined)
+        out.minimumBillingQuantity = r.minimumBillingQuantity;
       if (r.minimumBillingUnit !== undefined) out.minimumBillingUnit = r.minimumBillingUnit;
       if (r.overtimeTerms !== undefined) out.overtimeTerms = r.overtimeTerms;
       if (r.mobilizationCharge !== undefined) out.mobilizationCharge = r.mobilizationCharge;
       if (r.demobilizationCharge !== undefined) out.demobilizationCharge = r.demobilizationCharge;
       if (r.depositAmount !== undefined) out.depositAmount = r.depositAmount;
       if (r.fuelResponsibility !== undefined) out.fuelResponsibility = r.fuelResponsibility;
-      if (r.operatorResponsibility !== undefined) out.operatorResponsibility = r.operatorResponsibility;
-      if (r.maintenanceResponsibility !== undefined) out.maintenanceResponsibility = r.maintenanceResponsibility;
-      if (r.transportResponsibility !== undefined) out.transportResponsibility = r.transportResponsibility;
-      if (r.includedOperatingLimits !== undefined) out.includedOperatingLimits = r.includedOperatingLimits;
+      if (r.operatorResponsibility !== undefined)
+        out.operatorResponsibility = r.operatorResponsibility;
+      if (r.maintenanceResponsibility !== undefined)
+        out.maintenanceResponsibility = r.maintenanceResponsibility;
+      if (r.transportResponsibility !== undefined)
+        out.transportResponsibility = r.transportResponsibility;
+      if (r.includedOperatingLimits !== undefined)
+        out.includedOperatingLimits = r.includedOperatingLimits;
     }
     if (input.provided !== undefined) {
       const p = input.provided;
       if (p.providingVendorId !== undefined) out.providingVendorId = p.providingVendorId;
-      if (p.providingContractorId !== undefined) out.providingContractorId = p.providingContractorId;
-      if (p.authorizationReference !== undefined) out.authorizationReference = p.authorizationReference;
-      if (p.availabilityStart !== undefined) out.availabilityStart = new Date(`${p.availabilityStart}T00:00:00.000Z`);
-      if (p.availabilityEnd !== undefined) out.availabilityEnd = new Date(`${p.availabilityEnd}T00:00:00.000Z`);
+      if (p.providingContractorId !== undefined)
+        out.providingContractorId = p.providingContractorId;
+      if (p.authorizationReference !== undefined)
+        out.authorizationReference = p.authorizationReference;
+      if (p.availabilityStart !== undefined)
+        out.availabilityStart = new Date(`${p.availabilityStart}T00:00:00.000Z`);
+      if (p.availabilityEnd !== undefined)
+        out.availabilityEnd = new Date(`${p.availabilityEnd}T00:00:00.000Z`);
       if (p.fuelResponsibility !== undefined) out.fuelResponsibility = p.fuelResponsibility;
-      if (p.operatorResponsibility !== undefined) out.operatorResponsibility = p.operatorResponsibility;
-      if (p.maintenanceResponsibility !== undefined) out.maintenanceResponsibility = p.maintenanceResponsibility;
-      if (p.transportResponsibility !== undefined) out.transportResponsibility = p.transportResponsibility;
+      if (p.operatorResponsibility !== undefined)
+        out.operatorResponsibility = p.operatorResponsibility;
+      if (p.maintenanceResponsibility !== undefined)
+        out.maintenanceResponsibility = p.maintenanceResponsibility;
+      if (p.transportResponsibility !== undefined)
+        out.transportResponsibility = p.transportResponsibility;
     }
     return out;
   }
@@ -405,14 +550,21 @@ export class MachineService {
     if (input.provided?.providingVendorId !== undefined) {
       const provider = await repos.providers.findById(companyId, input.provided.providingVendorId);
       if (provider === null) throw new MachineryEntityNotFoundError('MACHINERY_PROVIDER');
-      if (provider.status !== 'ACTIVE') fail('provided.providingVendorId', 'provider is not ACTIVE');
+      if (provider.status !== 'ACTIVE')
+        fail('provided.providingVendorId', 'provider is not ACTIVE');
       const roles = provider.roles as string[];
       if (!roles.includes('CLIENT') && !roles.includes('OTHER_PROVIDER')) {
-        fail('provided.providingVendorId', 'provider does not serve a providing-party role (CLIENT or OTHER_PROVIDER)');
+        fail(
+          'provided.providingVendorId',
+          'provider does not serve a providing-party role (CLIENT or OTHER_PROVIDER)',
+        );
       }
     }
     if (input.provided?.providingContractorId !== undefined) {
-      const contractor = await repos.contractors.findById(companyId, input.provided.providingContractorId);
+      const contractor = await repos.contractors.findById(
+        companyId,
+        input.provided.providingContractorId,
+      );
       if (contractor === null) throw new MachineryEntityNotFoundError('CONTRACTOR');
     }
   }
@@ -433,7 +585,10 @@ export class MachineService {
     for (const [key, value] of Object.entries(specifications)) {
       const spec = declared.get(key);
       if (spec === undefined) {
-        fail('specifications', `unknown field key '${key}' — not declared by the pinned category descriptor`);
+        fail(
+          'specifications',
+          `unknown field key '${key}' — not declared by the pinned category descriptor`,
+        );
       }
       if (!this.valueMatchesType(value, spec.type, spec.options)) {
         fail('specifications', `field '${key}' does not match its declared type ${spec.type}`);
@@ -444,15 +599,37 @@ export class MachineService {
   private valueMatchesType(value: unknown, type: string, options: unknown): boolean {
     if (value === null) return true; // null means "cleared" — requiredness is submit-time
     switch (type) {
-      case 'TEXT': return typeof value === 'string';
-      case 'NUMBER': return typeof value === 'number' && Number.isFinite(value);
-      case 'DECIMAL': return (typeof value === 'number' && Number.isFinite(value)) || (typeof value === 'string' && /^[+-]?\d+(\.\d+)?$/.test(value));
-      case 'BOOLEAN': return typeof value === 'boolean';
-      case 'DATE': return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value);
-      case 'TIME': return typeof value === 'string' && /^\d{2}:\d{2}(:\d{2})?$/.test(value);
-      case 'SELECT': return typeof value === 'string' && (!Array.isArray(options) || (options as string[]).includes(value));
-      case 'MULTI_SELECT': return Array.isArray(value) && value.every((v) => typeof v === 'string' && (!Array.isArray(options) || (options as string[]).includes(v)));
-      default: return false; // FILE/IMAGE/SIGNATURE/QR/entity types unsupported in machine specs
+      case 'TEXT':
+        return typeof value === 'string';
+      case 'NUMBER':
+        return typeof value === 'number' && Number.isFinite(value);
+      case 'DECIMAL':
+        return (
+          (typeof value === 'number' && Number.isFinite(value)) ||
+          (typeof value === 'string' && /^[+-]?\d+(\.\d+)?$/.test(value))
+        );
+      case 'BOOLEAN':
+        return typeof value === 'boolean';
+      case 'DATE':
+        return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value);
+      case 'TIME':
+        return typeof value === 'string' && /^\d{2}:\d{2}(:\d{2})?$/.test(value);
+      case 'SELECT':
+        return (
+          typeof value === 'string' &&
+          (!Array.isArray(options) || (options as string[]).includes(value))
+        );
+      case 'MULTI_SELECT':
+        return (
+          Array.isArray(value) &&
+          value.every(
+            (v) =>
+              typeof v === 'string' &&
+              (!Array.isArray(options) || (options as string[]).includes(v)),
+          )
+        );
+      default:
+        return false; // FILE/IMAGE/SIGNATURE/QR/entity types unsupported in machine specs
     }
   }
 
@@ -474,7 +651,10 @@ export class MachineService {
       }
       // Immutable-after-creation anchors.
       if (input.departmentId !== undefined && input.departmentId !== machine.departmentId) {
-        fail('departmentId', 'the backing department is fixed at creation — cancel and re-register to change it');
+        fail(
+          'departmentId',
+          'the backing department is fixed at creation — cancel and re-register to change it',
+        );
       }
       if (input.siteId !== undefined && input.siteId !== machine.siteId) {
         fail('siteId', 'the initial site is fixed at creation — transfers are a later milestone');
@@ -484,15 +664,28 @@ export class MachineService {
       }
       if (input.ownershipType !== undefined && input.ownershipType !== machine.ownershipType) {
         // Ownership-type change is allowed only if no contradictory group data exists.
-        const hasGroupData = machine.supplierId !== null || machine.rentalVendorId !== null ||
-          machine.providingVendorId !== null || machine.providingContractorId !== null ||
-          machine.purchaseAmount !== null || machine.rateAmount !== null;
+        const hasGroupData =
+          machine.supplierId !== null ||
+          machine.rentalVendorId !== null ||
+          machine.providingVendorId !== null ||
+          machine.providingContractorId !== null ||
+          machine.purchaseAmount !== null ||
+          machine.rateAmount !== null;
         if (hasGroupData) {
-          fail('ownershipType', 'cannot change ownership type while ownership-group data is present — clear group fields first');
+          fail(
+            'ownershipType',
+            'cannot change ownership type while ownership-group data is present — clear group fields first',
+          );
         }
       }
 
-      await this.assertMachineCommand(actor, companyId, machine, PERM_MACHINE_MANAGE, OP_ASSET_UPDATE);
+      await this.assertMachineCommand(
+        actor,
+        companyId,
+        machine,
+        PERM_MACHINE_MANAGE,
+        OP_ASSET_UPDATE,
+      );
       await this.validateOwnershipReferences(repos, companyId, input);
 
       const pinned = await this.loadPinnedCategory(repos, companyId, machine);
@@ -575,7 +768,13 @@ export class MachineService {
       if (!EDITABLE_STATUSES.has(machine.status)) {
         throw new MachineryTransitionError('re-pinning is allowed only in DRAFT or RETURNED');
       }
-      await this.assertMachineCommand(actor, companyId, machine, PERM_MACHINE_MANAGE, OP_ASSET_UPDATE);
+      await this.assertMachineCommand(
+        actor,
+        companyId,
+        machine,
+        PERM_MACHINE_MANAGE,
+        OP_ASSET_UPDATE,
+      );
       const category = await repos.categories.findById(companyId, machine.categoryId);
       if (category === null) throw new MachineryEntityNotFoundError('MACHINERY_CATEGORY');
       if (category.status !== 'PUBLISHED') {
@@ -624,7 +823,8 @@ export class MachineService {
         companyId,
         {
           serialNormalized: args.serial !== undefined ? normalizeIdentity(args.serial) : undefined,
-          manufacturerNormalized: args.manufacturer !== undefined ? normalizeIdentity(args.manufacturer) : undefined,
+          manufacturerNormalized:
+            args.manufacturer !== undefined ? normalizeIdentity(args.manufacturer) : undefined,
           model: args.model,
           q: args.q,
         },
@@ -633,7 +833,8 @@ export class MachineService {
       // Privacy: only rows at sites the caller can read — same rule as list.
       const readable = await this.filterReadableMachines(repos, actor, companyId, rows);
       const normalizedSerial = args.serial !== undefined ? normalizeIdentity(args.serial) : null;
-      const normalizedManufacturer = args.manufacturer !== undefined ? normalizeIdentity(args.manufacturer) : null;
+      const normalizedManufacturer =
+        args.manufacturer !== undefined ? normalizeIdentity(args.manufacturer) : null;
       return readable.map((machine) => ({
         machine,
         matchKind:
@@ -655,7 +856,11 @@ export class MachineService {
     companyId: string,
     rows: Machine[],
   ): Promise<Machine[]> {
-    const companyWide = await this.authorizer.hasPermission(actor.actorId, PERM_MACHINE_READ, companyTarget(companyId));
+    const companyWide = await this.authorizer.hasPermission(
+      actor.actorId,
+      PERM_MACHINE_READ,
+      companyTarget(companyId),
+    );
     // Scope pre-filter: without company-wide read, the caller needs SITE scope
     // coverage — enforced per row below by the department evaluator, but the
     // API permission gate itself was already applied at route level for list.
@@ -867,7 +1072,18 @@ export class MachineService {
     actor: ActorContext,
     companyId: string,
     machine: Machine,
-    documents: { id: string; documentId: string; documentTypeId: string; documentNumber: string | null; issuingAuthority: string | null; issueDate: Date | null; expiryDate: Date | null; verificationStatus: string; remarks: string | null; createdAt: Date }[],
+    documents: {
+      id: string;
+      documentId: string;
+      documentTypeId: string;
+      documentNumber: string | null;
+      issuingAuthority: string | null;
+      issueDate: Date | null;
+      expiryDate: Date | null;
+      verificationStatus: string;
+      remarks: string | null;
+      createdAt: Date;
+    }[],
   ): Promise<unknown[]> {
     const privileged = await this.privilegedAdmin(actor.actorId, companyId);
     const types = await repos.documentTypes.list(companyId, true);
@@ -917,9 +1133,17 @@ export class MachineService {
     return this.uow.run(async (repos) => {
       const machine = await this.loadMachine(repos, companyId, machineId);
       if (!ATTACHABLE_STATUSES.has(machine.status)) {
-        throw new MachineryTransitionError(`photos cannot be changed while the machine is ${machine.status}`);
+        throw new MachineryTransitionError(
+          `photos cannot be changed while the machine is ${machine.status}`,
+        );
       }
-      await this.assertMachineCommand(actor, companyId, machine, PERM_MACHINE_MANAGE, OP_ASSET_PHOTO_MANAGE);
+      await this.assertMachineCommand(
+        actor,
+        companyId,
+        machine,
+        PERM_MACHINE_MANAGE,
+        OP_ASSET_PHOTO_MANAGE,
+      );
       const pinned = await this.loadPinnedCategory(repos, companyId, machine);
       const maxPhotos = pinned.reviewPolicy.maxPhotos ?? DEFAULT_MAX_PHOTOS;
       const count = await repos.photos.countForMachine(companyId, machineId);
@@ -958,10 +1182,16 @@ export class MachineService {
     const document = await repos.documents.findById(companyId, documentId);
     if (document === null) throw new MachineryEntityNotFoundError('DOCUMENT');
     if (document.status !== 'AVAILABLE') {
-      fail('documentId', `document is ${document.status} — only AVAILABLE documents can be attached`);
+      fail(
+        'documentId',
+        `document is ${document.status} — only AVAILABLE documents can be attached`,
+      );
     }
     if (document.contentType === null || !IMAGE_CONTENT_TYPES.has(document.contentType)) {
-      fail('documentId', 'server-side content check: only JPEG/PNG/WebP/AVIF images may be machine photographs');
+      fail(
+        'documentId',
+        'server-side content check: only JPEG/PNG/WebP/AVIF images may be machine photographs',
+      );
     }
     // Document scope must be consistent with the machine's placement — a
     // site-scoped document from another site cannot evidence this machine.
@@ -983,9 +1213,17 @@ export class MachineService {
     return this.uow.run(async (repos) => {
       const machine = await this.loadMachine(repos, companyId, machineId);
       if (!ATTACHABLE_STATUSES.has(machine.status)) {
-        throw new MachineryTransitionError(`photos cannot be changed while the machine is ${machine.status}`);
+        throw new MachineryTransitionError(
+          `photos cannot be changed while the machine is ${machine.status}`,
+        );
       }
-      await this.assertMachineCommand(actor, companyId, machine, PERM_MACHINE_MANAGE, OP_ASSET_PHOTO_MANAGE);
+      await this.assertMachineCommand(
+        actor,
+        companyId,
+        machine,
+        PERM_MACHINE_MANAGE,
+        OP_ASSET_PHOTO_MANAGE,
+      );
       const photo = await repos.photos.findById(companyId, photoId);
       if (photo?.machineId !== machineId) throw new MachineryEntityNotFoundError('MACHINE_PHOTO');
       const wasPrimary = photo.isPrimary;
@@ -1015,9 +1253,17 @@ export class MachineService {
     return this.uow.run(async (repos) => {
       const machine = await this.loadMachine(repos, companyId, machineId);
       if (!ATTACHABLE_STATUSES.has(machine.status)) {
-        throw new MachineryTransitionError(`photos cannot be changed while the machine is ${machine.status}`);
+        throw new MachineryTransitionError(
+          `photos cannot be changed while the machine is ${machine.status}`,
+        );
       }
-      await this.assertMachineCommand(actor, companyId, machine, PERM_MACHINE_MANAGE, OP_ASSET_PHOTO_MANAGE);
+      await this.assertMachineCommand(
+        actor,
+        companyId,
+        machine,
+        PERM_MACHINE_MANAGE,
+        OP_ASSET_PHOTO_MANAGE,
+      );
       const photo = await repos.photos.findById(companyId, photoId);
       if (photo?.machineId !== machineId) throw new MachineryEntityNotFoundError('MACHINE_PHOTO');
       await repos.photos.clearPrimary(companyId, machineId);
@@ -1052,9 +1298,17 @@ export class MachineService {
     return this.uow.run(async (repos) => {
       const machine = await this.loadMachine(repos, companyId, machineId);
       if (!ATTACHABLE_STATUSES.has(machine.status)) {
-        throw new MachineryTransitionError(`documents cannot be changed while the machine is ${machine.status}`);
+        throw new MachineryTransitionError(
+          `documents cannot be changed while the machine is ${machine.status}`,
+        );
       }
-      await this.assertMachineCommand(actor, companyId, machine, PERM_MACHINE_MANAGE, OP_DOC_UPLOAD);
+      await this.assertMachineCommand(
+        actor,
+        companyId,
+        machine,
+        PERM_MACHINE_MANAGE,
+        OP_DOC_UPLOAD,
+      );
       const pinned = await this.loadPinnedCategory(repos, companyId, machine);
       const maxDocuments = pinned.reviewPolicy.maxDocuments ?? DEFAULT_MAX_DOCUMENTS;
       const count = await repos.machineDocuments.countForMachine(companyId, machineId);
@@ -1062,11 +1316,15 @@ export class MachineService {
         fail('documents', `the category permits at most ${maxDocuments} linked documents`);
       }
       const type = await repos.documentTypes.findById(companyId, input.documentTypeId);
-      if (type?.status !== 'ACTIVE') throw new MachineryEntityNotFoundError('MACHINERY_DOCUMENT_TYPE');
+      if (type?.status !== 'ACTIVE')
+        throw new MachineryEntityNotFoundError('MACHINERY_DOCUMENT_TYPE');
       const document = await repos.documents.findById(companyId, input.documentId);
       if (document === null) throw new MachineryEntityNotFoundError('DOCUMENT');
       if (document.status !== 'AVAILABLE') {
-        fail('documentId', `document is ${document.status} — only AVAILABLE documents can be attached`);
+        fail(
+          'documentId',
+          `document is ${document.status} — only AVAILABLE documents can be attached`,
+        );
       }
       if (document.scopeType === 'SITE' && document.siteId !== machine.siteId) {
         fail('documentId', 'the document was captured at a different site than the machine');
@@ -1084,8 +1342,10 @@ export class MachineService {
         documentTypeId: input.documentTypeId,
         documentNumber: input.documentNumber ?? null,
         issuingAuthority: input.issuingAuthority ?? null,
-        issueDate: input.issueDate !== undefined ? new Date(`${input.issueDate}T00:00:00.000Z`) : null,
-        expiryDate: input.expiryDate !== undefined ? new Date(`${input.expiryDate}T00:00:00.000Z`) : null,
+        issueDate:
+          input.issueDate !== undefined ? new Date(`${input.issueDate}T00:00:00.000Z`) : null,
+        expiryDate:
+          input.expiryDate !== undefined ? new Date(`${input.expiryDate}T00:00:00.000Z`) : null,
         remarks: input.remarks ?? null,
       });
       await repos.events.record({
@@ -1139,13 +1399,18 @@ export class MachineService {
       );
       const doc = await repos.machineDocuments.findById(companyId, machineDocumentId);
       if (doc?.machineId !== machineId) throw new MachineryEntityNotFoundError('MACHINE_DOCUMENT');
-      const updated = await repos.machineDocuments.update(companyId, machineDocumentId, input.expectedVersion, {
-        verificationStatus: outcome,
-        verifiedByPrincipalId: actor.actorId,
-        verifiedAt: new Date(),
-        rejectionReason: outcome === 'REJECTED' ? (input.rejectionReason ?? null) : null,
-        ...(input.remarks !== undefined ? { remarks: input.remarks } : {}),
-      });
+      const updated = await repos.machineDocuments.update(
+        companyId,
+        machineDocumentId,
+        input.expectedVersion,
+        {
+          verificationStatus: outcome,
+          verifiedByPrincipalId: actor.actorId,
+          verifiedAt: new Date(),
+          rejectionReason: outcome === 'REJECTED' ? (input.rejectionReason ?? null) : null,
+          ...(input.remarks !== undefined ? { remarks: input.remarks } : {}),
+        },
+      );
       if (updated === null) throw new MachineryVersionConflictError();
       await repos.events.record({
         companyId,
@@ -1160,11 +1425,21 @@ export class MachineService {
   // ------------------------------------------------------------------
   // Submission & review
   // ------------------------------------------------------------------
-  async submit(actor: ActorContext, companyId: string, machineId: string, input: { expectedVersion: number }): Promise<Machine> {
+  async submit(
+    actor: ActorContext,
+    companyId: string,
+    machineId: string,
+    input: { expectedVersion: number },
+  ): Promise<Machine> {
     return this.submitInternal(actor, companyId, machineId, input, false);
   }
 
-  async resubmit(actor: ActorContext, companyId: string, machineId: string, input: { expectedVersion: number }): Promise<Machine> {
+  async resubmit(
+    actor: ActorContext,
+    companyId: string,
+    machineId: string,
+    input: { expectedVersion: number },
+  ): Promise<Machine> {
     return this.submitInternal(actor, companyId, machineId, input, true);
   }
 
@@ -1185,7 +1460,13 @@ export class MachineService {
             : `only a DRAFT machine can be submitted (currently ${machine.status}) — use resubmit for RETURNED`,
         );
       }
-      await this.assertMachineCommand(actor, companyId, machine, PERM_MACHINE_MANAGE, OP_ASSET_REGISTER);
+      await this.assertMachineCommand(
+        actor,
+        companyId,
+        machine,
+        PERM_MACHINE_MANAGE,
+        OP_ASSET_REGISTER,
+      );
 
       const pinned = await this.loadPinnedCategory(repos, companyId, machine);
 
@@ -1233,12 +1514,21 @@ export class MachineService {
         categoryDescriptorSnapshot: pinned.descriptor as never,
         reviewPolicySnapshot: pinned.reviewPolicy as never,
         photosSnapshot: photos.map((p) => ({
-          id: p.id, documentId: p.documentId, isPrimary: p.isPrimary, sortOrder: p.sortOrder, caption: p.caption,
+          id: p.id,
+          documentId: p.documentId,
+          isPrimary: p.isPrimary,
+          sortOrder: p.sortOrder,
+          caption: p.caption,
         })),
         documentsSnapshot: documents.map((d) => ({
-          id: d.id, documentId: d.documentId, documentTypeId: d.documentTypeId,
-          documentNumber: d.documentNumber, issuingAuthority: d.issuingAuthority,
-          issueDate: d.issueDate, expiryDate: d.expiryDate, verificationStatus: d.verificationStatus,
+          id: d.id,
+          documentId: d.documentId,
+          documentTypeId: d.documentTypeId,
+          documentNumber: d.documentNumber,
+          issuingAuthority: d.issuingAuthority,
+          issueDate: d.issueDate,
+          expiryDate: d.expiryDate,
+          verificationStatus: d.verificationStatus,
         })),
         outcome: 'PENDING',
         submittedByPrincipalId: actor.actorId,
@@ -1262,9 +1552,20 @@ export class MachineService {
       if (updated === null) throw new MachineryVersionConflictError();
 
       if (autoRegister) {
-        const autoSubmission = await repos.submissions.findByRevision(companyId, machineId, revision);
+        const autoSubmission = await repos.submissions.findByRevision(
+          companyId,
+          machineId,
+          revision,
+        );
         if (autoSubmission !== null) {
-          await repos.submissions.decide(companyId, autoSubmission.id, 'REGISTERED', actor.actorId, now, 'auto-registered — category policy does not require review');
+          await repos.submissions.decide(
+            companyId,
+            autoSubmission.id,
+            'REGISTERED',
+            actor.actorId,
+            now,
+            'auto-registered — category policy does not require review',
+          );
         }
       }
 
@@ -1300,6 +1601,20 @@ export class MachineService {
         recipientPrincipalIds: [...new Set(recipients)],
         summary: { machineCode: machine.code, machineId, revision: String(revision) },
       });
+      if (autoRegister) {
+        // Initial-receipt inspection — created atomically with registration.
+        await this.afterMachineRegistered?.(repos.tx, {
+          companyId,
+          machine: {
+            id: updated.id,
+            code: updated.code,
+            departmentId: updated.departmentId,
+            siteId: updated.siteId,
+            projectId: updated.projectId,
+          },
+          actorPrincipalId: actor.actorId,
+        });
+      }
       return updated;
     });
   }
@@ -1323,11 +1638,18 @@ export class MachineService {
     });
   }
 
-  async startReview(actor: ActorContext, companyId: string, machineId: string, input: { expectedVersion: number }): Promise<Machine> {
+  async startReview(
+    actor: ActorContext,
+    companyId: string,
+    machineId: string,
+    input: { expectedVersion: number },
+  ): Promise<Machine> {
     return this.uow.run(async (repos) => {
       const machine = await this.loadMachine(repos, companyId, machineId);
       if (machine.status !== 'SUBMITTED') {
-        throw new MachineryTransitionError(`only a SUBMITTED machine can enter review (currently ${machine.status})`);
+        throw new MachineryTransitionError(
+          `only a SUBMITTED machine can enter review (currently ${machine.status})`,
+        );
       }
       await this.assertReviewer(actor, companyId, machine, OP_REGISTRATION_REVIEW);
       this.assertNotSelfSubmitted(actor, machine);
@@ -1338,7 +1660,11 @@ export class MachineService {
       });
       if (updated === null) throw new MachineryVersionConflictError();
       await repos.events.record({
-        companyId, machineId, type: 'REVIEW_STARTED', actorPrincipalId: actor.actorId, payload: {},
+        companyId,
+        machineId,
+        type: 'REVIEW_STARTED',
+        actorPrincipalId: actor.actorId,
+        payload: {},
       });
       return updated;
     });
@@ -1359,7 +1685,11 @@ export class MachineService {
     machine: Machine,
     operationKey: string,
   ): Promise<void> {
-    await this.authorizer.assertPermission(actor.actorId, PERM_MACHINE_REVIEW, siteTarget(companyId, machine.siteId));
+    await this.authorizer.assertPermission(
+      actor.actorId,
+      PERM_MACHINE_REVIEW,
+      siteTarget(companyId, machine.siteId),
+    );
     await this.enforceOperation(actor, companyId, machine, operationKey, PERM_MACHINE_REVIEW);
   }
 
@@ -1370,19 +1700,35 @@ export class MachineService {
     input: { expectedVersion: number; returnReason: string; reviewNotes?: string },
   ): Promise<Machine> {
     if (typeof input.returnReason !== 'string' || input.returnReason.trim().length < 5) {
-      fail('returnReason', 'a specific return reason (≥5 chars) is required — the submitter corrects against it');
+      fail(
+        'returnReason',
+        'a specific return reason (≥5 chars) is required — the submitter corrects against it',
+      );
     }
     return this.uow.run(async (repos) => {
       const machine = await this.loadMachine(repos, companyId, machineId);
       if (machine.status !== 'SUBMITTED' && machine.status !== 'UNDER_REVIEW') {
-        throw new MachineryTransitionError(`only a machine in review can be returned (currently ${machine.status})`);
+        throw new MachineryTransitionError(
+          `only a machine in review can be returned (currently ${machine.status})`,
+        );
       }
       await this.assertReviewer(actor, companyId, machine, OP_REGISTRATION_RETURN);
       this.assertNotSelfSubmitted(actor, machine);
       const now = new Date();
-      const submission = await repos.submissions.findByRevision(companyId, machineId, machine.latestSubmissionRevision);
+      const submission = await repos.submissions.findByRevision(
+        companyId,
+        machineId,
+        machine.latestSubmissionRevision,
+      );
       if (submission !== null) {
-        await repos.submissions.decide(companyId, submission.id, 'RETURNED', actor.actorId, now, input.returnReason);
+        await repos.submissions.decide(
+          companyId,
+          submission.id,
+          'RETURNED',
+          actor.actorId,
+          now,
+          input.returnReason,
+        );
       }
       const updated = await repos.machines.update(companyId, machineId, input.expectedVersion, {
         status: 'RETURNED',
@@ -1392,7 +1738,10 @@ export class MachineService {
       });
       if (updated === null) throw new MachineryVersionConflictError();
       await repos.events.record({
-        companyId, machineId, type: 'RETURNED', actorPrincipalId: actor.actorId,
+        companyId,
+        machineId,
+        type: 'RETURNED',
+        actorPrincipalId: actor.actorId,
         payload: { revision: machine.latestSubmissionRevision },
       });
       await repos.audit.record(
@@ -1413,7 +1762,11 @@ export class MachineService {
           aggregateId: machineId,
           eventKey: `machine:${machineId}:returned:r${machine.latestSubmissionRevision}`,
           recipientPrincipalIds: [machine.submittedByPrincipalId],
-          summary: { machineCode: machine.code, machineId, revision: String(machine.latestSubmissionRevision) },
+          summary: {
+            machineCode: machine.code,
+            machineId,
+            revision: String(machine.latestSubmissionRevision),
+          },
         });
       }
       return updated;
@@ -1429,14 +1782,27 @@ export class MachineService {
     return this.uow.run(async (repos) => {
       const machine = await this.loadMachine(repos, companyId, machineId);
       if (machine.status !== 'SUBMITTED' && machine.status !== 'UNDER_REVIEW') {
-        throw new MachineryTransitionError(`only a machine in review can be accepted (currently ${machine.status})`);
+        throw new MachineryTransitionError(
+          `only a machine in review can be accepted (currently ${machine.status})`,
+        );
       }
       await this.assertReviewer(actor, companyId, machine, OP_REGISTRATION_ACCEPT);
       this.assertNotSelfSubmitted(actor, machine);
       const now = new Date();
-      const submission = await repos.submissions.findByRevision(companyId, machineId, machine.latestSubmissionRevision);
+      const submission = await repos.submissions.findByRevision(
+        companyId,
+        machineId,
+        machine.latestSubmissionRevision,
+      );
       if (submission !== null) {
-        await repos.submissions.decide(companyId, submission.id, 'REGISTERED', actor.actorId, now, null);
+        await repos.submissions.decide(
+          companyId,
+          submission.id,
+          'REGISTERED',
+          actor.actorId,
+          now,
+          null,
+        );
       }
       const updated = await repos.machines.update(companyId, machineId, input.expectedVersion, {
         status: 'REGISTERED',
@@ -1448,7 +1814,10 @@ export class MachineService {
       });
       if (updated === null) throw new MachineryVersionConflictError();
       await repos.events.record({
-        companyId, machineId, type: 'REGISTERED', actorPrincipalId: actor.actorId,
+        companyId,
+        machineId,
+        type: 'REGISTERED',
+        actorPrincipalId: actor.actorId,
         payload: { revision: machine.latestSubmissionRevision },
       });
       await repos.audit.record(
@@ -1473,9 +1842,25 @@ export class MachineService {
           aggregateId: machineId,
           eventKey: `machine:${machineId}:registered:r${machine.latestSubmissionRevision}`,
           recipientPrincipalIds: [...recipients],
-          summary: { machineCode: machine.code, machineId, revision: String(machine.latestSubmissionRevision) },
+          summary: {
+            machineCode: machine.code,
+            machineId,
+            revision: String(machine.latestSubmissionRevision),
+          },
         });
       }
+      // Initial-receipt inspection — created atomically with acceptance.
+      await this.afterMachineRegistered?.(repos.tx, {
+        companyId,
+        machine: {
+          id: updated.id,
+          code: updated.code,
+          departmentId: updated.departmentId,
+          siteId: updated.siteId,
+          projectId: updated.projectId,
+        },
+        actorPrincipalId: actor.actorId,
+      });
       return updated;
     });
   }
@@ -1495,7 +1880,13 @@ export class MachineService {
             : `a ${machine.status} machine cannot be cancelled — only DRAFT or RETURNED`,
         );
       }
-      await this.assertMachineCommand(actor, companyId, machine, PERM_MACHINE_MANAGE, OP_ASSET_UPDATE);
+      await this.assertMachineCommand(
+        actor,
+        companyId,
+        machine,
+        PERM_MACHINE_MANAGE,
+        OP_ASSET_UPDATE,
+      );
       const now = new Date();
       const updated = await repos.machines.update(companyId, machineId, input.expectedVersion, {
         status: 'CANCELLED',
@@ -1515,7 +1906,10 @@ export class MachineService {
         });
       }
       await repos.events.record({
-        companyId, machineId, type: 'CANCELLED', actorPrincipalId: actor.actorId,
+        companyId,
+        machineId,
+        type: 'CANCELLED',
+        actorPrincipalId: actor.actorId,
         payload: { reason: input.reason ?? null },
       });
       await repos.audit.record(
@@ -1560,12 +1954,18 @@ export class MachineService {
     actor: ActorContext,
     companyId: string,
     machineId: string,
-    input: { expectedVersion: number; registerState: 'ACTIVE_ENTRY' | 'DEACTIVATED_ENTRY'; reason?: string },
+    input: {
+      expectedVersion: number;
+      registerState: 'ACTIVE_ENTRY' | 'DEACTIVATED_ENTRY';
+      reason?: string;
+    },
   ): Promise<Machine> {
     return this.uow.run(async (repos) => {
       const machine = await this.loadMachine(repos, companyId, machineId);
       if (machine.status !== 'REGISTERED') {
-        throw new MachineryTransitionError('register lifecycle applies to REGISTERED machines only');
+        throw new MachineryTransitionError(
+          'register lifecycle applies to REGISTERED machines only',
+        );
       }
       if (machine.registerState === input.registerState) {
         throw new MachineryTransitionError(`machine is already ${input.registerState}`);
@@ -1582,8 +1982,15 @@ export class MachineService {
       });
       if (updated === null) throw new MachineryVersionConflictError();
       await repos.events.record({
-        companyId, machineId, type: 'REGISTER_STATE_CHANGED', actorPrincipalId: actor.actorId,
-        payload: { from: machine.registerState, to: input.registerState, reason: input.reason ?? null },
+        companyId,
+        machineId,
+        type: 'REGISTER_STATE_CHANGED',
+        actorPrincipalId: actor.actorId,
+        payload: {
+          from: machine.registerState,
+          to: input.registerState,
+          reason: input.reason ?? null,
+        },
       });
       await repos.audit.record(
         auditEntry(actor, {
@@ -1602,13 +2009,23 @@ export class MachineService {
   // ------------------------------------------------------------------
   // QR — opaque scan identifier, never an access credential.
   // ------------------------------------------------------------------
-  async issueQr(actor: ActorContext, companyId: string, machineId: string): Promise<{ cardId: string; qrValue: string }> {
+  async issueQr(
+    actor: ActorContext,
+    companyId: string,
+    machineId: string,
+  ): Promise<{ cardId: string; qrValue: string }> {
     return this.uow.run(async (repos) => {
       const machine = await this.loadMachine(repos, companyId, machineId);
       if (machine.status !== 'REGISTERED') {
         throw new MachineryTransitionError('QR cards are issued for REGISTERED machines only');
       }
-      await this.assertMachineCommand(actor, companyId, machine, PERM_MACHINE_MANAGE, OP_QR_GENERATE);
+      await this.assertMachineCommand(
+        actor,
+        companyId,
+        machine,
+        PERM_MACHINE_MANAGE,
+        OP_QR_GENERATE,
+      );
       const existing = await repos.qrCards.activeForMachine(companyId, machineId);
       if (existing !== null) return { cardId: existing.id, qrValue: existing.qrValue };
       const qrValue = `mq_${randomBytes(24).toString('base64url')}`;
@@ -1619,19 +2036,34 @@ export class MachineService {
         issuedByPrincipalId: actor.actorId,
       });
       await repos.events.record({
-        companyId, machineId, type: 'QR_ISSUED', actorPrincipalId: actor.actorId, payload: { cardId: card.id },
+        companyId,
+        machineId,
+        type: 'QR_ISSUED',
+        actorPrincipalId: actor.actorId,
+        payload: { cardId: card.id },
       });
       return { cardId: card.id, qrValue: card.qrValue };
     });
   }
 
-  async reissueQr(actor: ActorContext, companyId: string, machineId: string, input: { reason?: string }): Promise<{ cardId: string; qrValue: string }> {
+  async reissueQr(
+    actor: ActorContext,
+    companyId: string,
+    machineId: string,
+    input: { reason?: string },
+  ): Promise<{ cardId: string; qrValue: string }> {
     return this.uow.run(async (repos) => {
       const machine = await this.loadMachine(repos, companyId, machineId);
       if (machine.status !== 'REGISTERED') {
         throw new MachineryTransitionError('QR cards are reissued for REGISTERED machines only');
       }
-      await this.assertMachineCommand(actor, companyId, machine, PERM_MACHINE_MANAGE, OP_QR_REISSUE);
+      await this.assertMachineCommand(
+        actor,
+        companyId,
+        machine,
+        PERM_MACHINE_MANAGE,
+        OP_QR_REISSUE,
+      );
       const now = new Date();
       const existing = await repos.qrCards.activeForMachine(companyId, machineId);
       // Revoke BEFORE inserting — the partial unique index admits exactly one
@@ -1656,16 +2088,31 @@ export class MachineService {
         });
       }
       await repos.events.record({
-        companyId, machineId, type: 'QR_REISSUED', actorPrincipalId: actor.actorId, payload: { cardId: card.id },
+        companyId,
+        machineId,
+        type: 'QR_REISSUED',
+        actorPrincipalId: actor.actorId,
+        payload: { cardId: card.id },
       });
       return { cardId: card.id, qrValue: card.qrValue };
     });
   }
 
-  async revokeQr(actor: ActorContext, companyId: string, machineId: string, input: { reason: string }): Promise<void> {
+  async revokeQr(
+    actor: ActorContext,
+    companyId: string,
+    machineId: string,
+    input: { reason: string },
+  ): Promise<void> {
     return this.uow.run(async (repos) => {
       const machine = await this.loadMachine(repos, companyId, machineId);
-      await this.assertMachineCommand(actor, companyId, machine, PERM_MACHINE_MANAGE, OP_QR_REISSUE);
+      await this.assertMachineCommand(
+        actor,
+        companyId,
+        machine,
+        PERM_MACHINE_MANAGE,
+        OP_QR_REISSUE,
+      );
       const card = await repos.qrCards.activeForMachine(companyId, machineId);
       if (card === null) throw new MachineryEntityNotFoundError('MACHINE_QR_CARD');
       await repos.qrCards.update(companyId, card.id, {
@@ -1674,7 +2121,11 @@ export class MachineService {
         revokeReason: input.reason,
       });
       await repos.events.record({
-        companyId, machineId, type: 'QR_REVOKED', actorPrincipalId: actor.actorId, payload: { cardId: card.id },
+        companyId,
+        machineId,
+        type: 'QR_REVOKED',
+        actorPrincipalId: actor.actorId,
+        payload: { cardId: card.id },
       });
     });
   }
@@ -1692,11 +2143,21 @@ export class MachineService {
       const card = await repos.qrCards.findByValue(companyId, input.qrValue);
       if (card?.status !== 'ACTIVE') throw new MachineryEntityNotFoundError('MACHINE_QR_CARD');
       const machine = await this.loadMachine(repos, companyId, card.machineId);
-      await this.authorizer.assertPermission(actor.actorId, PERM_MACHINE_READ, siteTarget(companyId, machine.siteId));
+      await this.authorizer.assertPermission(
+        actor.actorId,
+        PERM_MACHINE_READ,
+        siteTarget(companyId, machine.siteId),
+      );
       await this.enforceOperation(actor, companyId, machine, OP_QR_SCAN, PERM_MACHINE_READ);
-      const sensitive = (await this.sensitiveAccessMap(actor, companyId, [machine])).get(machine.id) ?? noneSensitive();
+      const sensitive =
+        (await this.sensitiveAccessMap(actor, companyId, [machine])).get(machine.id) ??
+        noneSensitive();
       // Scan exposes machine identity/registration — never financial terms.
-      const serialized = this.serializeMachine(machine, { ownership: sensitive.ownership, purchase: false, rentalCost: false });
+      const serialized = this.serializeMachine(machine, {
+        ownership: sensitive.ownership,
+        purchase: false,
+        rentalCost: false,
+      });
       return {
         ...serialized,
         qrCardId: card.id,
@@ -1705,13 +2166,21 @@ export class MachineService {
     });
   }
 
-  async getPrintData(actor: ActorContext, companyId: string, machineId: string): Promise<Record<string, unknown>> {
+  async getPrintData(
+    actor: ActorContext,
+    companyId: string,
+    machineId: string,
+  ): Promise<Record<string, unknown>> {
     return this.uow.run(async (repos) => {
       const machine = await this.loadMachine(repos, companyId, machineId);
       if (machine.status !== 'REGISTERED') {
         throw new MachineryTransitionError('QR printing applies to REGISTERED machines');
       }
-      await this.authorizer.assertPermission(actor.actorId, PERM_MACHINE_READ, siteTarget(companyId, machine.siteId));
+      await this.authorizer.assertPermission(
+        actor.actorId,
+        PERM_MACHINE_READ,
+        siteTarget(companyId, machine.siteId),
+      );
       await this.enforceOperation(actor, companyId, machine, OP_QR_PRINT, PERM_MACHINE_READ);
       const card = await repos.qrCards.activeForMachine(companyId, machineId);
       if (card === null) throw new MachineryEntityNotFoundError('MACHINE_QR_CARD');
@@ -1731,12 +2200,24 @@ export class MachineService {
   async listSubmissions(actor: ActorContext, companyId: string, machineId: string) {
     return this.uow.run(async (repos) => {
       const machine = await this.loadMachine(repos, companyId, machineId);
-      await this.authorizer.assertPermission(actor.actorId, PERM_MACHINE_READ, siteTarget(companyId, machine.siteId));
-      await this.enforceOperation(actor, companyId, machine, OP_ASSET_HISTORY_VIEW, PERM_MACHINE_READ);
+      await this.authorizer.assertPermission(
+        actor.actorId,
+        PERM_MACHINE_READ,
+        siteTarget(companyId, machine.siteId),
+      );
+      await this.enforceOperation(
+        actor,
+        companyId,
+        machine,
+        OP_ASSET_HISTORY_VIEW,
+        PERM_MACHINE_READ,
+      );
       const submissions = await repos.submissions.listForMachine(companyId, machineId);
       // Frozen submissions carry financial values — apply the same sensitive
       // stripping as the live machine.
-      const sensitive = (await this.sensitiveAccessMap(actor, companyId, [machine])).get(machine.id) ?? noneSensitive();
+      const sensitive =
+        (await this.sensitiveAccessMap(actor, companyId, [machine])).get(machine.id) ??
+        noneSensitive();
       return submissions.map((s) => ({
         id: s.id,
         revision: s.revision,
@@ -1746,13 +2227,16 @@ export class MachineService {
         decidedByPrincipalId: s.decidedByPrincipalId,
         decidedAt: s.decidedAt,
         decisionReason: s.decisionReason,
-        snapshot: sensitive.ownership && sensitive.purchase
-          ? s.snapshot
-          : stripSensitiveFromSnapshot(s.snapshot as Record<string, unknown>, sensitive),
+        snapshot:
+          sensitive.ownership && sensitive.purchase
+            ? s.snapshot
+            : stripSensitiveFromSnapshot(s.snapshot as Record<string, unknown>, sensitive),
         categoryDescriptorSnapshot: s.categoryDescriptorSnapshot,
         reviewPolicySnapshot: s.reviewPolicySnapshot,
         photosSnapshot: s.photosSnapshot,
-        documentsSnapshot: sensitive.ownership ? s.documentsSnapshot : stripDocumentRefs(s.documentsSnapshot),
+        documentsSnapshot: sensitive.ownership
+          ? s.documentsSnapshot
+          : stripDocumentRefs(s.documentsSnapshot),
       }));
     });
   }
@@ -1760,8 +2244,18 @@ export class MachineService {
   async listEvents(actor: ActorContext, companyId: string, machineId: string, limit: number) {
     return this.uow.run(async (repos) => {
       const machine = await this.loadMachine(repos, companyId, machineId);
-      await this.authorizer.assertPermission(actor.actorId, PERM_MACHINE_READ, siteTarget(companyId, machine.siteId));
-      await this.enforceOperation(actor, companyId, machine, OP_ASSET_HISTORY_VIEW, PERM_MACHINE_READ);
+      await this.authorizer.assertPermission(
+        actor.actorId,
+        PERM_MACHINE_READ,
+        siteTarget(companyId, machine.siteId),
+      );
+      await this.enforceOperation(
+        actor,
+        companyId,
+        machine,
+        OP_ASSET_HISTORY_VIEW,
+        PERM_MACHINE_READ,
+      );
       return repos.events.listForMachine(companyId, machineId, Math.min(limit, 200));
     });
   }
@@ -1772,12 +2266,33 @@ function noneSensitive(): { ownership: boolean; purchase: boolean; rentalCost: b
 }
 
 const OWNERSHIP_SNAPSHOT_KEYS = [
-  'purchaseDate', 'supplierId', 'invoiceNumber', 'assetAccountingRef', 'warrantyStart', 'warrantyEnd',
-  'serviceContact', 'rentalVendorId', 'agreementReference', 'agreementStart', 'agreementEnd', 'billingBasis',
-  'minimumBillingQuantity', 'minimumBillingUnit', 'overtimeTerms', 'includedOperatingLimits',
-  'providingVendorId', 'providingContractorId', 'authorizationReference', 'availabilityStart', 'availabilityEnd',
-  'vendorEquipmentRef', 'provenanceExplanation', 'fuelResponsibility', 'operatorResponsibility',
-  'maintenanceResponsibility', 'transportResponsibility',
+  'purchaseDate',
+  'supplierId',
+  'invoiceNumber',
+  'assetAccountingRef',
+  'warrantyStart',
+  'warrantyEnd',
+  'serviceContact',
+  'rentalVendorId',
+  'agreementReference',
+  'agreementStart',
+  'agreementEnd',
+  'billingBasis',
+  'minimumBillingQuantity',
+  'minimumBillingUnit',
+  'overtimeTerms',
+  'includedOperatingLimits',
+  'providingVendorId',
+  'providingContractorId',
+  'authorizationReference',
+  'availabilityStart',
+  'availabilityEnd',
+  'vendorEquipmentRef',
+  'provenanceExplanation',
+  'fuelResponsibility',
+  'operatorResponsibility',
+  'maintenanceResponsibility',
+  'transportResponsibility',
 ];
 
 function stripSensitiveFromSnapshot(

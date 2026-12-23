@@ -16,6 +16,7 @@ export const SEQUENCE_ENTITY_KEYS = [
   'SAFETY_HAZARD',
   'SAFETY_INCIDENT',
   'MACHINE',
+  'MACHINE_HEALTH_REPORT',
 ] as const;
 
 export type SequenceEntityKey = (typeof SEQUENCE_ENTITY_KEYS)[number];
@@ -204,11 +205,20 @@ export const PREDEFINED_SEQUENCES: readonly SequenceDefaults[] = [
     // design: cancelled drafts burn numbers harmlessly.
     allowManualOverride: false,
   },
+  {
+    entityKey: 'MACHINE_HEALTH_REPORT',
+    label: 'Machine Health Report',
+    domain: 'MACHINERY',
+    prefix: 'MIR',
+    separator: '-',
+    tokenPattern: null,
+    padding: 5,
+    resetPolicy: 'NEVER',
+    allowManualOverride: false,
+  },
 ];
 
-export const SequenceEntityKeyEnum = Type.Union(
-  SEQUENCE_ENTITY_KEYS.map((k) => Type.Literal(k)),
-);
+export const SequenceEntityKeyEnum = Type.Union(SEQUENCE_ENTITY_KEYS.map((k) => Type.Literal(k)));
 
 export const SequenceResetPolicyEnum = Type.Union(
   SEQUENCE_RESET_POLICIES.map((p) => Type.Literal(p)),
@@ -311,7 +321,7 @@ export function formatSequenceCode(
       .replace(/\{YYYY\}/gi, yyyy)
       .replace(/\{YY\}/gi, yy)
       .replace(/\{MM\}/gi, mm)
-      .replace(/^[-\/_.\s]+|[-\/_.\s]+$/g, '');
+      .replace(/^[-/_.\s]+|[-/_.\s]+$/g, '');
     if (resolved.length > 0) parts.push(resolved);
   }
 

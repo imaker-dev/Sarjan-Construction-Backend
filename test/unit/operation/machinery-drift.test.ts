@@ -7,6 +7,10 @@ import {
   MACHINERY_BUNDLE_V2_ADDITIONS,
   MACHINERY_BUNDLE_V3_ADDITIONS,
   MACHINERY_OPERATION_BUNDLE_V3,
+  MACHINERY_BUNDLE_V4_ADDITIONS,
+  MACHINERY_OPERATION_BUNDLE_V4,
+  MACHINERY_OPERATION_BUNDLE_V5,
+  MACHINERY_BUNDLE_V5_ADDITIONS,
   MACHINERY_BUNDLE_CURRENT_KEY_SET,
   MACHINERY_BUNDLE_VERSION,
   MACHINERY_BUNDLE_CURRENT_VERSION,
@@ -67,7 +71,9 @@ describe('Machinery bundle integrity', () => {
     expect(MACHINERY_OPERATION_BUNDLE_V2).toHaveLength(283);
     expect(new Set(MACHINERY_OPERATION_BUNDLE_V2).size).toBe(283);
     // V1 is never mutated — the first 280 keys are exactly the V1 bundle in order.
-    expect([...MACHINERY_OPERATION_BUNDLE_V2].slice(0, 280)).toEqual([...MACHINERY_OPERATION_BUNDLE_V1]);
+    expect([...MACHINERY_OPERATION_BUNDLE_V2].slice(0, 280)).toEqual([
+      ...MACHINERY_OPERATION_BUNDLE_V1,
+    ]);
     expect(MACHINERY_BUNDLE_V2_ADDITIONS).toEqual([
       'MACHINERY_REGISTRATION_REVIEW',
       'MACHINERY_REGISTRATION_RETURN',
@@ -79,25 +85,81 @@ describe('Machinery bundle integrity', () => {
   });
 
   it('bundle V3 adds exactly the three machine-health collaboration keys, preserving V2 immutably', () => {
-    expect(MACHINERY_BUNDLE_CURRENT_VERSION).toBe(3);
     expect(MACHINERY_OPERATION_BUNDLE_V3).toHaveLength(286);
     expect(new Set(MACHINERY_OPERATION_BUNDLE_V3).size).toBe(286);
     // V2 is never mutated — the first 283 keys are exactly the V2 bundle in order.
-    expect([...MACHINERY_OPERATION_BUNDLE_V3].slice(0, 283)).toEqual([...MACHINERY_OPERATION_BUNDLE_V2]);
+    expect([...MACHINERY_OPERATION_BUNDLE_V3].slice(0, 283)).toEqual([
+      ...MACHINERY_OPERATION_BUNDLE_V2,
+    ]);
     expect(MACHINERY_BUNDLE_V3_ADDITIONS).toEqual([
       'MACHINERY_LIBRARY_VIEW',
       'MACHINERY_CHECKLIST_OVERRIDE_PROPOSE',
       'MACHINERY_CHECKLIST_CRITICAL_OVERRIDE_REVIEW',
     ]);
-    expect(MACHINERY_OPERATION_BUNDLE_CURRENT).toBe(MACHINERY_OPERATION_BUNDLE_V3);
     for (const key of MACHINERY_BUNDLE_V3_ADDITIONS) {
       expect(MACHINERY_BUNDLE_CURRENT_KEY_SET.has(key)).toBe(true);
     }
     // catalogue rows exist in the Phase-A migration
-    const sql = readFileSync('prisma/migrations/20270211000000_machine_health_phase_a/migration.sql', 'utf8');
+    const sql = readFileSync(
+      'prisma/migrations/20270211000000_machine_health_phase_a/migration.sql',
+      'utf8',
+    );
     for (const key of MACHINERY_BUNDLE_V3_ADDITIONS) {
       expect(sql).toContain(key);
     }
+  });
+
+  it('bundle V4 adds exactly the one machine-health B1 placement key, preserving V3 immutably', () => {
+    expect(MACHINERY_OPERATION_BUNDLE_V4).toHaveLength(287);
+    expect(new Set(MACHINERY_OPERATION_BUNDLE_V4).size).toBe(287);
+    // V3 is never mutated — the first 286 keys are exactly the V3 bundle in order.
+    expect([...MACHINERY_OPERATION_BUNDLE_V4].slice(0, 286)).toEqual([
+      ...MACHINERY_OPERATION_BUNDLE_V3,
+    ]);
+    expect(MACHINERY_BUNDLE_V4_ADDITIONS).toEqual(['MACHINERY_PLACEMENT_RECORD']);
+    // CURRENT advanced to V5 with B3 — the V4 bundle itself is immutable.
+    for (const key of MACHINERY_BUNDLE_V4_ADDITIONS) {
+      expect(MACHINERY_BUNDLE_CURRENT_KEY_SET.has(key)).toBe(true);
+    }
+    // catalogue row exists in the B1 migration
+    const sql = readFileSync(
+      'prisma/migrations/20270213000000_machine_health_b1/migration.sql',
+      'utf8',
+    );
+    for (const key of MACHINERY_BUNDLE_V4_ADDITIONS) {
+      expect(sql).toContain(key);
+    }
+  });
+
+  it('bundle V5 adds exactly the two machine-health B3 examination keys, preserving V4 immutably', () => {
+    expect(MACHINERY_BUNDLE_CURRENT_VERSION).toBe(5);
+    expect(MACHINERY_OPERATION_BUNDLE_V5).toHaveLength(289);
+    expect(new Set(MACHINERY_OPERATION_BUNDLE_V5).size).toBe(289);
+    // V4 is never mutated — the first 287 keys are exactly the V4 bundle in order.
+    expect([...MACHINERY_OPERATION_BUNDLE_V5].slice(0, 287)).toEqual([
+      ...MACHINERY_OPERATION_BUNDLE_V4,
+    ]);
+    expect(MACHINERY_BUNDLE_V5_ADDITIONS).toEqual([
+      'MACHINERY_EXTERNAL_EXAM_RECORD',
+      'MACHINERY_EXTERNAL_EXAM_VERIFY',
+    ]);
+    expect(MACHINERY_OPERATION_BUNDLE_CURRENT).toBe(MACHINERY_OPERATION_BUNDLE_V5);
+    for (const key of MACHINERY_BUNDLE_V5_ADDITIONS) {
+      expect(MACHINERY_BUNDLE_CURRENT_KEY_SET.has(key)).toBe(true);
+    }
+    // catalogue rows exist in the B3 migration
+    const sql = readFileSync(
+      'prisma/migrations/20270221000000_machine_health_b3_and_suspension/migration.sql',
+      'utf8',
+    );
+    for (const key of MACHINERY_BUNDLE_V5_ADDITIONS) {
+      expect(sql).toContain(key);
+    }
+    // RETURN_TO_SERVICE_AUTHORIZE and SAFETY_HOLD_RELEASE predate B3 (V1 base
+    // catalogue) — V5 deliberately does not duplicate them.
+    expect(MACHINERY_BUNDLE_V5_ADDITIONS).not.toContain('MACHINERY_RETURN_TO_SERVICE_AUTHORIZE');
+    expect(MACHINERY_BUNDLE_CURRENT_KEY_SET.has('MACHINERY_RETURN_TO_SERVICE_AUTHORIZE')).toBe(true);
+    expect(MACHINERY_BUNDLE_CURRENT_KEY_SET.has('MACHINERY_SAFETY_HOLD_RELEASE')).toBe(true);
   });
 
   it('the machine-onboarding migration seeds the three V2 keys with reviewed inheritance', () => {
@@ -111,9 +173,7 @@ describe('Machinery bundle integrity', () => {
     // REVIEW/RETURN are leadership-inheritable (PI/PD boundary review);
     // ACCEPT is a high-impact final decision and stays non-inheritable.
     const acceptRow =
-      onboardingSql
-        .split(/\r?\n/)
-        .find((l) => l.includes('MACHINERY_REGISTRATION_ACCEPT')) ?? '';
+      onboardingSql.split(/\r?\n/).find((l) => l.includes('MACHINERY_REGISTRATION_ACCEPT')) ?? '';
     expect(acceptRow.trimEnd().endsWith('FALSE)')).toBe(true);
   });
 

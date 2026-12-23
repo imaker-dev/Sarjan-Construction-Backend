@@ -162,8 +162,46 @@ const TITLES: Record<string, (s: Record<string, string>) => string> = {
   SAFETY_RECORD_RESUBMITTED: (s) => `Daily safety record resubmitted (${s.workDate ?? ''})`.trim(),
   SAFETY_RECORD_ACCEPTED: (s) => `Daily safety record accepted (${s.workDate ?? ''})`.trim(),
   MACHINE_SUBMITTED: (s) => `Machine registration submitted (${s.machineCode ?? ''})`.trim(),
-  MACHINE_RETURNED: (s) => `Machine registration returned for correction (${s.machineCode ?? ''})`.trim(),
+  MACHINE_RETURNED: (s) =>
+    `Machine registration returned for correction (${s.machineCode ?? ''})`.trim(),
   MACHINE_REGISTERED: (s) => `Machine registered (${s.machineCode ?? ''})`.trim(),
+  // Machine Health B1 — titles carry machine/report codes only, never
+  // finding content, damage descriptions, or answer values.
+  MACHINE_INSPECTION_TASK_PUBLISHED: (s) =>
+    `Inspection task published (${s.machineCode ?? ''})`.trim(),
+  MACHINE_INSPECTION_TASK_ASSIGNED: (s) =>
+    `Inspection task assigned to you (${s.machineCode ?? ''})`.trim(),
+  MACHINE_INSPECTION_TASK_UNASSIGNED_NOTIFY: (s) =>
+    `Inspection task reassigned away (${s.machineCode ?? ''})`.trim(),
+  MACHINE_INSPECTION_TASK_CANCELLED: (s) =>
+    `Inspection task cancelled (${s.machineCode ?? ''})`.trim(),
+  MACHINE_INSPECTION_ESCALATED: (s) =>
+    `Inspection task escalated — unassigned (${s.machineCode ?? ''})`.trim(),
+  MACHINE_INSPECTION_REPORT_SUBMITTED: (s) =>
+    `Inspection report submitted for review (${s.machineCode ?? ''})`.trim(),
+  MACHINE_INSPECTION_REPORT_RETURNED: (s) =>
+    `Inspection report returned for correction (${s.machineCode ?? ''})`.trim(),
+  MACHINE_INSPECTION_REPORT_ACCEPTED: (s) =>
+    `Inspection report accepted (${s.machineCode ?? ''})`.trim(),
+  MACHINE_INSPECTION_REPORT_REINSPECTION_REQUIRED: (s) =>
+    `Re-inspection required (${s.machineCode ?? ''})`.trim(),
+  MACHINE_DAMAGE_REPORTED: (s) => `Machine damage reported (${s.machineCode ?? ''})`.trim(),
+  MACHINE_DAMAGE_CRITICAL: (s) =>
+    `CRITICAL machine damage — protective hold applied (${s.machineCode ?? ''})`.trim(),
+  MACHINE_SAFETY_HOLD_APPLIED: (s) => `Safety hold applied (${s.machineCode ?? ''})`.trim(),
+  MACHINE_GARAGE_PLACED: (s) => `Machine placed in garage/workshop (${s.machineCode ?? ''})`.trim(),
+  MACHINE_GARAGE_RELEASED: (s) =>
+    `Machine placement closed — holds and clearance unaffected (${s.machineCode ?? ''})`.trim(),
+  // Machine Health B2-3/B3 — reminder, escalation, examination, and expiry
+  // titles. Identical sensitivity rule: machine codes and types only.
+  MACHINE_INSPECTION_DUE_SOON: (s) => `Inspection due soon (${s.machineCode ?? ''})`.trim(),
+  MACHINE_INSPECTION_OVERDUE: (s) => `Inspection overdue (${s.machineCode ?? ''})`.trim(),
+  MACHINE_EXTERNAL_EXAM_EXPIRING: (s) =>
+    `External examination expiring (${s.machineCode ?? ''})`.trim(),
+  MACHINE_EXTERNAL_EXAM_EXPIRED: (s) =>
+    `External examination expired (${s.machineCode ?? ''})`.trim(),
+  MACHINE_OPERATIONAL_DOCUMENT_EXPIRED: (s) =>
+    `Machine document expired (${s.machineCode ?? ''})`.trim(),
   SAFETY_HAZARD_UPDATED: (s) => `Hazard updated: ${s.hazardTitle ?? 'safety hazard'}`,
 };
 

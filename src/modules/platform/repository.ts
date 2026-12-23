@@ -107,6 +107,9 @@ export interface PlatformRepos {
 
 export interface PlatformUnitOfWork {
   run<T>(fn: (repos: PlatformRepos) => Promise<T>): Promise<T>;
+  /** Same transaction with the raw client exposed — for cross-module hooks
+   *  (library provisioning) that must commit atomically with onboarding. */
+  runWithTx?<T>(fn: (repos: PlatformRepos, tx: Tx) => Promise<T>): Promise<T>;
 }
 
 export function makePlatformRepos(tx: Tx): PlatformRepos {
@@ -166,7 +169,10 @@ export function makePlatformRepos(tx: Tx): PlatformRepos {
           return await tx.principal.create({ data: data as never });
         } catch (err) {
           if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
-            throw new ConflictError('LOGIN_ID_EXISTS', 'An account with this loginId already exists');
+            throw new ConflictError(
+              'LOGIN_ID_EXISTS',
+              'An account with this loginId already exists',
+            );
           }
           throw err;
         }
@@ -348,5 +354,8 @@ export class PrismaPlatformUnitOfWork implements PlatformUnitOfWork {
   constructor(private readonly prisma: PrismaClient) {}
   run<T>(fn: (repos: PlatformRepos) => Promise<T>): Promise<T> {
     return this.prisma.$transaction((tx) => fn(makePlatformRepos(tx)));
+  }
+  runWithTx<T>(fn: (repos: PlatformRepos, tx: Tx) => Promise<T>): Promise<T> {
+    return this.prisma.$transaction((tx) => fn(makePlatformRepos(tx), tx));
   }
 }

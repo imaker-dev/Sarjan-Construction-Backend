@@ -93,6 +93,7 @@ describe('DelegationService', () => {
       leavePolicyManage: false,
       operationManage: false,
       employeeInvite: false,
+      machineryCategoryManage: false,
       version: 0,
     });
     expect(await service.isEnabled(companyId, 'siteCreate')).toBe(false);
@@ -116,6 +117,7 @@ describe('DelegationService', () => {
       leavePolicyManage: false,
       operationManage: false,
       employeeInvite: false,
+      machineryCategoryManage: false,
       version: 0,
     });
     expect(auditRows).toHaveLength(1);
@@ -143,6 +145,7 @@ describe('DelegationService', () => {
       leavePolicyManage: false,
       operationManage: false,
       employeeInvite: false,
+      machineryCategoryManage: false,
       version: 1,
     });
     expect(await service.isEnabled(companyId, 'deptManage')).toBe(true);

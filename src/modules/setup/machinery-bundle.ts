@@ -313,9 +313,7 @@ export const MACHINERY_OPERATION_BUNDLE_V1 = [
 
 export type MachineryBundleKey = (typeof MACHINERY_OPERATION_BUNDLE_V1)[number];
 
-export const MACHINERY_BUNDLE_KEY_SET: ReadonlySet<string> = new Set(
-  MACHINERY_OPERATION_BUNDLE_V1,
-);
+export const MACHINERY_BUNDLE_KEY_SET: ReadonlySet<string> = new Set(MACHINERY_OPERATION_BUNDLE_V1);
 
 // ---------------------------------------------------------------------------
 // Bundle V2 = immutable V1 + the machine-onboarding registration review keys.
@@ -354,8 +352,32 @@ export const MACHINERY_OPERATION_BUNDLE_V3 = [
   ...MACHINERY_BUNDLE_V3_ADDITIONS,
 ] as const;
 
-export const MACHINERY_BUNDLE_CURRENT_VERSION = 3 as const;
-export const MACHINERY_OPERATION_BUNDLE_CURRENT = MACHINERY_OPERATION_BUNDLE_V3;
+// ---------------------------------------------------------------------------
+// Bundle V4 = immutable V3 + the machine-health B1 placement key. Placement
+// recording is an operational write — never leadership-inheritable.
+// ---------------------------------------------------------------------------
+export const MACHINERY_BUNDLE_V4_ADDITIONS = ['MACHINERY_PLACEMENT_RECORD'] as const;
+
+export const MACHINERY_OPERATION_BUNDLE_V4 = [
+  ...MACHINERY_OPERATION_BUNDLE_V3,
+  ...MACHINERY_BUNDLE_V4_ADDITIONS,
+] as const;
+
+// V5 — Machine Health B3: recording and independent verification of
+// third-party examination evidence. Verification is a separate key from
+// recording so submitter/verifier separation is enforceable at the
+// operation layer. RETURN_TO_SERVICE_AUTHORIZE already exists in V1.
+export const MACHINERY_BUNDLE_V5_ADDITIONS = [
+  'MACHINERY_EXTERNAL_EXAM_RECORD',
+  'MACHINERY_EXTERNAL_EXAM_VERIFY',
+] as const;
+export const MACHINERY_OPERATION_BUNDLE_V5 = [
+  ...MACHINERY_OPERATION_BUNDLE_V4,
+  ...MACHINERY_BUNDLE_V5_ADDITIONS,
+] as const;
+
+export const MACHINERY_BUNDLE_CURRENT_VERSION = 5 as const;
+export const MACHINERY_OPERATION_BUNDLE_CURRENT = MACHINERY_OPERATION_BUNDLE_V5;
 export const MACHINERY_BUNDLE_CURRENT_KEY_SET: ReadonlySet<string> = new Set(
   MACHINERY_OPERATION_BUNDLE_CURRENT,
 );

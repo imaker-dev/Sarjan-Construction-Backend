@@ -125,6 +125,56 @@ Compares imported `libraryKey` rows against the current bundled library version
 and reports `UPGRADABLE` / `LOCALLY_MODIFIED` / `CURRENT` per template. Never
 mutates anything.
 
+### `GET /machinery/health/library/provisioning-status`
+Permission: `MACHINERY_MACHINE_READ` (any scope) or effective `MACHINERY_LIBRARY_VIEW`.
+
+Returns the tenant's automatic-provisioning state row:
+
+```json
+{
+  "status": "COMPLETED",
+  "libraryVersion": "1.1.0",
+  "lastError": null,
+  "runCount": 1,
+  "lastRunAt": "2026-02-15T10:00:00.000Z"
+}
+```
+
+- `status` is `COMPLETED` / `FAILED` / `RUNNING`; `lastError` carries the actionable
+  failure detail when `FAILED`. A tenant whose onboarding provisioning partially
+  failed is never reported complete before the data exists — rerun the reconcile
+  endpoint below to retry (the flow is idempotent).
+- Automatic provisioning runs **transactionally inside tenant onboarding**: the
+  categories and checklist drafts commit atomically with the company itself.
+  The platform company never receives library content.
+
+### `POST /machinery/health/library/reconcile`
+Permission: `MACHINERY_CATEGORY_CONFIGURE`@COMPANY.
+
+Bounded, authorized repair path for existing tenants. Body (all optional):
+
+```json
+{ "categoryKeys": ["EARTHMOVING"] }
+```
+
+- Resolve-or-creates every missing library category, then creates/links the
+  checklist templates — the identical flow used by automatic onboarding and
+  manual import.
+- Repairs orphaned legacy CATEGORY imports **only through recorded library
+  provenance** (`libraryTemplateKey` + `libraryKey`) — never by matching display
+  names.
+- Never restores user-disabled categories, never overwrites local edits
+  (`locallyModified` rows are skipped), never republishes retired templates,
+  never touches roles, operations, or inspection results.
+- **200 response**: `{ status, libraryVersion, categoriesCreated, templatesCreated, relinkedOrphans }`.
+
+**Automatic provisioning posture.** When a tenant company is created, the full
+starter catalogue (categories + checklist templates) is provisioned as
+**DRAFT** — nothing is published, nothing implies that any machine passed
+inspection, and starter content is not represented as a legally verified
+requirement. An authorized reviewer must review and publish suitable defaults
+through the normal template review flow before any machine pins them.
+
 ---
 
 ## 3. Checklist templates

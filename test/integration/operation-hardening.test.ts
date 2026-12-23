@@ -12,7 +12,15 @@ const url = resolveTestDbUrl(process.env.TEST_DATABASE_URL);
 const run = url === null ? it.skip : it;
 
 const ACTOR: ActorContext = { actorId: '00000000-0000-4000-8000-0000000000aa', actorType: 'USER' };
-const AUTHORIZER = { assertPermission: async () => undefined };
+// The fixture actor is a company-wide administrator: the delegation gate
+// added in bd334b3 requires hasPermission/delegationEnabled on the authorizer
+// for non-company-wide holders; this stub keeps the company-wide path these
+// business-rule tests exercise.
+const AUTHORIZER = {
+  assertPermission: async () => undefined,
+  hasPermission: async () => true,
+  delegationEnabled: async () => true,
+};
 
 let prisma: PrismaClient;
 let pool: pg.Pool;
@@ -48,6 +56,7 @@ async function cleanup() {
   await prisma.headOffice.deleteMany({ where: { companyId: cid } });
   await prisma.employee.deleteMany({ where: { companyId: cid } });
   await prisma.auditLog.deleteMany({ where: { companyId: cid } });
+  await prisma.codeSequence.deleteMany({ where: { companyId: cid } });
   await prisma.company.deleteMany({ where: { id: cid } });
   await prisma.principal.deleteMany({
     where: { id: { in: [IDS.principalLead, IDS.principalMember].filter((i) => i !== '') } },

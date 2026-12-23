@@ -22,7 +22,8 @@ export type DelegationFlag =
   | 'scheduleManage'
   | 'leavePolicyManage'
   | 'operationManage'
-  | 'employeeInvite';
+  | 'employeeInvite'
+  | 'machineryCategoryManage';
 
 export const DELEGATION_FLAGS: readonly DelegationFlag[] = [
   'siteCreate',
@@ -36,6 +37,7 @@ export const DELEGATION_FLAGS: readonly DelegationFlag[] = [
   'leavePolicyManage',
   'operationManage',
   'employeeInvite',
+  'machineryCategoryManage',
 ];
 
 export interface DelegationPolicyDto {
@@ -59,6 +61,10 @@ export interface DelegationPolicyDto {
   /** Scoped department-operation enablement + employee operation subsets
    *  inside the holder project/site boundary. */
   operationManage: boolean;
+  /** Scoped category availability enable/disable, local category creation,
+   *  and local checklist drafts inside the holder project/site boundary —
+   *  company-wide category maintenance is never delegated. */
+  machineryCategoryManage: boolean;
   /** Scoped invite of in-boundary workforce — EMPLOYEE@COMPANY role only. */
   employeeInvite: boolean;
   version: number;
@@ -77,6 +83,7 @@ export interface UpdateDelegationPolicyInput {
   leavePolicyManage?: boolean;
   operationManage?: boolean;
   employeeInvite?: boolean;
+  machineryCategoryManage?: boolean;
 }
 
 interface Authorizer {
@@ -115,6 +122,7 @@ export class DelegationService {
         leavePolicyManage: true,
         operationManage: true,
         employeeInvite: true,
+        machineryCategoryManage: true,
       },
     });
     return row?.[flag] ?? false;
@@ -141,6 +149,7 @@ export class DelegationService {
           leavePolicyManage: false,
           operationManage: false,
           employeeInvite: false,
+          machineryCategoryManage: false,
           version: 0,
         }
       : {
@@ -155,6 +164,7 @@ export class DelegationService {
           leavePolicyManage: row.leavePolicyManage,
           operationManage: row.operationManage,
           employeeInvite: row.employeeInvite,
+          machineryCategoryManage: row.machineryCategoryManage,
           version: row.version,
         };
   }
@@ -198,6 +208,8 @@ export class DelegationService {
         leavePolicyManage: input.leavePolicyManage ?? existing?.leavePolicyManage ?? false,
         operationManage: input.operationManage ?? existing?.operationManage ?? false,
         employeeInvite: input.employeeInvite ?? existing?.employeeInvite ?? false,
+        machineryCategoryManage:
+          input.machineryCategoryManage ?? existing?.machineryCategoryManage ?? false,
       };
       const changed = (Object.keys(next) as DelegationFlag[]).filter(
         (k) => next[k] !== (existing?.[k] ?? false),
@@ -252,6 +264,7 @@ export class DelegationService {
         leavePolicyManage: row.leavePolicyManage,
         operationManage: row.operationManage,
         employeeInvite: row.employeeInvite,
+        machineryCategoryManage: row.machineryCategoryManage,
         version: row.version,
       };
     });

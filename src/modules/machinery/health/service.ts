@@ -31,6 +31,7 @@ import {
 } from './weakening.js';
 import { computeContentHash, hashVersionRow } from './content-binding.js';
 import { STARTER_LIBRARY, LIBRARY_KEY, LIBRARY_VERSION } from './library.js';
+import { MachineLibraryProvisioningService } from './provisioning.js';
 
 type Tx = Prisma.TransactionClient;
 
@@ -1602,91 +1603,67 @@ export class MachineHealthService {
     },
   ) {
     await this.assertCompanyConfigAuthority(actor, companyId, OP_CHECKLIST_CONFIGURE);
-    return this.tx(async (tx) => {
-      const results: {
-        templateKey: string;
-        outcome: 'IMPORTED' | 'ALREADY_EXISTS' | 'UPGRADE_AVAILABLE';
-      }[] = [];
-      const categoryKeys = input.categoryKeys ?? STARTER_LIBRARY.categories.map((c) => c.key);
-      // machinery categories keyed by library key — resolve existing categories by key match
-      for (const catKey of categoryKeys) {
-        const libCat = STARTER_LIBRARY.categories.find((c) => c.key === catKey);
-        if (!libCat) fail('categoryKeys', `unknown library category ${catKey}`);
-        const category = await tx.machineryCategory.findFirst({
-          where: { companyId, key: catKey },
-          select: { id: true },
-        });
-        for (const tpl of libCat.checklistTemplates) {
-          const templateKey = `lib_${catKey.toLowerCase()}_${tpl.key}`;
-          const existing = await tx.machineChecklistTemplate.findFirst({
-            where: {
-              companyId,
-              libraryKey: LIBRARY_KEY,
-              libraryTemplateKey: tpl.key,
-              ...(category ? { categoryId: category.id } : {}),
-            },
-            select: { id: true, libraryVersion: true, locallyModified: true },
-          });
-          if (existing) {
-            results.push({
-              templateKey,
-              outcome:
-                existing.libraryVersion !== LIBRARY_VERSION
-                  ? 'UPGRADE_AVAILABLE'
-                  : 'ALREADY_EXISTS',
-            });
-            continue;
-          }
-          const created = await tx.machineChecklistTemplate.create({
-            data: {
-              companyId,
-              key: templateKey.slice(0, 120),
-              name: `${libCat.name} — ${tpl.purpose} (starter draft)`,
-              purpose: tpl.purpose,
-              scopeLevel: 'CATEGORY',
-              categoryId: category?.id ?? null,
-              priority: 0,
-              recurrenceJson: (tpl.recurrence ?? null) as Prisma.InputJsonValue,
-              libraryKey: LIBRARY_KEY,
-              libraryVersion: LIBRARY_VERSION,
-              libraryTemplateKey: tpl.key,
-              status: 'DRAFT',
-            },
-          });
-          await tx.machineChecklistTemplateVersion.create({
-            data: {
-              companyId,
-              templateId: created.id,
-              revision: 0,
-              itemsJson: tpl.items as unknown as Prisma.InputJsonValue,
-              inspectorCompetency: tpl.inspectorCompetency ?? null,
-              includeSectionsJson: (tpl.includeSections ?? null) as Prisma.InputJsonValue,
-              publishedByPrincipalId: actor.actorId,
-              publishedAt: new Date(0),
-              retiredAt: new Date(0),
-            },
-          });
-          results.push({ templateKey, outcome: 'IMPORTED' });
-        }
-      }
+    // The coherent provisioning flow — identical to automatic onboarding and
+    // authorized reconciliation: resolve-or-create every category BEFORE
+    // linking templates, repair provenance-carrying orphans, never overwrite
+    // local modification. (The historical direct-write import orphaned
+    // CATEGORY templates with categoryId=null; that path is gone.)
+    const provisioning = new MachineLibraryProvisioningService(this.prisma);
+    const outcome = await this.prisma.$transaction(async (tx) => {
+      const inner = await provisioning.provisionCompanyLibraryInTx(tx, {
+        companyId,
+        actorPrincipalId: actor.actorId,
+        mode: 'IMPORT',
+        ...(input.categoryKeys !== undefined ? { categoryKeys: input.categoryKeys } : {}),
+      });
       await this.audit(tx, actor, {
         action: 'MACHINERY_LIBRARY_IMPORTED',
         entityType: 'MACHINE_CHECKLIST_TEMPLATE',
         entityId: companyId,
         companyId,
         changedFields: {
-          imported: { before: null, after: results.filter((r) => r.outcome === 'IMPORTED').length },
+          imported: { before: null, after: inner.templatesCreated },
           libraryVersion: { before: null, after: LIBRARY_VERSION },
           idempotencyKey: { before: null, after: input.idempotencyKey ?? null },
         },
       });
-      return {
-        libraryVersion: LIBRARY_VERSION,
-        results,
-        importedCount: results.filter((r) => r.outcome === 'IMPORTED').length,
-        note: 'All starter content imports as DRAFT — nothing activates a compliance restriction automatically.',
-      };
+      return inner;
     });
+    // Per-template outcome rows for the import response — derived from the
+    // final state, never from guesses: created in this run vs already present
+    // (at current library version) vs upgrade available (older version).
+    const wanted = input.categoryKeys ?? STARTER_LIBRARY.categories.map((c) => c.key);
+    const results: {
+      templateKey: string;
+      outcome: 'IMPORTED' | 'ALREADY_EXISTS' | 'UPGRADE_AVAILABLE';
+    }[] = [];
+    for (const catKey of wanted) {
+      const libCat = STARTER_LIBRARY.categories.find((c) => c.key === catKey);
+      if (libCat === undefined) continue;
+      for (const tpl of libCat.checklistTemplates) {
+        const row = await this.prisma.machineChecklistTemplate.findFirst({
+          where: { companyId, libraryKey: LIBRARY_KEY, libraryTemplateKey: tpl.key },
+          select: { libraryVersion: true, createdAt: true },
+        });
+        results.push({
+          templateKey: tpl.key,
+          outcome:
+            row === null
+              ? 'IMPORTED' // unreachable in practice — the flow just wrote it
+              : row.libraryVersion !== LIBRARY_VERSION
+                ? 'UPGRADE_AVAILABLE'
+                : 'ALREADY_EXISTS',
+        });
+      }
+    }
+    return {
+      libraryVersion: LIBRARY_VERSION,
+      results,
+      importedCount: outcome.templatesCreated,
+      categoriesCreated: outcome.categoriesCreated,
+      relinkedOrphans: outcome.relinkedOrphans,
+      note: 'All starter content imports as DRAFT — nothing activates a compliance restriction automatically.',
+    };
   }
 
   /** Upgrade comparison: imported templates whose library version differs,

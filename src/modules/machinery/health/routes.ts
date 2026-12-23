@@ -3,7 +3,9 @@ import { Type } from '@sinclair/typebox';
 import type { ActorContext } from '../../organization/types.js';
 import type { MachineHealthService } from './service.js';
 import type { MachineHealthResolution } from './resolution.js';
+import type { MachineLibraryProvisioningService } from './provisioning.js';
 import { coverageMatrix } from './library.js';
+import { strictBody, type JsonSchemaNode } from '../../../common/http/strict-body.js';
 import type { HealthPurpose } from './types.js';
 
 const actorOf = (request: FastifyRequest): ActorContext => ({
@@ -19,74 +21,6 @@ const companyIdOf = (request: FastifyRequest): string => {
 };
 
 const Uuid = Type.String({ format: 'uuid' });
-
-/**
- * Explicit forbidden-field rejection. The app's ajv strips unknown keys
- * instead of rejecting them (verified behavior of the Fastify validator
- * chain), so additionalProperties:false alone is not enforcement — unknown
- * keys are rejected here in preValidation, which sees the RAW body before
- * ajv coercion/stripping. The check recurses through nested objects and
- * arrays so item-level and band-level forbidden fields are rejected too.
- */
-interface JsonSchemaNode {
-  type?: string;
-  properties?: Record<string, JsonSchemaNode>;
-  items?: JsonSchemaNode;
-  anyOf?: JsonSchemaNode[];
-  additionalProperties?: boolean;
-}
-
-function collectUnknownKeys(
-  schema: JsonSchemaNode,
-  value: unknown,
-  path: string,
-  out: string[],
-): void {
-  if (value === null || typeof value !== 'object') return;
-  if (schema.anyOf) {
-    // unions: validate against the object-shaped branch when the value is an
-    // object (null/array values return before this point or below).
-    const branch = schema.anyOf.find((b) => b.type === 'object' || b.properties) ?? schema.anyOf[0];
-    if (branch) collectUnknownKeys(branch, value, path, out);
-    return;
-  }
-  if (Array.isArray(value)) {
-    const itemSchema = schema.items;
-    if (itemSchema) {
-      value.forEach((entry, i) => {
-        collectUnknownKeys(itemSchema, entry, `${path}[${i}]`, out);
-      });
-    }
-    return;
-  }
-  const properties = schema.properties;
-  if (!properties) return; // schemaless/unknown nodes are not deep-enforced here
-  for (const key of Object.keys(value)) {
-    const childSchema = properties[key];
-    // unknown key — or a schema slot with no shape — is forbidden either way
-    if (childSchema === undefined) {
-      out.push(`${path}.${key}`);
-      continue;
-    }
-    collectUnknownKeys(childSchema, (value as Record<string, unknown>)[key], `${path}.${key}`, out);
-  }
-}
-
-const strictBody = (schema: JsonSchemaNode) => {
-  return async (req: FastifyRequest): Promise<void> => {
-    if (req.body == null || typeof req.body !== 'object') return;
-    const unknown: string[] = [];
-    collectUnknownKeys(schema, req.body, 'body', unknown);
-    if (unknown.length > 0) {
-      const err = new Error(
-        `unknown or server-owned fields are rejected: ${unknown.slice(0, 10).join(', ')}`,
-      ) as Error & { code?: string; statusCode?: number };
-      err.code = 'UNKNOWN_FIELD';
-      err.statusCode = 400;
-      throw err;
-    }
-  };
-};
 
 /** Bounded recurrence schema — replaces the former Type.Unknown passthrough.
  *  Semantic validation (contradictory combinations, band ordering) is
@@ -247,6 +181,7 @@ const TemplatePatch = Type.Object(
 export function machineHealthRoutes(
   service: MachineHealthService,
   resolution: MachineHealthResolution,
+  provisioning?: MachineLibraryProvisioningService,
 ) {
   return async function routes(app: FastifyInstance): Promise<void> {
     const guard = [app.authenticate, app.tenantCompanyGuard];
@@ -302,6 +237,52 @@ export function machineHealthRoutes(
     app.get('/machinery/health/library/upgrades', { preHandler: guard }, async (request) => {
       return service.libraryUpgrades(actorOf(request), companyIdOf(request));
     });
+
+    // ----- provisioning state + bounded reconciliation -----
+    if (provisioning !== undefined) {
+      const prov = provisioning;
+      app.get(
+        '/machinery/health/library/provisioning-status',
+        { preHandler: guard },
+        async (request) => {
+          await service.assertLibraryReadAccess(actorOf(request), companyIdOf(request));
+          return prov.provisioningStatus(companyIdOf(request));
+        },
+      );
+      app.post(
+        '/machinery/health/library/reconcile',
+        {
+          preHandler: guard,
+          preValidation: [
+            strictBody(
+              Type.Object(
+                {
+                  categoryKeys: Type.Optional(
+                    Type.Array(Type.String({ maxLength: 60 }), { maxItems: 30 }),
+                  ),
+                },
+                { additionalProperties: false },
+              ) as unknown as JsonSchemaNode,
+            ),
+          ],
+          schema: {
+            body: Type.Object(
+              {
+                categoryKeys: Type.Optional(
+                  Type.Array(Type.String({ maxLength: 60 }), { maxItems: 30 }),
+                ),
+              },
+              { additionalProperties: false },
+            ),
+          },
+        },
+        async (request, reply) => {
+          const body = (request.body ?? {}) as { categoryKeys?: string[] };
+          const result = await prov.reconcileCompany(actorOf(request), companyIdOf(request), body);
+          return reply.code(200).send(result);
+        },
+      );
+    }
 
     // ----- templates -----
     app.get(

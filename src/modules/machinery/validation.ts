@@ -375,11 +375,38 @@ export function assertValidCategoryDescriptor(descriptor: unknown): void {
     fail('descriptor', 'must be a JSON object');
   }
   const d = descriptor as Record<string, unknown>;
-  const allowed = new Set(['fields', 'sections', 'applicability', 'units', 'evidence']);
+  const allowed = new Set(['fields', 'sections', 'applicability', 'units', 'evidence', 'machineTypes']);
   for (const key of Object.keys(d)) {
     if (!allowed.has(key)) fail('descriptor', `unknown top-level key ${JSON.stringify(key)}`);
   }
   if (JSON.stringify(d).length > 24_000) fail('descriptor', 'exceeds 24000 bytes');
+  if (d.machineTypes !== undefined) {
+    const mt: unknown = d.machineTypes;
+    if (!Array.isArray(mt) || mt.length > 100) {
+      fail('descriptor.machineTypes', 'must be a list of at most 100 machine-type entries');
+    }
+    const seen = new Set<string>();
+    for (const entry of mt as unknown[]) {
+      if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) {
+        fail('descriptor.machineTypes', 'each entry must be an object { key, name }');
+      }
+      const e = entry as Record<string, unknown>;
+      const entryKeys = Object.keys(e);
+      if (!entryKeys.every((k) => k === 'key' || k === 'name')) {
+        fail('descriptor.machineTypes', 'entries carry exactly key and name — nothing else');
+      }
+      if (typeof e.key !== 'string' || !KEY_RE.test(e.key)) {
+        fail('descriptor.machineTypes.key', 'must be a lowercase-hyphen key (2-80 chars)');
+      }
+      if (typeof e.name !== 'string' || e.name.trim().length === 0 || e.name.length > 120) {
+        fail('descriptor.machineTypes.name', 'must be a non-empty label of at most 120 chars');
+      }
+      if (seen.has(e.key)) {
+        fail('descriptor.machineTypes', `duplicate machine-type key ${JSON.stringify(e.key)}`);
+      }
+      seen.add(e.key);
+    }
+  }
 
   if (d.fields !== undefined || d.sections !== undefined) {
     // Delegate the field-list shape to the shared validated form-schema checker.

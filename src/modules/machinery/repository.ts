@@ -4,6 +4,7 @@ import { resolveSequenceCode } from '../sequence/service.js';
 
 export function makeMachineryRepos(tx: Tx): MachineryRepos {
   return {
+    tx,
     providers: {
       findById: (companyId, id) => tx.machineryProvider.findFirst({ where: { id, companyId } }),
       findByCode: (companyId, code) => tx.machineryProvider.findFirst({ where: { companyId, code } }),

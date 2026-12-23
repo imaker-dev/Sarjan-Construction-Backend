@@ -4,7 +4,10 @@ import {
   DomainValidationError,
   ForbiddenError,
 } from '../../../src/common/errors/app-error.js';
-import type { SequenceRepos, SequenceUnitOfWork } from '../../../src/modules/sequence/repository.js';
+import type {
+  SequenceRepos,
+  SequenceUnitOfWork,
+} from '../../../src/modules/sequence/repository.js';
 import { SequenceService } from '../../../src/modules/sequence/service.js';
 import {
   PREDEFINED_SEQUENCES,
@@ -55,7 +58,7 @@ function makeStubUow(opts: { isAdmin?: boolean; companyCode?: string } = {}) {
       },
       updateIfVersion: async (_c, key, expectedVersion, data) => {
         const row = store.get(key);
-        if (!row || row.version !== expectedVersion) return null;
+        if (row?.version !== expectedVersion) return null;
         const updated: CodeSequenceRecord = {
           ...row,
           ...data,
@@ -69,7 +72,8 @@ function makeStubUow(opts: { isAdmin?: boolean; companyCode?: string } = {}) {
         if (!store.has(key)) {
           await repos.sequences.seedMissing(companyId);
         }
-        const row = store.get(key)!;
+        const row = store.get(key);
+        if (!row) throw new Error('sequence row missing after seed');
         const period = currentResetPeriod(row.resetPolicy, now);
         let allocated: bigint;
         if (row.resetPolicy !== 'NEVER' && (row.lastResetPeriod ?? '') !== (period ?? '')) {
@@ -137,11 +141,11 @@ describe('Sequence formatting & tokens', () => {
 describe('SequenceService', () => {
   const fixedNow = () => new Date('2026-12-12T00:00:00.000Z');
 
-  it('seeds all 15 predefined sequences on list and returns live previews', async () => {
+  it('seeds all 16 predefined sequences on list and returns live previews', async () => {
     const { uow } = makeStubUow();
     const svc = new SequenceService(uow, fixedNow);
     const res = await svc.listSequences(actor, COMPANY_ID);
-    expect(res.items).toHaveLength(15);
+    expect(res.items).toHaveLength(16);
     const labour = res.items.find((i) => i.entityKey === 'LABOUR');
     expect(labour).toMatchObject({
       prefix: 'LAB',

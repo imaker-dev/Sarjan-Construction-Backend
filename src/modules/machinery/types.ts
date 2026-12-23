@@ -226,6 +226,11 @@ export interface MachinePage {
 // Repository contract.
 // ---------------------------------------------------------------------------
 export interface MachineryRepos {
+  /** The underlying transaction client — exposed for cross-module hooks that
+   *  must commit atomically with the machinery write (e.g. the machine-health
+   *  initial-receipt trigger). Read-only passthrough; domain logic still goes
+   *  through the repo methods. */
+  readonly tx: Tx;
   providers: {
     findById(companyId: string, id: string): Promise<MachineryProvider | null>;
     findByCode(companyId: string, code: string): Promise<MachineryProvider | null>;
