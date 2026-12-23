@@ -192,11 +192,28 @@ export class MachineHealthService {
     companyId: string,
     operationKey: string,
   ): Promise<void> {
-    await this.authorizer.assertPermission(
-      actor.actorId,
-      'MACHINERY_CATEGORY_CONFIGURE',
-      COMPANY_TARGET(companyId),
-    );
+    if (typeof this.authorizer.resolveReadableScopes === 'function') {
+      const scopes = await this.authorizer.resolveReadableScopes(
+        actor.actorId,
+        'MACHINERY_CATEGORY_CONFIGURE',
+        companyId,
+      );
+      if (
+        scopes === null ||
+        (!scopes.companyWide &&
+          scopes.headOfficeIds.length === 0 &&
+          scopes.projectIds.length === 0 &&
+          scopes.siteIds.length === 0)
+      ) {
+        throw new ForbiddenError('ACCESS_DENIED', 'Insufficient permission for this scope');
+      }
+    } else {
+      await this.authorizer.assertPermission(
+        actor.actorId,
+        'MACHINERY_CATEGORY_CONFIGURE',
+        COMPANY_TARGET(companyId),
+      );
+    }
     const deptIds = await this.machineryDepartmentIds(companyId);
     const effective = await this.batchEvaluator(actor, companyId, operationKey, deptIds);
     if (effective.size === 0) {
@@ -1669,13 +1686,7 @@ export class MachineHealthService {
   /** Upgrade comparison: imported templates whose library version differs,
    *  with item-level diffs. Never overwrites local changes. */
   async libraryUpgrades(actor: ActorContext, companyId: string) {
-    // Upgrade management is company-level: import rows are company-scope
-    // configuration and their comparison discloses draft state.
-    await this.authorizer.assertPermission(
-      actor.actorId,
-      'MACHINERY_MACHINE_READ',
-      COMPANY_TARGET(companyId),
-    );
+    await this.assertReadAuthority(actor, companyId);
     const imported = await this.prisma.machineChecklistTemplate.findMany({
       where: { companyId, libraryKey: LIBRARY_KEY },
       select: {

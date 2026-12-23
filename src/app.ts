@@ -2369,6 +2369,16 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           siteId,
         });
       },
+      (companyId, documentId) =>
+        buildSignedLabourDocumentUrl(
+          {
+            baseUrl: app.config.APP_BASE_URL,
+            secret: app.config.JWT_SECRET,
+            ttlSeconds: 7 * 24 * 60 * 60,
+          },
+          `/api/v1/media/${documentId}`,
+          { companyId, targetId: documentId, documentId },
+        ),
     );
   // Same delivery-time revocation guard as safety records: a recipient whose
   // machinery read authority was revoked after emit never receives the row.

@@ -1101,6 +1101,7 @@ export function makeSafetyRepos(
           },
           select: {
             id: true,
+            principalId: true,
             employeeCode: true,
             displayName: true,
             designation: true,
@@ -1114,10 +1115,17 @@ export function makeSafetyRepos(
         const pageEmps = hasMore ? emps.slice(0, limit) : emps;
         const nextCursor = hasMore ? (pageEmps[pageEmps.length - 1]?.id ?? null) : null;
         const empIds = pageEmps.map((e) => e.id);
-        const records =
+        const principalIds = pageEmps
+          .map((e) => e.principalId)
+          .filter((pid): pid is string => pid !== null);
+        const bufStart = new Date(filter.monthStart + 'T00:00:00.000Z');
+        bufStart.setUTCDate(bufStart.getUTCDate() - 1);
+        const bufEnd = new Date(filter.monthEnd + 'T23:59:59.999Z');
+        bufEnd.setUTCDate(bufEnd.getUTCDate() + 1);
+        const [records, siteDocuments] = await Promise.all([
           empIds.length === 0
-            ? []
-            : await tx.safetyRecord.findMany({
+            ? Promise.resolve([])
+            : tx.safetyRecord.findMany({
                 where: {
                   companyId,
                   siteId: filter.siteId,
@@ -1138,7 +1146,24 @@ export function makeSafetyRepos(
                   _count: { select: { documents: true } },
                 },
                 orderBy: [{ workDate: 'asc' }, { updatedAt: 'desc' }],
-              });
+              }),
+          principalIds.length === 0 || filter.recordTypeId !== undefined
+            ? Promise.resolve([])
+            : tx.siteDocument.findMany({
+                where: {
+                  companyId,
+                  siteId: filter.siteId,
+                  attachedByPrincipalId: { in: principalIds },
+                  createdAt: { gte: bufStart, lte: bufEnd },
+                },
+                select: {
+                  id: true,
+                  attachedByPrincipalId: true,
+                  createdAt: true,
+                },
+                orderBy: { createdAt: 'desc' },
+              }),
+        ]);
         return {
           timezone: site?.timezone ?? 'Asia/Kolkata',
           employees: pageEmps,
@@ -1150,6 +1175,7 @@ export function makeSafetyRepos(
             status: r.status,
             documentCount: r._count.documents,
           })),
+          siteDocuments,
         };
       },
     },

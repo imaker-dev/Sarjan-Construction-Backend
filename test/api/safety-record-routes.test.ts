@@ -345,6 +345,7 @@ function fakeUow(db: Db, opts: { audienceDeptIds?: string[] } = {}): SafetyRecor
         const emps = [
           {
             id: EMP_ID,
+            principalId: ACTOR_ID,
             employeeCode: 'EMP-001',
             displayName: 'Site Engineer',
             designation: 'Site Engineer',
@@ -368,7 +369,18 @@ function fakeUow(db: Db, opts: { audienceDeptIds?: string[] } = {}): SafetyRecor
             status: r.status,
             documentCount: (db.documents.get(r.id) ?? []).length,
           }));
-        return { timezone: 'Asia/Kolkata', employees: emps, nextCursor: null, records: recs };
+        const siteDocuments = (
+          (db as unknown as {
+            siteDocs?: Array<{ id: string; siteId: string; attachedByPrincipalId: string | null; createdAt: Date }>;
+          }).siteDocs ?? []
+        ).filter((d) => d.siteId === f.siteId);
+        return {
+          timezone: 'Asia/Kolkata',
+          employees: emps,
+          nextCursor: null,
+          records: recs,
+          siteDocuments,
+        };
       },
     },
     recordTargets: {
@@ -1716,6 +1728,18 @@ describe('evidence + related-record boundaries', () => {
     const rec = created.json<{ id: string }>();
     const recRowRef = db.records.get(rec.id)!;
     recRowRef.status = 'SUBMITTED';
+    (
+      db as unknown as {
+        siteDocs?: Array<{ id: string; siteId: string; attachedByPrincipalId: string | null; createdAt: Date }>;
+      }
+    ).siteDocs = [
+      {
+        id: 'link-site-doc-1',
+        siteId: SITE_A,
+        attachedByPrincipalId: ACTOR_ID,
+        createdAt: new Date('2026-12-18T09:00:00.000Z'),
+      },
+    ];
 
     const cal = await app.inject({
       method: 'GET',
@@ -1729,7 +1753,16 @@ describe('evidence + related-record boundaries', () => {
       daysInMonth: number;
       items: Array<{
         employeeId: string;
-        days: Record<string, { status: string; recordCount: number; documentCount: number } | null>;
+        days: Record<
+          string,
+          {
+            status: string;
+            recordCount: number;
+            documentCount: number;
+            siteDocumentCount?: number;
+            latestSiteDocumentLinkId?: string | null;
+          } | null
+        >;
         totals: { submitted: number; missing: number; documents: number };
       }>;
     }>();
@@ -1742,10 +1775,17 @@ describe('evidence + related-record boundaries', () => {
       recordCount: 1,
       documentCount: 1,
     });
+    expect(body.items[0]?.days['18']).toMatchObject({
+      status: 'SUBMITTED',
+      recordCount: 0,
+      documentCount: 1,
+      siteDocumentCount: 1,
+      latestSiteDocumentLinkId: 'link-site-doc-1',
+    });
     expect(body.items[0]?.days['09']?.status).toBe('MISSING');
     expect(body.items[0]?.days['28']).toBeNull();
-    expect(body.items[0]?.totals.submitted).toBe(1);
-    expect(body.items[0]?.totals.documents).toBe(1);
+    expect(body.items[0]?.totals.submitted).toBe(2);
+    expect(body.items[0]?.totals.documents).toBe(2);
 
     const bad = await app.inject({
       method: 'GET',

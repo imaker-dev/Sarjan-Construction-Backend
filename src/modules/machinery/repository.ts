@@ -221,6 +221,13 @@ export function makeMachineryRepos(tx: Tx): MachineryRepos {
           where: { companyId, machineId },
           orderBy: [{ sortOrder: 'asc' }, { attachedAt: 'asc' }],
         }),
+      listForMachines: (companyId, machineIds) =>
+        machineIds.length === 0
+          ? Promise.resolve([])
+          : tx.machinePhoto.findMany({
+              where: { companyId, machineId: { in: machineIds } },
+              orderBy: [{ isPrimary: 'desc' }, { sortOrder: 'asc' }, { attachedAt: 'asc' }],
+            }),
       countForMachine: (companyId, machineId) =>
         tx.machinePhoto.count({ where: { companyId, machineId } }),
       findById: (companyId, id) => tx.machinePhoto.findFirst({ where: { id, companyId } }),
