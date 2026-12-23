@@ -730,6 +730,7 @@ export interface SafetyRecordReposExtension {
       timezone: string;
       employees: {
         id: string;
+        principalId: string | null;
         employeeCode: string;
         displayName: string;
         designation: string | null;
@@ -742,6 +743,11 @@ export interface SafetyRecordReposExtension {
         workDate: Date;
         status: string;
         documentCount: number;
+      }[];
+      siteDocuments?: {
+        id: string;
+        attachedByPrincipalId: string | null;
+        createdAt: Date;
       }[];
     }>;
   };
@@ -815,7 +821,9 @@ export interface RecordCalendarDayCell {
   status: RecordCalendarDayStatus;
   recordCount: number;
   documentCount: number;
+  siteDocumentCount?: number;
   latestRecordId: string | null;
+  latestSiteDocumentLinkId?: string | null;
 }
 
 export interface RecordCalendarRow {

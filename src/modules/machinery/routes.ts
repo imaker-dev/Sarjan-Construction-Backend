@@ -370,7 +370,7 @@ export function machineryRoutes(
     // ---------------- Providers ----------------
     app.post(
       '/machinery-providers',
-      { schema: { body: CreateProvider }, ...companyScope('MACHINERY_PROVIDER_MANAGE') },
+      { schema: { body: CreateProvider }, ...anyScope('MACHINERY_PROVIDER_MANAGE') },
       async (req, reply) => {
         const out = await setupService.createProvider(actorOf(req), companyIdOf(req), req.body as never);
         return reply.code(201).send(out);
@@ -391,13 +391,13 @@ export function machineryRoutes(
     );
     app.patch(
       '/machinery-providers/:id',
-      { schema: { body: UpdateProvider }, ...companyScope('MACHINERY_PROVIDER_MANAGE') },
+      { schema: { body: UpdateProvider }, ...anyScope('MACHINERY_PROVIDER_MANAGE') },
       async (req) =>
         setupService.updateProvider(actorOf(req), companyIdOf(req), (req.params as { id: string }).id, req.body as never),
     );
     app.post(
       '/machinery-providers/:id/status',
-      { schema: { body: ProviderStatusBody }, ...companyScope('MACHINERY_PROVIDER_MANAGE') },
+      { schema: { body: ProviderStatusBody }, ...anyScope('MACHINERY_PROVIDER_MANAGE') },
       async (req) =>
         setupService.setProviderStatus(actorOf(req), companyIdOf(req), (req.params as { id: string }).id, req.body as never),
     );
@@ -405,7 +405,7 @@ export function machineryRoutes(
     // ---------------- Categories ----------------
     app.post(
       '/machinery-categories',
-      { schema: { body: CreateCategory }, ...companyScope('MACHINERY_CATEGORY_CONFIGURE') },
+      { schema: { body: CreateCategory }, ...anyScope('MACHINERY_CATEGORY_CONFIGURE') },
       async (req, reply) => {
         const out = await setupService.createCategory(actorOf(req), companyIdOf(req), req.body as never);
         return reply.code(201).send(out);
@@ -426,19 +426,19 @@ export function machineryRoutes(
     );
     app.patch(
       '/machinery-categories/:id',
-      { schema: { body: UpdateCategory }, ...companyScope('MACHINERY_CATEGORY_CONFIGURE') },
+      { schema: { body: UpdateCategory }, ...anyScope('MACHINERY_CATEGORY_CONFIGURE') },
       async (req) =>
         setupService.updateCategory(actorOf(req), companyIdOf(req), (req.params as { id: string }).id, req.body as never),
     );
     app.post(
       '/machinery-categories/:id/publish',
-      { schema: { body: VersionBody }, ...companyScope('MACHINERY_CATEGORY_CONFIGURE') },
+      { schema: { body: VersionBody }, ...anyScope('MACHINERY_CATEGORY_CONFIGURE') },
       async (req) =>
         setupService.publishCategory(actorOf(req), companyIdOf(req), (req.params as { id: string }).id, req.body as never),
     );
     app.post(
       '/machinery-categories/:id/archive',
-      { schema: { body: VersionBody }, ...companyScope('MACHINERY_CATEGORY_CONFIGURE') },
+      { schema: { body: VersionBody }, ...anyScope('MACHINERY_CATEGORY_CONFIGURE') },
       async (req) =>
         setupService.archiveCategory(actorOf(req), companyIdOf(req), (req.params as { id: string }).id, req.body as never),
     );
@@ -452,7 +452,7 @@ export function machineryRoutes(
     // ---------------- Document types ----------------
     app.post(
       '/machinery-document-types',
-      { schema: { body: CreateDocumentType }, ...companyScope('MACHINERY_CATEGORY_CONFIGURE') },
+      { schema: { body: CreateDocumentType }, ...anyScope('MACHINERY_CATEGORY_CONFIGURE') },
       async (req, reply) => {
         const out = await setupService.createDocumentType(actorOf(req), companyIdOf(req), req.body as never);
         return reply.code(201).send(out);
@@ -468,7 +468,7 @@ export function machineryRoutes(
     );
     app.patch(
       '/machinery-document-types/:id',
-      { schema: { body: UpdateDocumentType }, ...companyScope('MACHINERY_CATEGORY_CONFIGURE') },
+      { schema: { body: UpdateDocumentType }, ...anyScope('MACHINERY_CATEGORY_CONFIGURE') },
       async (req) =>
         setupService.updateDocumentType(actorOf(req), companyIdOf(req), (req.params as { id: string }).id, req.body as never),
     );

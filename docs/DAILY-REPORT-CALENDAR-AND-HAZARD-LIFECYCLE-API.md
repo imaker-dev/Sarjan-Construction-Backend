@@ -51,19 +51,25 @@ GET /api/v1/safety/records/calendar?siteId=e9842d9f-54f4-4191-9bf2-6f3f8faa8c4e&
           "status": "ACCEPTED",
           "recordCount": 1,
           "documentCount": 3,
-          "latestRecordId": "15151515-1515-4515-8515-000000000001"
+          "siteDocumentCount": 0,
+          "latestRecordId": "15151515-1515-4515-8515-000000000001",
+          "latestSiteDocumentLinkId": null
         },
         "02": {
           "status": "SUBMITTED",
-          "recordCount": 1,
+          "recordCount": 0,
           "documentCount": 2,
-          "latestRecordId": "15151515-1515-4515-8515-000000000002"
+          "siteDocumentCount": 2,
+          "latestRecordId": null,
+          "latestSiteDocumentLinkId": "dc73d833-0e63-4646-aa71-62dafe674781"
         },
         "03": {
           "status": "MISSING",
           "recordCount": 0,
           "documentCount": 0,
-          "latestRecordId": null
+          "siteDocumentCount": 0,
+          "latestRecordId": null,
+          "latestSiteDocumentLinkId": null
         },
         "25": null
       },

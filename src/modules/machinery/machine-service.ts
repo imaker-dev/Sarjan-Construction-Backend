@@ -101,7 +101,34 @@ export class MachineService {
     private readonly assertOperation: AssertMachineOperation,
     private readonly batchEvaluator: BatchMachineOperationEvaluator,
     private readonly privilegedAdmin: (principalId: string, companyId: string) => Promise<boolean>,
+    private readonly signDocumentUrl?: (companyId: string, documentId: string) => string,
   ) {}
+
+  private signUrl(companyId: string, documentId: string): string | null {
+    return this.signDocumentUrl ? this.signDocumentUrl(companyId, documentId) : null;
+  }
+
+  private photoSummary(
+    companyId: string,
+    photos: { documentId: string; isPrimary: boolean }[],
+  ): {
+    primaryPhotoDocumentId: string | null;
+    primaryPhotoUrl: string | null;
+    photoDocumentIds: string[];
+    photoUrls: string[];
+  } {
+    const primary = photos.find((p) => p.isPrimary) ?? photos[0] ?? null;
+    const photoDocumentIds = photos.map((p) => p.documentId);
+    const photoUrls = photoDocumentIds
+      .map((docId) => this.signUrl(companyId, docId))
+      .filter((u): u is string => u !== null);
+    return {
+      primaryPhotoDocumentId: primary?.documentId ?? null,
+      primaryPhotoUrl: primary ? this.signUrl(companyId, primary.documentId) : null,
+      photoDocumentIds,
+      photoUrls,
+    };
+  }
 
   // ------------------------------------------------------------------
   // Enforcement helpers
@@ -689,9 +716,26 @@ export class MachineService {
       const readable = await this.filterReadableMachines(repos, actor, companyId, rows);
       const items = readable.slice(0, filter.limit);
       const lastRow = rows.length > 0 ? rows[Math.min(rows.length, filter.limit) - 1] : undefined;
-      const sensitive = await this.sensitiveAccessMap(actor, companyId, items);
+      const [sensitive, allPhotos] = await Promise.all([
+        this.sensitiveAccessMap(actor, companyId, items),
+        repos.photos.listForMachines && items.length > 0
+          ? repos.photos.listForMachines(
+              companyId,
+              items.map((m) => m.id),
+            )
+          : Promise.resolve([]),
+      ]);
+      const photosByMachine = new Map<string, { documentId: string; isPrimary: boolean }[]>();
+      for (const p of allPhotos) {
+        const list = photosByMachine.get(p.machineId) ?? [];
+        list.push(p);
+        photosByMachine.set(p.machineId, list);
+      }
       return {
-        items: items.map((m) => this.serializeMachine(m, sensitive.get(m.id) ?? noneSensitive())),
+        items: items.map((m) => ({
+          ...this.serializeMachine(m, sensitive.get(m.id) ?? noneSensitive()),
+          ...this.photoSummary(companyId, photosByMachine.get(m.id) ?? []),
+        })),
         nextCursor:
           rows.length > filter.limit && lastRow !== undefined
             ? encodeCursor(lastRow.updatedAt, lastRow.id)
@@ -713,10 +757,14 @@ export class MachineService {
       const photos = await repos.photos.listForMachine(companyId, id);
       const documents = await repos.machineDocuments.listForMachine(companyId, id);
       return {
-        machine: this.serializeMachine(machine, sensitive),
+        machine: {
+          ...this.serializeMachine(machine, sensitive),
+          ...this.photoSummary(companyId, photos),
+        },
         photos: photos.map((p) => ({
           id: p.id,
           documentId: p.documentId,
+          url: this.signUrl(companyId, p.documentId),
           isPrimary: p.isPrimary,
           sortOrder: p.sortOrder,
           caption: p.caption,
@@ -889,6 +937,7 @@ export class MachineService {
       out.push({
         id: doc.id,
         documentId: cleared ? doc.documentId : null,
+        url: cleared ? this.signUrl(companyId, doc.documentId) : null,
         documentTypeId: doc.documentTypeId,
         documentTypeKey: type?.key ?? null,
         sensitive: sensitiveType,

@@ -327,6 +327,7 @@ export interface MachineryRepos {
   };
   photos: {
     listForMachine(companyId: string, machineId: string): Promise<MachinePhoto[]>;
+    listForMachines?(companyId: string, machineIds: string[]): Promise<MachinePhoto[]>;
     countForMachine(companyId: string, machineId: string): Promise<number>;
     findById(companyId: string, id: string): Promise<MachinePhoto | null>;
     create(data: Prisma.MachinePhotoUncheckedCreateInput): Promise<MachinePhoto>;

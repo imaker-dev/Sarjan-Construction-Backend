@@ -2256,6 +2256,10 @@ export class SafetyRecordService {
       });
 
       const todayLocal = localDateInTimezone(new Date(), data.timezone);
+      const empByPrincipal = new Map<string, string>();
+      for (const emp of data.employees) {
+        if (emp.principalId !== null) empByPrincipal.set(emp.principalId, emp.id);
+      }
       const cellMap = new Map<string, RecordCalendarDayCell>();
       for (const rec of data.records) {
         if (!rec.submittedByEmployeeId) continue;
@@ -2268,7 +2272,9 @@ export class SafetyRecordService {
             status: nextStatus,
             recordCount: 1,
             documentCount: rec.documentCount,
+            siteDocumentCount: 0,
             latestRecordId: rec.id,
+            latestSiteDocumentLinkId: null,
           });
         } else {
           existing.recordCount += 1;
@@ -2276,6 +2282,31 @@ export class SafetyRecordService {
           if ((CALENDAR_STATUS_RANK[nextStatus] ?? 0) > (CALENDAR_STATUS_RANK[existing.status] ?? 0)) {
             existing.status = nextStatus;
             existing.latestRecordId = rec.id;
+          }
+        }
+      }
+      for (const doc of data.siteDocuments ?? []) {
+        if (!doc.attachedByPrincipalId) continue;
+        const empId = empByPrincipal.get(doc.attachedByPrincipalId);
+        if (!empId) continue;
+        const dateKey = localDateInTimezone(doc.createdAt, data.timezone);
+        if (!dateKey.startsWith(input.month)) continue;
+        const key = `${empId}:${dateKey}`;
+        const existing = cellMap.get(key);
+        if (!existing) {
+          cellMap.set(key, {
+            status: 'SUBMITTED',
+            recordCount: 0,
+            documentCount: 1,
+            siteDocumentCount: 1,
+            latestRecordId: null,
+            latestSiteDocumentLinkId: doc.id,
+          });
+        } else {
+          existing.documentCount += 1;
+          existing.siteDocumentCount = (existing.siteDocumentCount ?? 0) + 1;
+          if (!existing.latestSiteDocumentLinkId) {
+            existing.latestSiteDocumentLinkId = doc.id;
           }
         }
       }
@@ -2303,7 +2334,9 @@ export class SafetyRecordService {
             status: 'MISSING' as const,
             recordCount: 0,
             documentCount: 0,
+            siteDocumentCount: 0,
             latestRecordId: null,
+            latestSiteDocumentLinkId: null,
           };
           days[dayKey] = cell;
           totals.documents += cell.documentCount;

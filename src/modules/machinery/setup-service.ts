@@ -152,7 +152,7 @@ export class MachinerySetupService {
     input: ProviderInput,
   ): Promise<MachineryProvider> {
     return this.uow.run(async (repos) => {
-      await this.authorizer.assertPermission(actor.actorId, PERM_PROVIDER_MANAGE, COMPANY_TARGET(companyId));
+      await this.authorizer.assertAnyScopePermission(actor.actorId, PERM_PROVIDER_MANAGE, companyId);
       assertValidProviderInput(input);
       if (input.contractorId !== undefined && input.contractorId !== null) {
         const contractor = await repos.contractors.findById(companyId, input.contractorId);
@@ -236,7 +236,7 @@ export class MachinerySetupService {
     input: Partial<ProviderInput> & { expectedVersion: number },
   ): Promise<MachineryProvider> {
     return this.uow.run(async (repos) => {
-      await this.authorizer.assertPermission(actor.actorId, PERM_PROVIDER_MANAGE, COMPANY_TARGET(companyId));
+      await this.authorizer.assertAnyScopePermission(actor.actorId, PERM_PROVIDER_MANAGE, companyId);
       const existing = await repos.providers.findById(companyId, id);
       if (existing === null) throw new MachineryEntityNotFoundError('MACHINERY_PROVIDER');
       const merged: ProviderInput = {
@@ -298,7 +298,7 @@ export class MachinerySetupService {
     input: { status: 'ACTIVE' | 'INACTIVE' | 'ARCHIVED'; expectedVersion: number },
   ): Promise<MachineryProvider> {
     return this.uow.run(async (repos) => {
-      await this.authorizer.assertPermission(actor.actorId, PERM_PROVIDER_MANAGE, COMPANY_TARGET(companyId));
+      await this.authorizer.assertAnyScopePermission(actor.actorId, PERM_PROVIDER_MANAGE, companyId);
       const existing = await repos.providers.findById(companyId, id);
       if (existing === null) throw new MachineryEntityNotFoundError('MACHINERY_PROVIDER');
       const updated = await repos.providers.update(companyId, id, input.expectedVersion, {
@@ -328,7 +328,7 @@ export class MachinerySetupService {
     input: { key: string; name: string; description?: string; descriptor: unknown; reviewPolicy?: unknown },
   ): Promise<MachineryCategory> {
     return this.uow.run(async (repos) => {
-      await this.authorizer.assertPermission(actor.actorId, PERM_CATEGORY_CONFIGURE, COMPANY_TARGET(companyId));
+      await this.authorizer.assertAnyScopePermission(actor.actorId, PERM_CATEGORY_CONFIGURE, companyId);
       const key = input.key.trim().toLowerCase();
       if (!KEY_RE.test(key)) {
         fail('key', 'must be 2-80 chars of lowercase letters, digits, hyphens, starting with a letter');
@@ -384,7 +384,7 @@ export class MachinerySetupService {
     input: { name?: string; description?: string | null; descriptor?: unknown; reviewPolicy?: unknown; expectedVersion: number },
   ): Promise<MachineryCategory> {
     return this.uow.run(async (repos) => {
-      await this.authorizer.assertPermission(actor.actorId, PERM_CATEGORY_CONFIGURE, COMPANY_TARGET(companyId));
+      await this.authorizer.assertAnyScopePermission(actor.actorId, PERM_CATEGORY_CONFIGURE, companyId);
       const existing = await repos.categories.findById(companyId, id);
       if (existing === null) throw new MachineryEntityNotFoundError('MACHINERY_CATEGORY');
       const descriptor = input.descriptor ?? (existing.descriptor);
@@ -418,7 +418,7 @@ export class MachinerySetupService {
     input: { expectedVersion: number },
   ): Promise<MachineryCategory> {
     return this.uow.run(async (repos) => {
-      await this.authorizer.assertPermission(actor.actorId, PERM_CATEGORY_CONFIGURE, COMPANY_TARGET(companyId));
+      await this.authorizer.assertAnyScopePermission(actor.actorId, PERM_CATEGORY_CONFIGURE, companyId);
       const existing = await repos.categories.findById(companyId, id);
       if (existing === null) throw new MachineryEntityNotFoundError('MACHINERY_CATEGORY');
       if (existing.status === 'ARCHIVED') {
@@ -459,7 +459,7 @@ export class MachinerySetupService {
     input: { expectedVersion: number },
   ): Promise<MachineryCategory> {
     return this.uow.run(async (repos) => {
-      await this.authorizer.assertPermission(actor.actorId, PERM_CATEGORY_CONFIGURE, COMPANY_TARGET(companyId));
+      await this.authorizer.assertAnyScopePermission(actor.actorId, PERM_CATEGORY_CONFIGURE, companyId);
       const existing = await repos.categories.findById(companyId, id);
       if (existing === null) throw new MachineryEntityNotFoundError('MACHINERY_CATEGORY');
       const updated = await repos.categories.update(companyId, id, input.expectedVersion, {
@@ -540,7 +540,7 @@ export class MachinerySetupService {
     },
   ): Promise<MachineryDocumentType> {
     return this.uow.run(async (repos) => {
-      await this.authorizer.assertPermission(actor.actorId, PERM_CATEGORY_CONFIGURE, COMPANY_TARGET(companyId));
+      await this.authorizer.assertAnyScopePermission(actor.actorId, PERM_CATEGORY_CONFIGURE, companyId);
       const key = input.key.trim().toLowerCase();
       if (!KEY_RE.test(key)) fail('key', 'must be 2-80 chars lowercase letters/digits/hyphens');
       if (input.name.trim().length === 0) fail('name', 'must not be empty');
@@ -593,7 +593,7 @@ export class MachinerySetupService {
     },
   ): Promise<MachineryDocumentType> {
     return this.uow.run(async (repos) => {
-      await this.authorizer.assertPermission(actor.actorId, PERM_CATEGORY_CONFIGURE, COMPANY_TARGET(companyId));
+      await this.authorizer.assertAnyScopePermission(actor.actorId, PERM_CATEGORY_CONFIGURE, companyId);
       const existing = await repos.documentTypes.findById(companyId, id);
       if (existing === null) throw new MachineryEntityNotFoundError('MACHINERY_DOCUMENT_TYPE');
       const sensitive = input.sensitive ?? existing.sensitive;
