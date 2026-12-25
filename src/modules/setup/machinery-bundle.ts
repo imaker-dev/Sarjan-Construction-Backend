@@ -376,8 +376,39 @@ export const MACHINERY_OPERATION_BUNDLE_V5 = [
   ...MACHINERY_BUNDLE_V5_ADDITIONS,
 ] as const;
 
-export const MACHINERY_BUNDLE_CURRENT_VERSION = 5 as const;
-export const MACHINERY_OPERATION_BUNDLE_CURRENT = MACHINERY_OPERATION_BUNDLE_V5;
+// V6 — Machinery booking M1: request hold/resume reviewer keys. A hold blocks
+// someone's work — like REJECT it is a blocking decision and stays
+// non-leadership-inheritable per the reviewed inheritance rules.
+export const MACHINERY_BUNDLE_V6_ADDITIONS = [
+  'MACHINERY_REQUEST_HOLD',
+  'MACHINERY_REQUEST_RESUME',
+] as const;
+export const MACHINERY_OPERATION_BUNDLE_V6 = [
+  ...MACHINERY_OPERATION_BUNDLE_V5,
+  ...MACHINERY_BUNDLE_V6_ADDITIONS,
+] as const;
+
+export const MACHINERY_BUNDLE_CURRENT_VERSION = 6 as const;
+export const MACHINERY_OPERATION_BUNDLE_CURRENT = MACHINERY_OPERATION_BUNDLE_V6;
 export const MACHINERY_BUNDLE_CURRENT_KEY_SET: ReadonlySet<string> = new Set(
   MACHINERY_OPERATION_BUNDLE_CURRENT,
 );
+
+// ---------------------------------------------------------------------------
+// Requester surface — the ONLY machinery-domain keys seeded onto non-Machinery
+// departments (default seed AND the requester reconcile backfill). Members of
+// Engineering/Stores/Safety/etc. get request + availability capabilities
+// without ever needing Machinery membership; reviewer/decision keys stay
+// anchored at the backing machinery department.
+// ---------------------------------------------------------------------------
+export const MACHINERY_REQUESTER_SEEDED_KEYS = [
+  'MACHINERY_REQUEST_VIEW',
+  'MACHINERY_REQUEST_CREATE',
+  'MACHINERY_REQUEST_UPDATE',
+  'MACHINERY_REQUEST_SUBMIT',
+  'MACHINERY_REQUEST_CANCEL',
+  'MACHINERY_REQUEST_CLARIFICATION_RESPOND',
+  'MACHINERY_REQUEST_ALTERNATIVE_ACCEPT',
+  'MACHINERY_AVAILABILITY_VIEW',
+  'MACHINERY_SCHEDULE_VIEW',
+] as const;

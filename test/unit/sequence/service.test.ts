@@ -141,11 +141,11 @@ describe('Sequence formatting & tokens', () => {
 describe('SequenceService', () => {
   const fixedNow = () => new Date('2026-12-12T00:00:00.000Z');
 
-  it('seeds all 16 predefined sequences on list and returns live previews', async () => {
+  it('seeds all 18 predefined sequences on list and returns live previews', async () => {
     const { uow } = makeStubUow();
     const svc = new SequenceService(uow, fixedNow);
     const res = await svc.listSequences(actor, COMPANY_ID);
-    expect(res.items).toHaveLength(16);
+    expect(res.items).toHaveLength(18);
     const labour = res.items.find((i) => i.entityKey === 'LABOUR');
     expect(labour).toMatchObject({
       prefix: 'LAB',

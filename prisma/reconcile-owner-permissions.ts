@@ -15,6 +15,8 @@ import {
   reconcileOwnerPermissions,
   reconcileSafetyRecordDepartmentOps,
   reconcileMachineryDepartmentOps,
+  reconcileRequesterDepartmentOps,
+  reconcileRequesterPlacements,
 } from '../src/modules/setup/reconcile.js';
 
 const DATABASE_URL = process.env.DATABASE_URL;
@@ -34,7 +36,11 @@ prisma
       const c = await reconcileDefaultLeaveTypes(tx);
       const d = await reconcileSafetyRecordDepartmentOps(tx);
       const e = await reconcileMachineryDepartmentOps(tx);
-      return a + b + c + d + e;
+      // Requester rollout: operation backfill must precede the placement
+      // grant backfill; the role/permission template arrives via b.
+      const f = await reconcileRequesterDepartmentOps(tx);
+      const g = await reconcileRequesterPlacements(tx);
+      return a + b + c + d + e + f + g;
     },
     { timeout: 60_000, maxWait: 10_000 },
   )

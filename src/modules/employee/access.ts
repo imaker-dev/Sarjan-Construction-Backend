@@ -15,7 +15,10 @@ import { passwordService } from '../identity/password.js';
 import type { MailService } from '../mail/service.js';
 import type { Authorizer } from '../department/service.js';
 import { ForbiddenError } from '../../common/errors/app-error.js';
-import { ensurePlacementRoleAssignment } from './repository.js';
+import {
+  ensurePlacementRoleAssignment,
+  MACHINERY_REQUEST_CREATE_OP,
+} from './repository.js';
 import {
   buildClaimUrl,
   type ClaimDelivery,
@@ -352,6 +355,7 @@ export class EmployeeAccessService {
             companyId,
             scopeType: 'COMPANY',
             grantedByPrincipalId: actor.actorId,
+            grantedVia: 'ADMIN',
           },
         });
         await tx.auditLog.create({
@@ -368,16 +372,34 @@ export class EmployeeAccessService {
         });
       }
       if (typeof tx.departmentMembership?.findMany === 'function') {
+        // Placement-derived grants cover (a) category-gated departments and
+        // (b) any department holding an ACTIVE MACHINERY_REQUEST_CREATE
+        // operation (requester eligibility — category-independent).
         const gatedMemberships = await tx.departmentMembership.findMany({
           where: {
             companyId,
             employeeId,
             endedAt: null,
-            department: { companyId, status: 'ACTIVE', category: { in: ['SAFETY', 'MACHINERY'] } },
+            department: {
+              companyId,
+              status: 'ACTIVE',
+              OR: [
+                { category: { in: ['SAFETY', 'MACHINERY'] } },
+                {
+                  departmentOperations: {
+                    some: {
+                      operationKey: MACHINERY_REQUEST_CREATE_OP,
+                      status: 'ACTIVE',
+                    },
+                  },
+                },
+              ],
+            },
           },
           select: {
             department: {
               select: {
+                id: true,
                 category: true,
                 scopeType: true,
                 siteId: true,
@@ -388,14 +410,14 @@ export class EmployeeAccessService {
           },
         });
         for (const sm of gatedMemberships) {
-          const autoRole = await ensurePlacementRoleAssignment(
+          const autoRoles = await ensurePlacementRoleAssignment(
             tx,
             companyId,
             principal.id,
             sm.department,
             actor.actorId,
           );
-          if (autoRole) {
+          for (const autoRole of autoRoles) {
             await tx.auditLog.create({
               data: auditEntry(actor, {
                 action: 'ROLE_ASSIGNMENT_GRANTED',
@@ -780,6 +802,7 @@ export class EmployeeAccessService {
           roleId: role.id,
           companyId,
           scopeType: input.scopeType as never,
+          grantedVia: 'ADMIN',
           ...(scopeData.headOfficeId !== undefined
             ? { headOfficeId: scopeData.headOfficeId as string }
             : {}),

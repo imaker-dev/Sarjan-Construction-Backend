@@ -111,6 +111,12 @@ import { MachineInspectionMaterializationService } from './modules/machinery/ins
 import { MachineInspectionReminderService } from './modules/machinery/inspection/plan-reminders.js';
 import { MachineClearanceService } from './modules/machinery/inspection/clearance-service.js';
 import { machineClearanceRoutes } from './modules/machinery/inspection/clearance-routes.js';
+import { MachineAvailabilityService } from './modules/machinery/availability-service.js';
+import { machineAvailabilityRoutes } from './modules/machinery/availability-routes.js';
+import { MachineRequestService } from './modules/machinery/request-service.js';
+import { machineRequestRoutes } from './modules/machinery/request-routes.js';
+import { MachineAllocationService } from './modules/machinery/allocation-service.js';
+import { machineAllocationRoutes } from './modules/machinery/allocation-routes.js';
 import { machineInspectionPlanRoutes } from './modules/machinery/inspection/plan-routes.js';
 import { PrismaSafetyUnitOfWork } from './modules/safety/repository.js';
 import { sequenceRoutes } from './modules/sequence/routes.js';
@@ -2559,6 +2565,94 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     machineryOpAssert,
   );
   await app.register(machineClearanceRoutes(machineClearanceService), { prefix: '/api/v1' });
+  // Machine Booking M1 — read-only availability browse (request/decision/
+  // custody mutations ship in later milestones).
+  const machineAvailabilityService = new MachineAvailabilityService(
+    app.prisma,
+    {
+      resolveReadableScopes: (pid, key, cid) =>
+        accessControl.resolveReadableScopes(pid, key, cid),
+    },
+    machineryBatchEvaluator,
+    machineClearanceService,
+  );
+  await app.register(machineAvailabilityRoutes(machineAvailabilityService), {
+    prefix: '/api/v1',
+  });
+  // Machine Booking M2 — requester workflow: draft create/edit, submit,
+  // track, cancel. Mutations re-anchor identity + department operations on
+  // every call; reviewer notifications flow through the durable outbox.
+  const machineRequestService = new MachineRequestService(
+    app.prisma,
+    {
+      assertOperationAtDepartment: (actor, cid, deptId, opKey) =>
+        opAssignment.assertOperationAtDepartment(actor, cid, deptId, opKey),
+      effectiveOperationsAtDepartment: (cid, empId, deptId) =>
+        opAssignment.getEffectiveOperationsAtDepartment(cid, empId, deptId),
+      departmentsWhereOperationEffective: (actor, cid, opKey, deptIds) =>
+        opAssignment.departmentsWhereActorOperationEffective(actor, cid, opKey, deptIds),
+      resolveReadableScopes: (pid, key, cid) =>
+        accessControl.resolveReadableScopes(pid, key, cid),
+    },
+    {
+      readiness: {
+        evaluateReadiness: (cid, mid, now, tx) =>
+          machineClearanceService.evaluateReadiness(cid, mid, now, tx),
+        evaluateForwardValidity: (cid, machine, horizonEnd, tx) =>
+          machineClearanceService.evaluateForwardValidity(cid, machine, horizonEnd, tx),
+      },
+      competency: {
+        evaluate: (cid, empId, competency, machine) =>
+          machineCompetencyService.evaluate(cid, empId, competency, machine),
+      },
+    },
+  );
+  await app.register(machineRequestRoutes(machineRequestService), { prefix: '/api/v1' });
+  // Machine Booking M3 — reservation surfaces share the operation-access
+  // surface (ALLOCATION_VIEW/CANCEL at the machinery/requesting dept) and
+  // the API-permission site intersection.
+  const machineAllocationService = new MachineAllocationService(
+    app.prisma,
+    {
+      assertOperationAtDepartment: (actor, cid, deptId, opKey) =>
+        opAssignment.assertOperationAtDepartment(actor, cid, deptId, opKey),
+      effectiveOperationsAtDepartment: (cid, empId, deptId) =>
+        opAssignment.getEffectiveOperationsAtDepartment(cid, empId, deptId),
+      departmentsWhereOperationEffective: (actor, cid, opKey, deptIds) =>
+        opAssignment.departmentsWhereActorOperationEffective(actor, cid, opKey, deptIds),
+      resolveReadableScopes: (pid, key, cid) =>
+        accessControl.resolveReadableScopes(pid, key, cid),
+    },
+    {
+      readiness: {
+        evaluateReadiness: (cid, mid, now, tx) =>
+          machineClearanceService.evaluateReadiness(cid, mid, now, tx),
+        evaluateForwardValidity: (cid, machine, horizonEnd, tx) =>
+          machineClearanceService.evaluateForwardValidity(cid, machine, horizonEnd, tx),
+      },
+      competency: {
+        evaluate: (cid, empId, competency, machine) =>
+          machineCompetencyService.evaluate(cid, empId, competency, machine),
+      },
+    },
+  );
+  await app.register(machineAllocationRoutes(machineAllocationService), {
+    prefix: '/api/v1',
+  });
+  // Delivery-time revalidation for request notifications — a reviewer who
+  // lost effective REQUEST_REVIEW between emit and relay gets no inbox row.
+  notificationService.registerAccessRevalidator(
+    'MACHINE_REQUEST',
+    async (cid, requestId, pid) =>
+      machineRequestService.canPrincipalReadRequest(cid, requestId, pid),
+  );
+  // Reservation notifications re-check CURRENT allocation read authority —
+  // ownership recorded on the request is not sufficient.
+  notificationService.registerAccessRevalidator(
+    'MACHINE_ALLOCATION',
+    async (cid, allocationId, pid) =>
+      machineAllocationService.canPrincipalReadAllocation(cid, allocationId, pid),
+  );
   // Same revocation guard as the other machine-health aggregates.
   notificationService.registerAccessRevalidator(
     'MACHINE_EXTERNAL_EXAMINATION',

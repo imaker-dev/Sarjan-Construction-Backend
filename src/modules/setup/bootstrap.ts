@@ -184,6 +184,7 @@ export async function bootstrapPlatform(
       companyId: platform.id,
       scopeType: 'COMPANY',
       grantedByPrincipalId: system.id,
+      grantedVia: 'ADMIN',
     },
   });
   await tx.auditLog.create({

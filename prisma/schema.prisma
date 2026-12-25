@@ -76,148 +76,154 @@ model Company {
   createdAt          DateTime           @default(now())
   updatedAt          DateTime           @updatedAt
 
-  headOffices                 HeadOffice[]
-  projects                    Project[]
-  sites                       Site[]
-  auditLogs                   AuditLog[]
-  employees                   Employee[]
-  departmentMemberships       DepartmentMembership[]
-  siteWorkforceExits          SiteWorkforceExit[]
-  claimTokens                 ClaimToken[]
-  roles                       Role[]
-  roleAssignments             RoleAssignment[]
-  departments                 Department[]
-  operations                  Operation[]
-  operationVersions           OperationVersion[]
-  forms                       Form[]
-  formVersions                FormVersion[]
-  workflows                   Workflow[]
-  workflowVersions            WorkflowVersion[]
-  rules                       Rule[]
-  ruleVersions                RuleVersion[]
-  workflowInstances           WorkflowInstance[]
-  workflowTransitions         WorkflowTransition[]
-  approvalTasks               ApprovalTask[]
-  approvalDecisions           ApprovalDecision[]
-  formSubmissions             FormSubmission[]
-  submissionRevisions         SubmissionRevision[]
-  documents                   Document[]
-  documentLinks               DocumentLink[]
-  outboxEvents                OutboxEvent[]
-  notifications               Notification[]
-  notificationEmails          NotificationEmailDelivery[]
-  complianceRecords           ComplianceRecord[]
-  departmentOperations        DepartmentOperation[]
-  employeeOperations          EmployeeOperation[]
-  attendancePolicies          AttendancePolicy[]
-  attendanceSessions          AttendanceSession[]
-  attendanceBreaks            AttendanceBreak[]
-  leavePolicies               LeavePolicy[]
-  leaveTypeDefs               LeaveTypeDef[]
-  leavePolicyVersions         LeavePolicyVersion[]
-  leaveBalances               LeaveBalance[]
-  leaveRequests               LeaveRequest[]
-  safetyTvtSessions           SafetyTvtSession[]
-  safetyTvtAttendees          SafetyTvtAttendee[]
-  holidayCalendars            HolidayCalendar[]
-  holidays                    Holiday[]
-  workSchedules               WorkSchedule[]
-  holidayCategories           HolidayCategory[]
-  workScheduleRevisions       WorkScheduleRevision[]
-  workScheduleOverrides       WorkScheduleOverride[]
-  projectBudgets              ProjectBudget[]
-  budgetRevisions             BudgetRevision[]
-  budgetRevisionLines         BudgetRevisionLine[]
-  budgetReviewDecisions       BudgetReviewDecision[]
-  cashFlowForecasts           CashFlowForecast[]
-  cashFlowForecastLines       CashFlowForecastLine[]
-  dailySiteReports            DailySiteReport[]
-  delegationPolicy            CompanyDelegationPolicy?
-  dailySiteReportLabours      DailySiteReportLabour[]
-  dailyReportAuditLogs        DailyReportAuditLog[]
-  employeeDocuments           EmployeeDocument[]
-  machineCompetencyApplicabilities MachineCompetencyApplicability[]
-  contractorDocuments         ContractorDocument[]
-  projectLandParcels          ProjectLandParcel[]
-  projectDocuments            ProjectDocument[]
-  siteDocuments               SiteDocument[]
-  projectApprovals            ProjectApproval[]
-  siteWallets                 SiteWallet[]
-  walletFundingRequests       WalletFundingRequest[]
-  walletFundingAttempts       WalletFundingAttempt[]
-  walletTransfers             WalletTransfer[]
-  walletExpenses              WalletExpense[]
-  walletLedgerEntries         WalletLedgerEntry[]
-  walletAccountHeads          WalletAccountHead[]
-  walletVoucherCounter        WalletVoucherCounter?
-  walletCashVouchers          WalletCashVoucher[]
-  walletCashVoucherLines      WalletCashVoucherLine[]
-  walletReversalRequests      WalletReversalRequest[]
-  safetyHazards               SafetyHazard[]
-  safetyRecordTypes           SafetyRecordType[]
-  safetyRecordTypeVersions    SafetyRecordTypeVersion[]
-  safetyRecords               SafetyRecord[]
-  safetyRecordTargets         SafetyRecordTarget[]
-  safetyRecordDocuments       SafetyRecordDocument[]
-  safetyRecordSubmissions     SafetyRecordSubmission[]
-  safetyRecordRequirements    SafetyRecordRequirement[]
-  safetyRecordEvents          SafetyRecordEvent[]
-  safetyIncidents             SafetyIncident[]
-  safetyInspections           SafetyInspection[]
-  safetyInspectionItems       SafetyInspectionItem[]
-  safetyCorrectiveActions     SafetyCorrectiveAction[]
-  contractors                 Contractor[]
-  labourEngagements           LabourEngagement[]
-  labourProfiles              LabourProfile[]
-  labourCards                 LabourCard[]
-  labourCardCounter           LabourCardCounter?
-  tvtReminders                TvtReminder[]
-  tvtReminderDispatches       TvtReminderDispatch[]
-  safetyTvtExpectations       SafetyTvtExpectation[]
-  safetyTvtCorrections        SafetyTvtCorrection[]
-  safetyTvtReminderDispatches SafetyTvtReminderDispatch[]
-  safetyTvtRecurringSchedules SafetyTvtRecurringSchedule[]
-  safetyHazardAudienceTargets SafetyHazardAudienceTarget[]
-  safetyHazardEvents          SafetyHazardEvent[]
-  codeSequences               CodeSequence[]
-  machineryProviders          MachineryProvider[]
-  machineryDocumentTypes      MachineryDocumentType[]
-  machineryCategories         MachineryCategory[]
-  machineryCategoryVersions   MachineryCategoryVersion[]
-  machines                    Machine[]
-  machineSubmissions          MachineSubmission[]
-  machineEvents               MachineEvent[]
-  machinePhotos               MachinePhoto[]
-  machineDocuments            MachineDocument[]
-  machineQrCards              MachineQrCard[]
-  machineChecklistTemplates        MachineChecklistTemplate[]
-  machineChecklistTemplateVersions MachineChecklistTemplateVersion[]
-  machineChecklistOverrides        MachineChecklistOverride[]
-  machineDocumentRequirements      MachineDocumentRequirement[]
-  machineInspectionSettings        MachineInspectionSettings[]
-  machineInspectionTasks           MachineInspectionTask[]
-  machineInspectionTaskMembers     MachineInspectionTaskMember[]
-  machineInspectionTaskEvents      MachineInspectionTaskEvent[]
-  machineHealthReports             MachineHealthReport[]
-  machineHealthReportRevisions     MachineHealthReportRevision[]
-  machineHealthReportReviews       MachineHealthReportReview[]
-  machineDamageReports             MachineDamageReport[]
-  machineSafetyHolds               MachineSafetyHold[]
-  machinePlacements                MachinePlacement[]
-  machineCategoryAvailabilities    MachineCategoryAvailability[]
-  machineLibraryProvisioning       MachineLibraryProvisioning?
-  machineInspectionPlans           MachineInspectionPlan[]
-  machineInspectionPlanRevisions   MachineInspectionPlanRevision[]
-  machineInspectionOccurrences     MachineInspectionOccurrence[]
-  machineInspectionReminders       MachineInspectionReminder[]
-  machineInspectionPlanPausePeriods MachineInspectionPlanPausePeriod[]
+  headOffices                           HeadOffice[]
+  projects                              Project[]
+  sites                                 Site[]
+  auditLogs                             AuditLog[]
+  employees                             Employee[]
+  departmentMemberships                 DepartmentMembership[]
+  siteWorkforceExits                    SiteWorkforceExit[]
+  claimTokens                           ClaimToken[]
+  roles                                 Role[]
+  roleAssignments                       RoleAssignment[]
+  departments                           Department[]
+  operations                            Operation[]
+  operationVersions                     OperationVersion[]
+  forms                                 Form[]
+  formVersions                          FormVersion[]
+  workflows                             Workflow[]
+  workflowVersions                      WorkflowVersion[]
+  rules                                 Rule[]
+  ruleVersions                          RuleVersion[]
+  workflowInstances                     WorkflowInstance[]
+  workflowTransitions                   WorkflowTransition[]
+  approvalTasks                         ApprovalTask[]
+  approvalDecisions                     ApprovalDecision[]
+  formSubmissions                       FormSubmission[]
+  submissionRevisions                   SubmissionRevision[]
+  documents                             Document[]
+  documentLinks                         DocumentLink[]
+  outboxEvents                          OutboxEvent[]
+  notifications                         Notification[]
+  notificationEmails                    NotificationEmailDelivery[]
+  complianceRecords                     ComplianceRecord[]
+  departmentOperations                  DepartmentOperation[]
+  employeeOperations                    EmployeeOperation[]
+  attendancePolicies                    AttendancePolicy[]
+  attendanceSessions                    AttendanceSession[]
+  attendanceBreaks                      AttendanceBreak[]
+  leavePolicies                         LeavePolicy[]
+  leaveTypeDefs                         LeaveTypeDef[]
+  leavePolicyVersions                   LeavePolicyVersion[]
+  leaveBalances                         LeaveBalance[]
+  leaveRequests                         LeaveRequest[]
+  safetyTvtSessions                     SafetyTvtSession[]
+  safetyTvtAttendees                    SafetyTvtAttendee[]
+  holidayCalendars                      HolidayCalendar[]
+  holidays                              Holiday[]
+  workSchedules                         WorkSchedule[]
+  holidayCategories                     HolidayCategory[]
+  workScheduleRevisions                 WorkScheduleRevision[]
+  workScheduleOverrides                 WorkScheduleOverride[]
+  projectBudgets                        ProjectBudget[]
+  budgetRevisions                       BudgetRevision[]
+  budgetRevisionLines                   BudgetRevisionLine[]
+  budgetReviewDecisions                 BudgetReviewDecision[]
+  cashFlowForecasts                     CashFlowForecast[]
+  cashFlowForecastLines                 CashFlowForecastLine[]
+  dailySiteReports                      DailySiteReport[]
+  delegationPolicy                      CompanyDelegationPolicy?
+  dailySiteReportLabours                DailySiteReportLabour[]
+  dailyReportAuditLogs                  DailyReportAuditLog[]
+  employeeDocuments                     EmployeeDocument[]
+  machineCompetencyApplicabilities      MachineCompetencyApplicability[]
+  contractorDocuments                   ContractorDocument[]
+  projectLandParcels                    ProjectLandParcel[]
+  projectDocuments                      ProjectDocument[]
+  siteDocuments                         SiteDocument[]
+  projectApprovals                      ProjectApproval[]
+  siteWallets                           SiteWallet[]
+  walletFundingRequests                 WalletFundingRequest[]
+  walletFundingAttempts                 WalletFundingAttempt[]
+  walletTransfers                       WalletTransfer[]
+  walletExpenses                        WalletExpense[]
+  walletLedgerEntries                   WalletLedgerEntry[]
+  walletAccountHeads                    WalletAccountHead[]
+  walletVoucherCounter                  WalletVoucherCounter?
+  walletCashVouchers                    WalletCashVoucher[]
+  walletCashVoucherLines                WalletCashVoucherLine[]
+  walletReversalRequests                WalletReversalRequest[]
+  safetyHazards                         SafetyHazard[]
+  safetyRecordTypes                     SafetyRecordType[]
+  safetyRecordTypeVersions              SafetyRecordTypeVersion[]
+  safetyRecords                         SafetyRecord[]
+  safetyRecordTargets                   SafetyRecordTarget[]
+  safetyRecordDocuments                 SafetyRecordDocument[]
+  safetyRecordSubmissions               SafetyRecordSubmission[]
+  safetyRecordRequirements              SafetyRecordRequirement[]
+  safetyRecordEvents                    SafetyRecordEvent[]
+  safetyIncidents                       SafetyIncident[]
+  safetyInspections                     SafetyInspection[]
+  safetyInspectionItems                 SafetyInspectionItem[]
+  safetyCorrectiveActions               SafetyCorrectiveAction[]
+  contractors                           Contractor[]
+  labourEngagements                     LabourEngagement[]
+  labourProfiles                        LabourProfile[]
+  labourCards                           LabourCard[]
+  labourCardCounter                     LabourCardCounter?
+  tvtReminders                          TvtReminder[]
+  tvtReminderDispatches                 TvtReminderDispatch[]
+  safetyTvtExpectations                 SafetyTvtExpectation[]
+  safetyTvtCorrections                  SafetyTvtCorrection[]
+  safetyTvtReminderDispatches           SafetyTvtReminderDispatch[]
+  safetyTvtRecurringSchedules           SafetyTvtRecurringSchedule[]
+  safetyHazardAudienceTargets           SafetyHazardAudienceTarget[]
+  safetyHazardEvents                    SafetyHazardEvent[]
+  codeSequences                         CodeSequence[]
+  machineryProviders                    MachineryProvider[]
+  machineryDocumentTypes                MachineryDocumentType[]
+  machineryCategories                   MachineryCategory[]
+  machineryCategoryVersions             MachineryCategoryVersion[]
+  machines                              Machine[]
+  machineSubmissions                    MachineSubmission[]
+  machineEvents                         MachineEvent[]
+  machinePhotos                         MachinePhoto[]
+  machineDocuments                      MachineDocument[]
+  machineQrCards                        MachineQrCard[]
+  machineChecklistTemplates             MachineChecklistTemplate[]
+  machineChecklistTemplateVersions      MachineChecklistTemplateVersion[]
+  machineChecklistOverrides             MachineChecklistOverride[]
+  machineDocumentRequirements           MachineDocumentRequirement[]
+  machineInspectionSettings             MachineInspectionSettings[]
+  machineInspectionTasks                MachineInspectionTask[]
+  machineInspectionTaskMembers          MachineInspectionTaskMember[]
+  machineInspectionTaskEvents           MachineInspectionTaskEvent[]
+  machineHealthReports                  MachineHealthReport[]
+  machineHealthReportRevisions          MachineHealthReportRevision[]
+  machineHealthReportReviews            MachineHealthReportReview[]
+  machineDamageReports                  MachineDamageReport[]
+  machineSafetyHolds                    MachineSafetyHold[]
+  machinePlacements                     MachinePlacement[]
+  machineCategoryAvailabilities         MachineCategoryAvailability[]
+  machineLibraryProvisioning            MachineLibraryProvisioning?
+  machineInspectionPlans                MachineInspectionPlan[]
+  machineInspectionPlanRevisions        MachineInspectionPlanRevision[]
+  machineInspectionOccurrences          MachineInspectionOccurrence[]
+  machineInspectionReminders            MachineInspectionReminder[]
+  machineInspectionPlanPausePeriods     MachineInspectionPlanPausePeriod[]
   machineInspectionOccurrenceExclusions MachineInspectionOccurrenceExclusion[]
-  machineExternalExaminations        MachineExternalExamination[]
-  machineExternalExaminationReviews  MachineExternalExaminationReview[]
-  machineExaminationRequirements     MachineExaminationRequirement[]
-  machineMaintenanceEpisodes         MachineMaintenanceEpisode[]
-  machineHoldReleaseRequests         MachineHoldReleaseRequest[]
-  machineReturnToServiceRequests     MachineReturnToServiceRequest[]
+  machineExternalExaminations           MachineExternalExamination[]
+  machineExternalExaminationReviews     MachineExternalExaminationReview[]
+  machineExaminationRequirements        MachineExaminationRequirement[]
+  machineMaintenanceEpisodes            MachineMaintenanceEpisode[]
+  machineHoldReleaseRequests            MachineHoldReleaseRequest[]
+  machineReturnToServiceRequests        MachineReturnToServiceRequest[]
+  machineRequests                       MachineRequest[]
+  machineRequestAlternatives            MachineRequestAlternative[]
+  machineRequestEvents                  MachineRequestEvent[]
+  machineAllocations                    MachineAllocation[]
+  machineAllocationEvents               MachineAllocationEvent[]
+  machineBookingSettings                MachineBookingSettings?
 }
 
 model HeadOffice {
@@ -255,6 +261,12 @@ model HeadOffice {
   attendanceSessions AttendanceSession[]
 
   // Scoped business-code uniqueness within a company.
+  machineRequests            MachineRequest[]
+  machineRequestAlternatives MachineRequestAlternative[]
+  machineRequestEvents       MachineRequestEvent[]
+  machineAllocations         MachineAllocation[]
+  machineAllocationEvents    MachineAllocationEvent[]
+
   @@unique([companyId, code])
   // Referenced by Project's composite FK (headOfficeId, companyId); guarantees
   // a project can only attach to a head office inside the same company.
@@ -317,32 +329,35 @@ model Project {
   createdAt           DateTime      @default(now())
   updatedAt           DateTime      @updatedAt
 
-  company                 Company                  @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  headOffice              HeadOffice               @relation(fields: [headOfficeId, companyId], references: [id, companyId], onDelete: Restrict)
-  sites                   Site[]
-  roleAssignments         RoleAssignment[]
-  departments             Department[]
-  documents               Document[]
-  attendancePolicies      AttendancePolicy[]
-  leavePolicies           LeavePolicy[]
-  workSchedules           WorkSchedule[]
-  projectBudgets          ProjectBudget[]
-  cashFlowForecasts       CashFlowForecast[]
-  dailySiteReports        DailySiteReport[]
-  landParcels             ProjectLandParcel[]
-  projectDocuments        ProjectDocument[]
-  approvals               ProjectApproval[]
-  siteWorkforceExits      SiteWorkforceExit[]
-  safetyHazards           SafetyHazard[]
-  safetyIncidents         SafetyIncident[]
-  safetyInspections       SafetyInspection[]
-  safetyCorrectiveActions SafetyCorrectiveAction[]
-  safetyRecords           SafetyRecord[]
-  labourEngagements       LabourEngagement[]
-  tvtReminders            TvtReminder[]
-  machines                Machine[]
-  machineryCategoryOrigins  MachineryCategory[] @relation("CategoryOriginProject")
+  company                       Company                       @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  headOffice                    HeadOffice                    @relation(fields: [headOfficeId, companyId], references: [id, companyId], onDelete: Restrict)
+  sites                         Site[]
+  roleAssignments               RoleAssignment[]
+  departments                   Department[]
+  documents                     Document[]
+  attendancePolicies            AttendancePolicy[]
+  leavePolicies                 LeavePolicy[]
+  workSchedules                 WorkSchedule[]
+  projectBudgets                ProjectBudget[]
+  cashFlowForecasts             CashFlowForecast[]
+  dailySiteReports              DailySiteReport[]
+  landParcels                   ProjectLandParcel[]
+  projectDocuments              ProjectDocument[]
+  approvals                     ProjectApproval[]
+  siteWorkforceExits            SiteWorkforceExit[]
+  safetyHazards                 SafetyHazard[]
+  safetyIncidents               SafetyIncident[]
+  safetyInspections             SafetyInspection[]
+  safetyCorrectiveActions       SafetyCorrectiveAction[]
+  safetyRecords                 SafetyRecord[]
+  labourEngagements             LabourEngagement[]
+  tvtReminders                  TvtReminder[]
+  machines                      Machine[]
+  machineryCategoryOrigins      MachineryCategory[]           @relation("CategoryOriginProject")
   machineCategoryAvailabilities MachineCategoryAvailability[]
+
+  machineRequests    MachineRequest[]
+  machineAllocations MachineAllocation[]
 
   @@unique([companyId, code])
   // Referenced by Site's composite FK (projectId, companyId).
@@ -400,39 +415,47 @@ model Site {
   createdAt          DateTime      @default(now())
   updatedAt          DateTime      @updatedAt
 
-  company                     Company                      @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  project                     Project                      @relation(fields: [projectId, companyId], references: [id, companyId], onDelete: Restrict)
-  landParcel                  ProjectLandParcel?           @relation(fields: [landParcelId, companyId], references: [id, companyId], onDelete: Restrict)
-  roleAssignments             RoleAssignment[]
-  departments                 Department[]
-  documents                   Document[]
-  attendancePolicies          AttendancePolicy[]
-  leavePolicies               LeavePolicy[]
-  attendanceSessions          AttendanceSession[]
-  safetyTvtSessions           SafetyTvtSession[]
-  workSchedules               WorkSchedule[]
-  dailySiteReports            DailySiteReport[]
-  siteDocuments               SiteDocument[]
-  siteWorkforceExits          SiteWorkforceExit[]
-  siteWallet                  SiteWallet?
-  walletFundingRequests       WalletFundingRequest[]
-  walletTransfers             WalletTransfer[]
-  walletCashVouchers          WalletCashVoucher[]
-  walletReversalRequests      WalletReversalRequest[]
-  safetyHazards               SafetyHazard[]
-  safetyIncidents             SafetyIncident[]
-  safetyInspections           SafetyInspection[]
-  safetyCorrectiveActions     SafetyCorrectiveAction[]
-  safetyRecords               SafetyRecord[]
-  safetyRecordRequirements    SafetyRecordRequirement[]
-  labourEngagements           LabourEngagement[]
-  tvtReminders                TvtReminder[]
-  safetyTvtRecurringSchedules SafetyTvtRecurringSchedule[]
-  machines                    Machine[]
+  company                       Company                       @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  project                       Project                       @relation(fields: [projectId, companyId], references: [id, companyId], onDelete: Restrict)
+  landParcel                    ProjectLandParcel?            @relation(fields: [landParcelId, companyId], references: [id, companyId], onDelete: Restrict)
+  roleAssignments               RoleAssignment[]
+  departments                   Department[]
+  documents                     Document[]
+  attendancePolicies            AttendancePolicy[]
+  leavePolicies                 LeavePolicy[]
+  attendanceSessions            AttendanceSession[]
+  safetyTvtSessions             SafetyTvtSession[]
+  workSchedules                 WorkSchedule[]
+  dailySiteReports              DailySiteReport[]
+  siteDocuments                 SiteDocument[]
+  siteWorkforceExits            SiteWorkforceExit[]
+  siteWallet                    SiteWallet?
+  walletFundingRequests         WalletFundingRequest[]
+  walletTransfers               WalletTransfer[]
+  walletCashVouchers            WalletCashVoucher[]
+  walletReversalRequests        WalletReversalRequest[]
+  safetyHazards                 SafetyHazard[]
+  safetyIncidents               SafetyIncident[]
+  safetyInspections             SafetyInspection[]
+  safetyCorrectiveActions       SafetyCorrectiveAction[]
+  safetyRecords                 SafetyRecord[]
+  safetyRecordRequirements      SafetyRecordRequirement[]
+  labourEngagements             LabourEngagement[]
+  tvtReminders                  TvtReminder[]
+  safetyTvtRecurringSchedules   SafetyTvtRecurringSchedule[]
+  machines                      Machine[]
+  // Referenced by RoleAssignment's composite FK (siteId, companyId).
+  machineRequests               MachineRequest[]
+  machineAllocations            MachineAllocation[]
+  machineChecklistTemplates     MachineChecklistTemplate[]
+  machineChecklistOverrides     MachineChecklistOverride[]
+  machineDocumentRequirements   MachineDocumentRequirement[]
+  machineryCategoryOrigins      MachineryCategory[]           @relation("CategoryOriginSite")
+  machineCategoryAvailabilities MachineCategoryAvailability[]
+  machineInspectionPlans        MachineInspectionPlan[]
 
   // Site codes are unique within a project (approved decision).
   @@unique([projectId, code])
-  // Referenced by RoleAssignment's composite FK (siteId, companyId).
   @@unique([id, companyId])
   // Referenced by MachineInspectionPlan's tenant-safe composite FK
   // (siteId, projectId, companyId) — the plan's project/company can never
@@ -440,12 +463,6 @@ model Site {
   @@unique([id, projectId, companyId])
   @@index([projectId, companyId, status, id])
   @@index([companyId, status, id])
-  machineChecklistTemplates   MachineChecklistTemplate[]
-  machineChecklistOverrides   MachineChecklistOverride[]
-  machineDocumentRequirements MachineDocumentRequirement[]
-  machineryCategoryOrigins    MachineryCategory[] @relation("CategoryOriginSite")
-  machineCategoryAvailabilities MachineCategoryAvailability[]
-  machineInspectionPlans      MachineInspectionPlan[]
 }
 
 // Land parcel / survey record belonging to a project. Detail rows behind the
@@ -755,42 +772,48 @@ model Employee {
   createdAt             DateTime                  @default(now()) @db.Timestamptz
   updatedAt             DateTime                  @updatedAt @db.Timestamptz
 
-  company                     Company                      @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  principal                   Principal?                   @relation(fields: [principalId], references: [id], onDelete: Restrict)
-  headedDepartments           Department[]
-  memberships                 DepartmentMembership[]
-  siteWorkforceExits          SiteWorkforceExit[]
-  claimTokens                 ClaimToken[]
-  employeeOperations          EmployeeOperation[]
-  attendancePolicies          AttendancePolicy[]
-  attendanceSessions          AttendanceSession[]
-  leavePolicies               LeavePolicy[]
-  leaveBalances               LeaveBalance[]
-  leaveRequests               LeaveRequest[]
-  safetyTvtAttendees          SafetyTvtAttendee[]
-  safetyTvtExpectations       SafetyTvtExpectation[]
-  workSchedules               WorkSchedule[]
-  dsrSubmissions              DailySiteReport[]            @relation("DsrSubmittedBy")
-  dsrApprovals                DailySiteReport[]            @relation("DsrApprovedBy")
-  dsrLocks                    DailySiteReport[]            @relation("DsrLockedBy")
-  documents                   EmployeeDocument[]
+  company                          Company                          @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  principal                        Principal?                       @relation(fields: [principalId], references: [id], onDelete: Restrict)
+  headedDepartments                Department[]
+  memberships                      DepartmentMembership[]
+  siteWorkforceExits               SiteWorkforceExit[]
+  claimTokens                      ClaimToken[]
+  employeeOperations               EmployeeOperation[]
+  attendancePolicies               AttendancePolicy[]
+  attendanceSessions               AttendanceSession[]
+  leavePolicies                    LeavePolicy[]
+  leaveBalances                    LeaveBalance[]
+  leaveRequests                    LeaveRequest[]
+  safetyTvtAttendees               SafetyTvtAttendee[]
+  safetyTvtExpectations            SafetyTvtExpectation[]
+  workSchedules                    WorkSchedule[]
+  dsrSubmissions                   DailySiteReport[]                @relation("DsrSubmittedBy")
+  dsrApprovals                     DailySiteReport[]                @relation("DsrApprovedBy")
+  dsrLocks                         DailySiteReport[]                @relation("DsrLockedBy")
+  documents                        EmployeeDocument[]
   machineCompetencyApplicabilities MachineCompetencyApplicability[]
-  walletFundingRequests       WalletFundingRequest[]
-  walletVouchersPrepared      WalletCashVoucher[]          @relation("WalletVoucherPreparerEmp")
-  walletVouchersChecked       WalletCashVoucher[]          @relation("WalletVoucherCheckerEmp")
-  walletReversalRequests      WalletReversalRequest[]      @relation("WalletReversalReqEmp")
-  labourEngagements           LabourEngagement[]           @relation("LabourEngagementEmployee")
-  labourSupervised            LabourEngagement[]           @relation("LabourSupervisor")
-  labourResponsible           LabourEngagement[]           @relation("LabourResponsiblePi")
-  labourProfile               LabourProfile?
-  labourCards                 LabourCard[]
-  safetyHazardAudienceTargets SafetyHazardAudienceTarget[]
-  safetyRecordSubmissions     SafetyRecord[]               @relation("RecordSubmitter")
-  safetyRecordActionOwners    SafetyRecord[]               @relation("RecordActionOwner")
-  safetyRecordTargets         SafetyRecordTarget[]
-  machines                    Machine[]
+  walletFundingRequests            WalletFundingRequest[]
+  walletVouchersPrepared           WalletCashVoucher[]              @relation("WalletVoucherPreparerEmp")
+  walletVouchersChecked            WalletCashVoucher[]              @relation("WalletVoucherCheckerEmp")
+  walletReversalRequests           WalletReversalRequest[]          @relation("WalletReversalReqEmp")
+  labourEngagements                LabourEngagement[]               @relation("LabourEngagementEmployee")
+  labourSupervised                 LabourEngagement[]               @relation("LabourSupervisor")
+  labourResponsible                LabourEngagement[]               @relation("LabourResponsiblePi")
+  labourProfile                    LabourProfile?
+  labourCards                      LabourCard[]
+  safetyHazardAudienceTargets      SafetyHazardAudienceTarget[]
+  safetyRecordSubmissions          SafetyRecord[]                   @relation("RecordSubmitter")
+  safetyRecordActionOwners         SafetyRecord[]                   @relation("RecordActionOwner")
+  safetyRecordTargets              SafetyRecordTarget[]
+  machines                         Machine[]
 
   // Employee code is unique within a company.
+  machineRequestsAsRequester     MachineRequest[]    @relation("RequestRequester")
+  machineRequestsAsResponsible   MachineRequest[]    @relation("RequestResponsible")
+  machineRequestsAsSupervisor    MachineRequest[]    @relation("RequestSupervisor")
+  machineAllocationsAsOperator   MachineAllocation[] @relation("AllocationOperator")
+  machineAllocationsAsHandoverTo MachineAllocation[] @relation("AllocationHandoverTo")
+
   @@unique([companyId, employeeCode])
   // At most one Employee link per Principal per Company (approved decision).
   @@unique([companyId, principalId])
@@ -861,20 +884,25 @@ model RolePermission {
 // Downward inheritance: COMPANY covers descendants, HEAD_OFFICE covers its
 // projects/sites, PROJECT covers its sites, SITE covers only itself.
 model RoleAssignment {
-  id                   String    @id @default(uuid()) @db.Uuid
-  principalId          String    @db.Uuid
-  roleId               String    @db.Uuid
-  companyId            String    @db.Uuid
+  id                   String               @id @default(uuid()) @db.Uuid
+  principalId          String               @db.Uuid
+  roleId               String               @db.Uuid
+  companyId            String               @db.Uuid
   scopeType            ScopeType
-  headOfficeId         String?   @db.Uuid
-  projectId            String?   @db.Uuid
-  siteId               String?   @db.Uuid
-  grantedByPrincipalId String?   @db.Uuid
-  effectiveFrom        DateTime? @db.Timestamptz
-  effectiveTo          DateTime? @db.Timestamptz
-  revokedAt            DateTime? @db.Timestamptz
-  createdAt            DateTime  @default(now()) @db.Timestamptz
-  updatedAt            DateTime  @updatedAt @db.Timestamptz
+  headOfficeId         String?              @db.Uuid
+  projectId            String?              @db.Uuid
+  siteId               String?              @db.Uuid
+  grantedByPrincipalId String?              @db.Uuid
+  effectiveFrom        DateTime?            @db.Timestamptz
+  effectiveTo          DateTime?            @db.Timestamptz
+  revokedAt            DateTime?            @db.Timestamptz
+  // Grant provenance: PLACEMENT = auto-provisioned by membership, ADMIN =
+  // explicit administrator grant, LEGACY = pre-provenance row whose origin is
+  // unknown. Rows of different provenance coexist for the same
+  // principal/role/scope — provenance is never overwritten.
+  grantedVia           RoleAssignmentSource @default(LEGACY)
+  createdAt            DateTime             @default(now()) @db.Timestamptz
+  updatedAt            DateTime             @updatedAt @db.Timestamptz
 
   principal Principal  @relation(fields: [principalId], references: [id], onDelete: Restrict)
   // Composite FK: the role must belong to this same company — cross-company
@@ -897,6 +925,8 @@ model RoleAssignment {
   @@index([headOfficeId])
   @@index([projectId])
   @@index([siteId])
+  // Provenance cascade lookups: active PLACEMENT rows per principal+role.
+  @@index([companyId, principalId, roleId, grantedVia, revokedAt])
 }
 
 // One row per authenticated session. Revocation/deactivation never deletes
@@ -1129,6 +1159,11 @@ model Department {
   safetyRecordsReporting SafetyRecord[]     @relation("RecordReportingDept")
   safetyRecordsAudience  SafetyRecord[]     @relation("RecordAudienceDept")
   machines               Machine[]
+
+  machineRequestsAsRequesting    MachineRequest[]    @relation("RequestingDept")
+  machineRequestsAsMachinery     MachineRequest[]    @relation("MachineryDept")
+  machineAllocationsAsRequesting MachineAllocation[] @relation("AllocationRequestingDept")
+  machineAllocationsAsMachinery  MachineAllocation[] @relation("AllocationMachineryDept")
 
   @@unique([id, companyId])
   // Company department list: WHERE companyId = ? [AND status = ?] ORDER BY id.
@@ -2167,10 +2202,10 @@ model DepartmentOperation {
 // Which of a department's enabled operations an employee may perform —
 // a strict subset validated against the employee's active memberships.
 model EmployeeOperation {
-  id           String   @id @default(uuid()) @db.Uuid
-  companyId    String   @db.Uuid
-  employeeId   String   @db.Uuid
-  operationKey String
+  id                  String    @id @default(uuid()) @db.Uuid
+  companyId           String    @db.Uuid
+  employeeId          String    @db.Uuid
+  operationKey        String
   // NULL = global override/direct grant (pre-Machinery semantics — every
   // pre-existing row). Non-null = department-scoped row: an INACTIVE/REVOKED
   // row suppresses membership-inheritance and leadership coverage of this key
@@ -2178,21 +2213,21 @@ model EmployeeOperation {
   // Uniqueness is enforced by partial indexes in migration SQL (one global
   // row per key, one scoped row per key+department) — Prisma cannot express
   // partial unique indexes, so upserts use scope-aware ON CONFLICT SQL.
-  departmentId String?  @db.Uuid
-  status       String   @default("ACTIVE")
+  departmentId        String?   @db.Uuid
+  status              String    @default("ACTIVE")
   // Phase A: nullable = legacy self-backing row (pre-Phase-A semantics,
   // documented in MACHINE-HEALTH-PHASE-A docs). Non-null records the write-time-validated
   // eligibility basis re-verified at use time: MEMBER_TARGET_DEPT | LEADERSHIP_COVERAGE |
   // CROSS_DEPT_SITE_MEMBERSHIP. expiresAt may only tighten, never replace live eligibility.
-  eligibilityBasis String?  @db.VarChar(40)
+  eligibilityBasis    String?   @db.VarChar(40)
   // Relationship attribution: the concrete relationship the basis was validated
   // against — the backing department id for MEMBER_TARGET_DEPT and
   // CROSS_DEPT_SITE_MEMBERSHIP, the leadership project id for LEADERSHIP_COVERAGE.
   // Use-time verification requires THAT relationship to still hold; switching to a
   // different underlying membership/project does not carry the grant forward.
-  eligibilitySourceId String?  @db.Uuid
-  expiresAt        DateTime? @db.Timestamptz
-  createdAt    DateTime @default(now()) @db.Timestamptz
+  eligibilitySourceId String?   @db.Uuid
+  expiresAt           DateTime? @db.Timestamptz
+  createdAt           DateTime  @default(now()) @db.Timestamptz
 
   company    Company                 @relation(fields: [companyId], references: [id], onDelete: Restrict)
   employee   Employee                @relation(fields: [employeeId, companyId], references: [id, companyId], onDelete: Restrict)
@@ -3460,53 +3495,53 @@ model CashFlowForecastLine {
 // nothing is delegated. Versioned for optimistic concurrency.
 // ---------------------------------------------------------------------------
 model CompanyDelegationPolicy {
-  id                String   @id @default(uuid()) @db.Uuid
-  companyId         String   @unique @db.Uuid
+  id                      String   @id @default(uuid()) @db.Uuid
+  companyId               String   @unique @db.Uuid
   // PI/PD (or other scoped holders) may create sites under their projects.
-  siteCreate        Boolean  @default(false)
+  siteCreate              Boolean  @default(false)
   // Scoped holders may update site details/status under their projects.
-  siteUpdate        Boolean  @default(false)
+  siteUpdate              Boolean  @default(false)
   // Scoped holders may create/update/transition project- and site-scoped
   // departments. Company and Head Office departments are never delegated.
-  deptManage        Boolean  @default(false)
+  deptManage              Boolean  @default(false)
   // Scoped holders may place employees in project/site departments — add,
   // update, end, and transfer memberships inside their assigned scope only.
-  placement         Boolean  @default(false)
+  placement               Boolean  @default(false)
   // Scoped holders may onboard workforce profiles (no login, no invite) into
   // project/site departments inside their assigned scope only.
-  employeeOnboard   Boolean  @default(false)
+  employeeOnboard         Boolean  @default(false)
   // Scoped holders may suspend and reinstate workforce at their assigned
   // projects/sites — ends in-scope memberships; never touches out-of-scope
   // rows, Employee.status, or Principal.status.
-  memberSuspend     Boolean  @default(false)
+  memberSuspend           Boolean  @default(false)
   // Scoped holders may permanently exit workforce at their assigned
   // projects/sites — a stronger, separately delegated authority.
-  memberExit        Boolean  @default(false)
+  memberExit              Boolean  @default(false)
   // Scoped holders may create/revise SITE- or PROJECT-scoped work schedules
   // (intraday shift times, break windows, auto clock-out). Schedule-policy
   // editing is a separate authority from attendance-record management and
   // stays company/Finance unless this flag is on.
-  scheduleManage    Boolean  @default(false)
+  scheduleManage          Boolean  @default(false)
   // Scoped holders may author DEPARTMENT- and EMPLOYEE-scoped leave policies
   // whose resolved target sits inside their project/site chain (entitlements
   // for site-department employees and site labour). COMPANY-scope policies,
   // leave types, allocations, and balances stay company/Finance only.
-  leavePolicyManage Boolean  @default(false)
+  leavePolicyManage       Boolean  @default(false)
   // Scoped holders may enable/disable operations on departments inside their
   // project/site boundary and manage employee-level operation subsets there.
   // Company- and head-office-scope operation configuration is never delegated.
-  operationManage   Boolean  @default(false)
+  operationManage         Boolean  @default(false)
   // Scoped holders (PI/PD) may enable/disable category availability and
   // create local categories/checklist drafts inside their project/site
   // boundary. Company-wide category maintenance is never delegated.
-  machineryCategoryManage Boolean @default(false)
+  machineryCategoryManage Boolean  @default(false)
   // Scoped holders may invite workforce whose active membership sits inside
   // their project/site departments — mints a login plus the least-privilege
   // EMPLOYEE@COMPANY role only. No other role may be granted by this path.
-  employeeInvite    Boolean  @default(false)
-  version           Int      @default(0)
-  createdAt         DateTime @default(now()) @db.Timestamptz
-  updatedAt         DateTime @updatedAt @db.Timestamptz
+  employeeInvite          Boolean  @default(false)
+  version                 Int      @default(0)
+  createdAt               DateTime @default(now()) @db.Timestamptz
+  updatedAt               DateTime @updatedAt @db.Timestamptz
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
 }
@@ -4958,6 +4993,8 @@ enum SequenceEntityKey {
   SAFETY_INCIDENT
   MACHINE
   MACHINE_HEALTH_REPORT
+  MACHINE_REQUEST
+  MACHINE_ALLOCATION
 }
 
 enum SequenceResetPolicy {
@@ -5146,26 +5183,26 @@ model MachineryProvider {
 // effective possession at the machine's backing department is required to
 // view metadata or download evidence of this type.
 model MachineryDocumentType {
-  id                    String        @id @default(uuid()) @db.Uuid
-  companyId             String        @db.Uuid
-  key                   String        @db.VarChar(80)
-  name                  String        @db.VarChar(200)
-  description           String?       @db.VarChar(1000)
-  requiresExpiry        Boolean       @default(false)
-  requiresVerification  Boolean       @default(false)
-  sensitive             Boolean       @default(false)
-  sensitiveOperationKey String?       @db.VarChar(120)
+  id                      String        @id @default(uuid()) @db.Uuid
+  companyId               String        @db.Uuid
+  key                     String        @db.VarChar(80)
+  name                    String        @db.VarChar(200)
+  description             String?       @db.VarChar(1000)
+  requiresExpiry          Boolean       @default(false)
+  requiresVerification    Boolean       @default(false)
+  sensitive               Boolean       @default(false)
+  sensitiveOperationKey   String?       @db.VarChar(120)
   validityDefaultDays     Int?
   reminderLeadDays        Int?
-  blocksAcceptanceDefault Boolean @default(false)
-  blocksReadinessDefault  Boolean @default(false)
-  status                OrgNodeStatus @default(ACTIVE)
-  version               Int           @default(0)
-  createdAt             DateTime      @default(now()) @db.Timestamptz
-  updatedAt             DateTime      @updatedAt @db.Timestamptz
+  blocksAcceptanceDefault Boolean       @default(false)
+  blocksReadinessDefault  Boolean       @default(false)
+  status                  OrgNodeStatus @default(ACTIVE)
+  version                 Int           @default(0)
+  createdAt               DateTime      @default(now()) @db.Timestamptz
+  updatedAt               DateTime      @updatedAt @db.Timestamptz
 
-  company          Company           @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  machineDocuments MachineDocument[]
+  company              Company                      @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  machineDocuments     MachineDocument[]
   documentRequirements MachineDocumentRequirement[]
 
   @@unique([companyId, key])
@@ -5176,42 +5213,44 @@ model MachineryDocumentType {
 // Category master — descriptor uses the shared validated FIELD_TYPES/WHEN_OPS
 // subset. Immutable published versions; machines pin a revision at creation.
 model MachineryCategory {
-  id               String                  @id @default(uuid()) @db.Uuid
-  companyId        String                  @db.Uuid
-  key              String                  @db.VarChar(80)
-  name             String                  @db.VarChar(200)
-  description      String?                 @db.VarChar(1000)
-  descriptor       Json                    @default("{}")
-  reviewPolicy     Json                    @default("{}")
-  status           MachineryCategoryStatus @default(DRAFT)
-  latestRevision   Int                     @default(0)
-  currentVersionId String?                 @db.Uuid
-  version          Int                     @default(0)
+  id                 String                  @id @default(uuid()) @db.Uuid
+  companyId          String                  @db.Uuid
+  key                String                  @db.VarChar(80)
+  name               String                  @db.VarChar(200)
+  description        String?                 @db.VarChar(1000)
+  descriptor         Json                    @default("{}")
+  reviewPolicy       Json                    @default("{}")
+  status             MachineryCategoryStatus @default(DRAFT)
+  latestRevision     Int                     @default(0)
+  currentVersionId   String?                 @db.Uuid
+  version            Int                     @default(0)
   // Starter-library provenance — recorded at provisioning/import time. Orphan
   // repair and upgrade comparison key off these columns, never display names.
-  libraryKey         String?  @db.VarChar(80)
-  libraryVersion     String?  @db.VarChar(20)
-  libraryCategoryKey String?  @db.VarChar(80)
+  libraryKey         String?                 @db.VarChar(80)
+  libraryVersion     String?                 @db.VarChar(20)
+  libraryCategoryKey String?                 @db.VarChar(80)
   // Origin boundary: COMPANY rows are tenant-wide; PROJECT/SITE rows are
   // PI/PD-created local categories usable only inside their origin scope
   // subtree — never automatically visible to sibling projects or companies.
-  originType      String  @default("COMPANY") @db.VarChar(20) // COMPANY|PROJECT|SITE
-  originProjectId String? @db.Uuid
-  originSiteId    String? @db.Uuid
-  archiveReason   String? @db.VarChar(1000)
-  createdAt        DateTime                @default(now()) @db.Timestamptz
-  updatedAt        DateTime                @updatedAt @db.Timestamptz
+  originType         String                  @default("COMPANY") @db.VarChar(20) // COMPANY|PROJECT|SITE
+  originProjectId    String?                 @db.Uuid
+  originSiteId       String?                 @db.Uuid
+  archiveReason      String?                 @db.VarChar(1000)
+  createdAt          DateTime                @default(now()) @db.Timestamptz
+  updatedAt          DateTime                @updatedAt @db.Timestamptz
 
-  company  Company                    @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  originProject Project?            @relation("CategoryOriginProject", fields: [originProjectId, companyId], references: [id, companyId], onDelete: Restrict)
-  originSite    Site?               @relation("CategoryOriginSite", fields: [originSiteId, companyId], references: [id, companyId], onDelete: Restrict)
-  versions MachineryCategoryVersion[] @relation("CategoryVersions")
-  machines Machine[]
-  checklistTemplates MachineChecklistTemplate[]
+  company              Company                       @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  originProject        Project?                      @relation("CategoryOriginProject", fields: [originProjectId, companyId], references: [id, companyId], onDelete: Restrict)
+  originSite           Site?                         @relation("CategoryOriginSite", fields: [originSiteId, companyId], references: [id, companyId], onDelete: Restrict)
+  versions             MachineryCategoryVersion[]    @relation("CategoryVersions")
+  machines             Machine[]
+  checklistTemplates   MachineChecklistTemplate[]
   documentRequirements MachineDocumentRequirement[]
-  availability     MachineCategoryAvailability[]
+  availability         MachineCategoryAvailability[]
 
   competencyApplicabilities MachineCompetencyApplicability[]
+
+  machineRequests MachineRequest[]
 
   @@unique([companyId, key])
   @@unique([id, companyId])
@@ -5249,23 +5288,23 @@ model MachineryCategoryVersion {
 // absence of any row is distinguishable from an explicit local disable — and
 // reconciliation never rewrites or removes these rows.
 model MachineCategoryAvailability {
-  id                String   @id @default(uuid()) @db.Uuid
-  companyId         String   @db.Uuid
-  categoryId        String   @db.Uuid
-  scopeType         String   @db.VarChar(20) // PROJECT|SITE
-  projectId         String?  @db.Uuid
-  siteId            String?  @db.Uuid
-  state             String   @db.VarChar(20) // ENABLED|DISABLED
-  reason            String   @db.VarChar(1000)
-  setByPrincipalId  String   @db.Uuid
-  version           Int      @default(1)
-  createdAt         DateTime @default(now()) @db.Timestamptz
-  updatedAt         DateTime @updatedAt @db.Timestamptz
+  id               String   @id @default(uuid()) @db.Uuid
+  companyId        String   @db.Uuid
+  categoryId       String   @db.Uuid
+  scopeType        String   @db.VarChar(20) // PROJECT|SITE
+  projectId        String?  @db.Uuid
+  siteId           String?  @db.Uuid
+  state            String   @db.VarChar(20) // ENABLED|DISABLED
+  reason           String   @db.VarChar(1000)
+  setByPrincipalId String   @db.Uuid
+  version          Int      @default(1)
+  createdAt        DateTime @default(now()) @db.Timestamptz
+  updatedAt        DateTime @updatedAt @db.Timestamptz
 
-  company  Company          @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  company  Company           @relation(fields: [companyId], references: [id], onDelete: Restrict)
   category MachineryCategory @relation(fields: [categoryId, companyId], references: [id, companyId], onDelete: Restrict)
-  project  Project?         @relation(fields: [projectId, companyId], references: [id, companyId], onDelete: Restrict)
-  site     Site?            @relation(fields: [siteId, companyId], references: [id, companyId], onDelete: Restrict)
+  project  Project?          @relation(fields: [projectId, companyId], references: [id, companyId], onDelete: Restrict)
+  site     Site?             @relation(fields: [siteId, companyId], references: [id, companyId], onDelete: Restrict)
 
   @@unique([id, companyId])
   @@index([companyId, categoryId])
@@ -5305,40 +5344,40 @@ model MachineLibraryProvisioning {
 // dimension must match the machine for the record to apply.
 // ---------------------------------------------------------------------------
 model MachineCompetencyApplicability {
-  id                       String    @id @default(uuid()) @db.Uuid
-  companyId                String    @db.Uuid
-  employeeId               String    @db.Uuid
+  id                     String    @id @default(uuid()) @db.Uuid
+  companyId              String    @db.Uuid
+  employeeId             String    @db.Uuid
   // OPERATOR|MACHINE_SUPERVISOR|TRAINED_INSPECTOR|COMPETENT_PERSON|
   // MANUFACTURER_TECHNICIAN|COMPETENT_PERSON_EXTERNAL — validated service-side
   // against the checklist competency vocabulary.
-  competency               String    @db.VarChar(40)
+  competency             String    @db.VarChar(40)
   // Applicability scope — null means "any" on that dimension; every non-null
   // dimension must match the machine being inspected.
-  categoryId               String?   @db.Uuid
-  machineTypeKey           String?   @db.VarChar(80)
-  manufacturerKey          String?   @db.VarChar(150)
-  modelKey                 String?   @db.VarChar(150)
+  categoryId             String?   @db.Uuid
+  machineTypeKey         String?   @db.VarChar(80)
+  manufacturerKey        String?   @db.VarChar(150)
+  modelKey               String?   @db.VarChar(150)
   // The reviewed qualification/authorization backing this applicability —
   // must itself be VERIFIED and unexpired at approval AND at evaluation time.
-  employeeDocumentId       String    @db.Uuid
-  status                   String    @db.VarChar(20) @default("PENDING_REVIEW") // PENDING_REVIEW|APPROVED|REJECTED|REVOKED
-  submittedByPrincipalId   String    @db.Uuid
-  submissionNotes          String?   @db.VarChar(500)
-  reviewedByPrincipalId    String?   @db.Uuid
-  reviewedAt               DateTime? @db.Timestamptz
+  employeeDocumentId     String    @db.Uuid
+  status                 String    @default("PENDING_REVIEW") @db.VarChar(20) // PENDING_REVIEW|APPROVED|REJECTED|REVOKED
+  submittedByPrincipalId String    @db.Uuid
+  submissionNotes        String?   @db.VarChar(500)
+  reviewedByPrincipalId  String?   @db.Uuid
+  reviewedAt             DateTime? @db.Timestamptz
   // The reviewer's evaluation: outcome plus the reason it was reached —
   // approval is an explicit determination that THIS evidence supports THIS
   // competency for THIS machine scope, never an invented equivalence.
-  evaluationOutcome        String?   @db.VarChar(20) // APPROVED|REJECTED
-  evaluationReason         String?   @db.VarChar(500)
-  validFrom                DateTime  @db.Date
-  validUntil               DateTime? @db.Date
-  revokedAt                DateTime? @db.Timestamptz
-  revokedByPrincipalId     String?   @db.Uuid
-  revokeReason             String?   @db.VarChar(500)
-  version                  Int       @default(0)
-  createdAt                DateTime  @default(now()) @db.Timestamptz
-  updatedAt                DateTime  @updatedAt @db.Timestamptz
+  evaluationOutcome      String?   @db.VarChar(20) // APPROVED|REJECTED
+  evaluationReason       String?   @db.VarChar(500)
+  validFrom              DateTime  @db.Date
+  validUntil             DateTime? @db.Date
+  revokedAt              DateTime? @db.Timestamptz
+  revokedByPrincipalId   String?   @db.Uuid
+  revokeReason           String?   @db.VarChar(500)
+  version                Int       @default(0)
+  createdAt              DateTime  @default(now()) @db.Timestamptz
+  updatedAt              DateTime  @updatedAt @db.Timestamptz
 
   company          Company            @relation(fields: [companyId], references: [id], onDelete: Restrict)
   employee         Employee           @relation(fields: [employeeId, companyId], references: [id, companyId], onDelete: Restrict)
@@ -5455,33 +5494,38 @@ model Machine {
   createdAt                  DateTime               @default(now()) @db.Timestamptz
   updatedAt                  DateTime               @updatedAt @db.Timestamptz
 
-  company             Company             @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  department          Department          @relation(fields: [departmentId, companyId], references: [id, companyId], onDelete: Restrict)
-  site                Site                @relation(fields: [siteId, companyId], references: [id, companyId], onDelete: Restrict)
-  project             Project             @relation(fields: [projectId, companyId], references: [id, companyId], onDelete: Restrict)
-  category            MachineryCategory   @relation(fields: [categoryId, companyId], references: [id, companyId], onDelete: Restrict)
-  receivedByEmployee  Employee?           @relation(fields: [receivedByEmployeeId, companyId], references: [id, companyId], onDelete: Restrict)
-  supplier            MachineryProvider?  @relation("MachineSupplier", fields: [supplierId, companyId], references: [id, companyId], onDelete: Restrict)
-  rentalVendor        MachineryProvider?  @relation("MachineRentalVendor", fields: [rentalVendorId, companyId], references: [id, companyId], onDelete: Restrict)
-  providingVendor     MachineryProvider?  @relation("MachineProvidingVendor", fields: [providingVendorId, companyId], references: [id, companyId], onDelete: Restrict)
-  providingContractor Contractor?         @relation(fields: [providingContractorId, companyId], references: [id, companyId], onDelete: Restrict)
-  submissions         MachineSubmission[]
-  events              MachineEvent[]
-  photos              MachinePhoto[]
-  documents           MachineDocument[]
-  qrCards             MachineQrCard[]
-  checklistTemplates   MachineChecklistTemplate[]
-  inspectionTasks    MachineInspectionTask[]
+  company                        Company                                @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  department                     Department                             @relation(fields: [departmentId, companyId], references: [id, companyId], onDelete: Restrict)
+  site                           Site                                   @relation(fields: [siteId, companyId], references: [id, companyId], onDelete: Restrict)
+  project                        Project                                @relation(fields: [projectId, companyId], references: [id, companyId], onDelete: Restrict)
+  category                       MachineryCategory                      @relation(fields: [categoryId, companyId], references: [id, companyId], onDelete: Restrict)
+  receivedByEmployee             Employee?                              @relation(fields: [receivedByEmployeeId, companyId], references: [id, companyId], onDelete: Restrict)
+  supplier                       MachineryProvider?                     @relation("MachineSupplier", fields: [supplierId, companyId], references: [id, companyId], onDelete: Restrict)
+  rentalVendor                   MachineryProvider?                     @relation("MachineRentalVendor", fields: [rentalVendorId, companyId], references: [id, companyId], onDelete: Restrict)
+  providingVendor                MachineryProvider?                     @relation("MachineProvidingVendor", fields: [providingVendorId, companyId], references: [id, companyId], onDelete: Restrict)
+  providingContractor            Contractor?                            @relation(fields: [providingContractorId, companyId], references: [id, companyId], onDelete: Restrict)
+  submissions                    MachineSubmission[]
+  events                         MachineEvent[]
+  photos                         MachinePhoto[]
+  documents                      MachineDocument[]
+  qrCards                        MachineQrCard[]
+  checklistTemplates             MachineChecklistTemplate[]
+  inspectionTasks                MachineInspectionTask[]
   inspectionOccurrenceExclusions MachineInspectionOccurrenceExclusion[]
-  healthReports      MachineHealthReport[]
-  damageReports      MachineDamageReport[]
-  safetyHolds        MachineSafetyHold[]
-  placements         MachinePlacement[]
-  externalExaminations MachineExternalExamination[]
-  maintenanceEpisodes  MachineMaintenanceEpisode[]
-  returnToServiceRequests MachineReturnToServiceRequest[]
+  healthReports                  MachineHealthReport[]
+  damageReports                  MachineDamageReport[]
+  safetyHolds                    MachineSafetyHold[]
+  placements                     MachinePlacement[]
+  externalExaminations           MachineExternalExamination[]
+  maintenanceEpisodes            MachineMaintenanceEpisode[]
+  returnToServiceRequests        MachineReturnToServiceRequest[]
 
-  checklistOverrides   MachineChecklistOverride[]
+  checklistOverrides MachineChecklistOverride[]
+
+  machineRequestsAsRequested MachineRequest[]            @relation("RequestedMachine")
+  machineRequestsAsDecided   MachineRequest[]            @relation("DecidedMachine")
+  machineAlternatives        MachineRequestAlternative[]
+  machineAllocations         MachineAllocation[]
 
   @@unique([companyId, code])
   @@unique([companyId, idempotencyKey])
@@ -5621,7 +5665,6 @@ model MachineQrCard {
   @@index([companyId, machineId])
 }
 
-
 // ---------------------------------------------------------------------------
 // Machine Health Phase A — checklist configuration, overrides, document
 // requirements. Configuration and preview ONLY in this phase: no inspection
@@ -5665,10 +5708,10 @@ model MachineChecklistTemplate {
   createdAt          DateTime  @default(now()) @db.Timestamptz
   updatedAt          DateTime  @updatedAt @db.Timestamptz
 
-  company  Company             @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  category MachineryCategory?  @relation(fields: [categoryId, companyId], references: [id, companyId], onDelete: Restrict)
-  site     Site?               @relation(fields: [siteId, companyId], references: [id, companyId], onDelete: Restrict)
-  machine  Machine?            @relation(fields: [machineId, companyId], references: [id, companyId], onDelete: Restrict)
+  company  Company                           @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  category MachineryCategory?                @relation(fields: [categoryId, companyId], references: [id, companyId], onDelete: Restrict)
+  site     Site?                             @relation(fields: [siteId, companyId], references: [id, companyId], onDelete: Restrict)
+  machine  Machine?                          @relation(fields: [machineId, companyId], references: [id, companyId], onDelete: Restrict)
   versions MachineChecklistTemplateVersion[]
 
   @@unique([companyId, key])
@@ -5727,20 +5770,20 @@ model MachineChecklistTemplateVersion {
 // competency weakening, interval extension) through ANY path — overrides,
 // overlay replacement, binding/priority changes, or new revisions.
 model MachineChecklistOverride {
-  id                    String    @id @default(uuid()) @db.Uuid
-  companyId             String    @db.Uuid
-  machineId             String?   @db.Uuid
-  siteId                String?   @db.Uuid
-  action                String    @db.VarChar(10) // ADD|REMOVE|MODIFY
-  itemKey               String    @db.VarChar(120)
-  itemJson              Json?
-  reason                String    @db.VarChar(1000)
-  criticalityClass      String    @default("STANDARD") @db.VarChar(20) // STANDARD|CRITICAL_REVIEW
-  status                String    @default("DRAFT") @db.VarChar(20) // DRAFT|PENDING_REVIEW|APPROVED|REJECTED|WITHDRAWN
-  proposedByPrincipalId String    @db.Uuid
-  reviewedByPrincipalId String?   @db.Uuid
-  reviewNotes           String?   @db.VarChar(1000)
-  reviewedAt            DateTime? @db.Timestamptz
+  id                      String    @id @default(uuid()) @db.Uuid
+  companyId               String    @db.Uuid
+  machineId               String?   @db.Uuid
+  siteId                  String?   @db.Uuid
+  action                  String    @db.VarChar(10) // ADD|REMOVE|MODIFY
+  itemKey                 String    @db.VarChar(120)
+  itemJson                Json?
+  reason                  String    @db.VarChar(1000)
+  criticalityClass        String    @default("STANDARD") @db.VarChar(20) // STANDARD|CRITICAL_REVIEW
+  status                  String    @default("DRAFT") @db.VarChar(20) // DRAFT|PENDING_REVIEW|APPROVED|REJECTED|WITHDRAWN
+  proposedByPrincipalId   String    @db.Uuid
+  reviewedByPrincipalId   String?   @db.Uuid
+  reviewNotes             String?   @db.VarChar(1000)
+  reviewedAt              DateTime? @db.Timestamptz
   // Baseline binding: the exact applicable published configuration the
   // criticality classification was computed against. When any referenced
   // baseline template publishes a new revision, approved overrides go STALE
@@ -5748,10 +5791,10 @@ model MachineChecklistOverride {
   // forward onto changed baselines.
   baselineFingerprintJson Json?
   baselineItemJson        Json?
-  supersedesId            String?  @db.Uuid
-  version               Int       @default(1)
-  createdAt             DateTime  @default(now()) @db.Timestamptz
-  updatedAt             DateTime  @updatedAt @db.Timestamptz
+  supersedesId            String?   @db.Uuid
+  version                 Int       @default(1)
+  createdAt               DateTime  @default(now()) @db.Timestamptz
+  updatedAt               DateTime  @updatedAt @db.Timestamptz
 
   company Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
   machine Machine? @relation(fields: [machineId, companyId], references: [id, companyId], onDelete: Restrict)
@@ -5769,23 +5812,23 @@ model MachineChecklistOverride {
 // fixed and documented. Phase A evaluates previews only — blocking flags never
 // gate onboarding acceptance in this phase.
 model MachineDocumentRequirement {
-  id                   String    @id @default(uuid()) @db.Uuid
-  companyId            String    @db.Uuid
-  documentTypeId       String    @db.Uuid
-  categoryId           String?   @db.Uuid
-  machineTypeKey       String?   @db.VarChar(80)
-  ownershipKind        String?   @db.VarChar(20) // OWNED|RENTED|PROVIDED — null = any
-  siteId               String?   @db.Uuid
-  appliesTo            String[]  // equipmentKind filter — empty = all
-  requiredAtStage      String    @db.VarChar(20) // REGISTRATION|OPERATIONAL
-  verificationRequired Boolean   @default(true)
-  blocking             Boolean   @default(false)
+  id                   String   @id @default(uuid()) @db.Uuid
+  companyId            String   @db.Uuid
+  documentTypeId       String   @db.Uuid
+  categoryId           String?  @db.Uuid
+  machineTypeKey       String?  @db.VarChar(80)
+  ownershipKind        String?  @db.VarChar(20) // OWNED|RENTED|PROVIDED — null = any
+  siteId               String?  @db.Uuid
+  appliesTo            String[] // equipmentKind filter — empty = all
+  requiredAtStage      String   @db.VarChar(20) // REGISTRATION|OPERATIONAL
+  verificationRequired Boolean  @default(true)
+  blocking             Boolean  @default(false)
   validityWindowDays   Int?
   reminderLeadDays     Int?
-  status               String    @default("DRAFT") @db.VarChar(20) // DRAFT|ACTIVE|RETIRED
-  version              Int       @default(1)
-  createdAt            DateTime  @default(now()) @db.Timestamptz
-  updatedAt          DateTime  @updatedAt @db.Timestamptz
+  status               String   @default("DRAFT") @db.VarChar(20) // DRAFT|ACTIVE|RETIRED
+  version              Int      @default(1)
+  createdAt            DateTime @default(now()) @db.Timestamptz
+  updatedAt            DateTime @updatedAt @db.Timestamptz
 
   company      Company               @relation(fields: [companyId], references: [id], onDelete: Restrict)
   documentType MachineryDocumentType @relation(fields: [documentTypeId, companyId], references: [id, companyId], onDelete: Restrict)
@@ -5862,29 +5905,29 @@ enum MachineInspectionOccurrenceStatus {
 
 // Per-company inspection configuration. One row per company, lazily created.
 model MachineInspectionSettings {
-  id                        String   @id @default(uuid()) @db.Uuid
-  companyId                 String   @db.Uuid
+  id                         String    @id @default(uuid()) @db.Uuid
+  companyId                  String    @db.Uuid
   // Department initial-receipt tasks are routed to. NULL = the machine's own
   // backing machinery department (always-valid default). May be any department
   // (e.g. Safety) — authority still derives from operations, never the name.
-  initialReceiptDepartmentId String?  @db.Uuid
+  initialReceiptDepartmentId String?   @db.Uuid
   // Explicit routing policy. NULL + department set = CONFIGURED_DEPARTMENT (legacy);
   // MACHINE_DEPARTMENT = conscious fallback choice; NULL + no department = configuration gap.
-  initialReceiptRoutingMode String?  @db.VarChar(40)
+  initialReceiptRoutingMode  String?   @db.VarChar(40)
   // Rollout boundary for the backstop scan: only machines created at/after this
   // instant are recovered. NULL disables the scan — pre-existing fleet machines
   // are never silently backfilled.
-  initialReceiptScanSince   DateTime? @db.Timestamptz
+  initialReceiptScanSince    DateTime? @db.Timestamptz
   // Durable bounded-traversal cursor for the reconciliation sweep.
-  reconcileCursor           String?   @db.Uuid
+  reconcileCursor            String?   @db.Uuid
   // B2-2 scheduler tuning — NULL means the documented defaults: occurrences
   // materialize up to 24h ahead of their due instant; missed cycles within
   // 7 days are recovered (hard cap 14), older ones recorded as MISSED.
-  schedulerLookaheadHours   Int?
-  catchupWindowDays         Int?
-  version                   Int      @default(0)
-  createdAt                 DateTime @default(now()) @db.Timestamptz
-  updatedAt                 DateTime @updatedAt @db.Timestamptz
+  schedulerLookaheadHours    Int?
+  catchupWindowDays          Int?
+  version                    Int       @default(0)
+  createdAt                  DateTime  @default(now()) @db.Timestamptz
+  updatedAt                  DateTime  @updatedAt @db.Timestamptz
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
 
@@ -5898,36 +5941,36 @@ model MachineInspectionSettings {
 // plan row only tracks lifecycle, cursors, and concurrency. B2-1 milestone:
 // configuration and preview only — no materialization worker runs.
 model MachineInspectionPlan {
-  id                     String                     @id @default(uuid()) @db.Uuid
-  companyId              String                     @db.Uuid
-  name                   String                     @db.VarChar(200)
-  purpose                String                     @db.VarChar(40)
-  siteId                 String                     @db.Uuid
-  projectId              String                     @db.Uuid
-  status                 MachineInspectionPlanStatus @default(DRAFT)
-  currentRevision        Int                        @default(0)
+  id                      String                      @id @default(uuid()) @db.Uuid
+  companyId               String                      @db.Uuid
+  name                    String                      @db.VarChar(200)
+  purpose                 String                      @db.VarChar(40)
+  siteId                  String                      @db.Uuid
+  projectId               String                      @db.Uuid
+  status                  MachineInspectionPlanStatus @default(DRAFT)
+  currentRevision         Int                         @default(0)
   // Forward-only high-water mark of materialization (site-local date string).
   // Never rewinds across edits — edits can never regenerate completed cycles.
-  materializedThroughDate String?                   @db.VarChar(10)
+  materializedThroughDate String?                     @db.VarChar(10)
   // Scheduler cursor (B2-2) — written now for schema stability, unused in B2-1.
-  nextMaterializeAt      DateTime?                  @db.Timestamptz
+  nextMaterializeAt       DateTime?                   @db.Timestamptz
   // First activation boundary (B2-2 hardening): obligations never accrue for
   // cycles whose due instant precedes the plan's first activation — a
   // backdated schedule start date only bounds future cycles; it never
   // manufactures pre-activation inspections.
-  firstActivatedAt       DateTime?                  @db.Timestamptz
-  idempotencyKey         String                     @db.VarChar(80)
-  version                Int                        @default(0)
-  createdByPrincipalId   String?                    @db.Uuid
-  createdAt              DateTime                   @default(now()) @db.Timestamptz
-  updatedAt              DateTime                   @updatedAt @db.Timestamptz
+  firstActivatedAt        DateTime?                   @db.Timestamptz
+  idempotencyKey          String                      @db.VarChar(80)
+  version                 Int                         @default(0)
+  createdByPrincipalId    String?                     @db.Uuid
+  createdAt               DateTime                    @default(now()) @db.Timestamptz
+  updatedAt               DateTime                    @updatedAt @db.Timestamptz
 
-  company    Company                          @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  company      Company                            @relation(fields: [companyId], references: [id], onDelete: Restrict)
   // Tenant-safe composite: the plan's projectId/companyId are structurally
   // forced to equal the site's own ownership — mismatched rows cannot exist.
-  site       Site                             @relation(fields: [siteId, projectId, companyId], references: [id, projectId, companyId], onDelete: Restrict)
-  revisions  MachineInspectionPlanRevision[]
-  occurrences MachineInspectionOccurrence[]
+  site         Site                               @relation(fields: [siteId, projectId, companyId], references: [id, projectId, companyId], onDelete: Restrict)
+  revisions    MachineInspectionPlanRevision[]
+  occurrences  MachineInspectionOccurrence[]
   pausePeriods MachineInspectionPlanPausePeriod[]
 
   @@unique([companyId, idempotencyKey])
@@ -5971,21 +6014,21 @@ model MachineInspectionPlanRevision {
 // the migration guarantees at most one live (PENDING/MATERIALIZED) row per
 // (planId, occurrenceDate).
 model MachineInspectionOccurrence {
-  id                                String                          @id @default(uuid()) @db.Uuid
-  companyId                         String                          @db.Uuid
-  planId                            String                          @db.Uuid
-  planRevisionId                    String                          @db.Uuid
-  occurrenceDate                    String                          @db.VarChar(10)
-  lineageNo                         Int                             @default(0)
-  replacesOccurrenceId              String?                         @db.Uuid
-  timezone                          String                          @db.VarChar(60)
-  dueAtUtc                          DateTime                        @db.Timestamptz
-  deadlineAtUtc                     DateTime                        @db.Timestamptz
+  id                                String                            @id @default(uuid()) @db.Uuid
+  companyId                         String                            @db.Uuid
+  planId                            String                            @db.Uuid
+  planRevisionId                    String                            @db.Uuid
+  occurrenceDate                    String                            @db.VarChar(10)
+  lineageNo                         Int                               @default(0)
+  replacesOccurrenceId              String?                           @db.Uuid
+  timezone                          String                            @db.VarChar(60)
+  dueAtUtc                          DateTime                          @db.Timestamptz
+  deadlineAtUtc                     DateTime                          @db.Timestamptz
   // DST resolution truth: null = exact, GAP_SHIFTED = nonexistent local time
   // moved to the first valid instant, FOLD_FIRST = ambiguous time resolved to
   // the first of two instants.
-  dstAdjustment                     String?                         @db.VarChar(20)
-  machineCount                      Int                             @default(0)
+  dstAdjustment                     String?                           @db.VarChar(20)
+  machineCount                      Int                               @default(0)
   status                            MachineInspectionOccurrenceStatus @default(PENDING)
   skipSummaryJson                   Json?
   unsupportedRequirementSummaryJson Json?
@@ -5993,39 +6036,39 @@ model MachineInspectionOccurrence {
   // of this occurrence began. Persisted atomically with the first fan-out
   // batch so a restart never re-evaluates membership mid-occurrence: machines
   // appearing between batches cannot unpredictably join the same occurrence.
-  selectedMachineIds                String[]                        @default([]) @db.Uuid
+  selectedMachineIds                String[]                          @default([]) @db.Uuid
   // Explicit initialization marker (B2-2 hardening): null means the selection
   // has never been evaluated; non-null means selectedMachineIds is FINAL for
   // this occurrence — even when intentionally empty. Distinguishes "empty by
   // evaluation" from "not yet evaluated" so retries can never expand an
   // intentionally empty selection when machines appear afterwards.
-  selectionInitializedAt            DateTime?                       @db.Timestamptz
+  selectionInitializedAt            DateTime?                         @db.Timestamptz
   // Bounded-retry truth: consecutive failed fan-out batch attempts. Success
   // resets to zero; at the suspension threshold automatic retry stops (the
   // obligation is never deleted and never falsely completed — the stall is
   // surfaced in every tick result until an operator resolves the cause).
-  fanoutAttempts                    Int                             @default(0)
-  lastFanoutError                   String?                         @db.VarChar(1000)
+  fanoutAttempts                    Int                               @default(0)
+  lastFanoutError                   String?                           @db.VarChar(1000)
   // Durable suspension truth — NOT a per-process derivation. Set exactly
   // once when the consecutive-failure threshold is crossed; cleared only by
   // the scoped, authorized, audited recovery action. Every automatic
   // processing path checks this column inside the protected write path.
-  fanoutSuspendedAt                 DateTime?                       @db.Timestamptz
-  createdAt                         DateTime                        @default(now()) @db.Timestamptz
+  fanoutSuspendedAt                 DateTime?                         @db.Timestamptz
+  createdAt                         DateTime                          @default(now()) @db.Timestamptz
 
-  company Company               @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  plan    MachineInspectionPlan @relation(fields: [planId, companyId], references: [id, companyId], onDelete: Restrict)
+  company                Company                                @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  plan                   MachineInspectionPlan                  @relation(fields: [planId, companyId], references: [id, companyId], onDelete: Restrict)
   // Tenant+plan-safe revision attribution: the pinned revision provably
   // belongs to this exact plan and company.
-  planRevision MachineInspectionPlanRevision @relation(fields: [planRevisionId, planId, companyId], references: [id, planId, companyId], onDelete: Restrict)
+  planRevision           MachineInspectionPlanRevision          @relation(fields: [planRevisionId, planId, companyId], references: [id, planId, companyId], onDelete: Restrict)
   // Replacement lineage: the replaced row provably belongs to the SAME plan,
   // the SAME logical cycle date, and the same company — cross-plan or
   // cross-cycle lineage cannot be written.
-  replacesOccurrence MachineInspectionOccurrence?  @relation("OccurrenceReplacement", fields: [replacesOccurrenceId, planId, occurrenceDate, companyId], references: [id, planId, occurrenceDate, companyId], onDelete: Restrict)
-  replacementOccurrences MachineInspectionOccurrence[] @relation("OccurrenceReplacement")
-  exclusions MachineInspectionOccurrenceExclusion[]
-  tasks      MachineInspectionTask[]
-  reminders  MachineInspectionReminder[]
+  replacesOccurrence     MachineInspectionOccurrence?           @relation("OccurrenceReplacement", fields: [replacesOccurrenceId, planId, occurrenceDate, companyId], references: [id, planId, occurrenceDate, companyId], onDelete: Restrict)
+  replacementOccurrences MachineInspectionOccurrence[]          @relation("OccurrenceReplacement")
+  exclusions             MachineInspectionOccurrenceExclusion[]
+  tasks                  MachineInspectionTask[]
+  reminders              MachineInspectionReminder[]
 
   @@unique([planId, occurrenceDate, lineageNo])
   @@unique([id, companyId])
@@ -6039,27 +6082,27 @@ model MachineInspectionOccurrence {
 // dispatch is not delivery. B2-1 creates none of these — schema stability for
 // the B2-2 worker.
 model MachineInspectionReminder {
-  id                        String   @id @default(uuid()) @db.Uuid
-  companyId                 String   @db.Uuid
-  taskId                    String   @db.Uuid
-  occurrenceId              String   @db.Uuid
-  kind                      String   @db.VarChar(20) // UPCOMING|DUE|OVERDUE|ESCALATION
-  scheduledForUtc           DateTime @db.Timestamptz
-  sequence                  Int      @default(0)
-  status                    String   @default("PENDING") @db.VarChar(20) // PENDING|SENDING|SENT|SUPERSEDED|CANCELLED
+  id                        String    @id @default(uuid()) @db.Uuid
+  companyId                 String    @db.Uuid
+  taskId                    String    @db.Uuid
+  occurrenceId              String    @db.Uuid
+  kind                      String    @db.VarChar(20) // UPCOMING|DUE|OVERDUE|ESCALATION
+  scheduledForUtc           DateTime  @db.Timestamptz
+  sequence                  Int       @default(0)
+  status                    String    @default("PENDING") @db.VarChar(20) // PENDING|SENDING|SENT|SUPERSEDED|CANCELLED
   recipientRuleSnapshotJson Json?
-  eventKey                  String   @db.VarChar(160)
+  eventKey                  String    @db.VarChar(160)
   sentAt                    DateTime? @db.Timestamptz
   claimedAt                 DateTime? @db.Timestamptz
-  version                   Int      @default(0)
-  createdAt                 DateTime @default(now()) @db.Timestamptz
+  version                   Int       @default(0)
+  createdAt                 DateTime  @default(now()) @db.Timestamptz
 
-  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  company    Company                     @relation(fields: [companyId], references: [id], onDelete: Restrict)
   occurrence MachineInspectionOccurrence @relation(fields: [occurrenceId, companyId], references: [id, companyId], onDelete: Restrict)
   // Consistent ownership, structurally: the reminder's occurrenceId/companyId
   // must equal its task's own — a reminder can never point at one task and a
   // different occurrence. One composite FK enforces both relationships.
-  task     MachineInspectionTask       @relation(fields: [taskId, occurrenceId, companyId], references: [id, occurrenceId, companyId], onDelete: Restrict)
+  task       MachineInspectionTask       @relation(fields: [taskId, occurrenceId, companyId], references: [id, occurrenceId, companyId], onDelete: Restrict)
 
   @@unique([companyId, eventKey])
   @@unique([id, companyId])
@@ -6068,47 +6111,47 @@ model MachineInspectionReminder {
 }
 
 model MachineInspectionTask {
-  id                   String                          @id @default(uuid()) @db.Uuid
-  companyId            String                          @db.Uuid
-  machineId            String                          @db.Uuid
+  id                    String                          @id @default(uuid()) @db.Uuid
+  companyId             String                          @db.Uuid
+  machineId             String                          @db.Uuid
   // Backing machinery department — operation evaluation scope. Never the
   // performing department: a Safety crew performs through cross-department
   // grants evaluated HERE, without fake machinery membership.
-  departmentId         String                          @db.Uuid
-  siteId               String                          @db.Uuid
-  projectId            String                          @db.Uuid
-  purpose              String                          @db.VarChar(40)
-  origin               MachineInspectionTaskOrigin     @default(MANUAL)
-  assignmentMode       MachineInspectionAssignmentMode
+  departmentId          String                          @db.Uuid
+  siteId                String                          @db.Uuid
+  projectId             String                          @db.Uuid
+  purpose               String                          @db.VarChar(40)
+  origin                MachineInspectionTaskOrigin     @default(MANUAL)
+  assignmentMode        MachineInspectionAssignmentMode
   // Performing department for DEPARTMENT mode — any category (typically
   // Safety). NULL + OPEN = unassigned pool (configuration-gap surface).
-  assignedDepartmentId String?                         @db.Uuid
-  status               MachineInspectionTaskStatus     @default(OPEN)
-  dueAt                DateTime?                       @db.Timestamptz
-  deadlineAt           DateTime?                       @db.Timestamptz
-  instructions         String?                         @db.VarChar(2000)
-  supportingDocumentIds String[]                       @default([]) @db.Uuid
+  assignedDepartmentId  String?                         @db.Uuid
+  status                MachineInspectionTaskStatus     @default(OPEN)
+  dueAt                 DateTime?                       @db.Timestamptz
+  deadlineAt            DateTime?                       @db.Timestamptz
+  instructions          String?                         @db.VarChar(2000)
+  supportingDocumentIds String[]                        @default([]) @db.Uuid
   // Configured reviewer routing — advisory preference, never an authorization
   // grant: the reviewer must independently hold review authority at use time.
-  reviewerPrincipalId  String?                         @db.Uuid
-  configurationGap     String?                         @db.VarChar(500)
-  reportId             String?                         @db.Uuid
+  reviewerPrincipalId   String?                         @db.Uuid
+  configurationGap      String?                         @db.VarChar(500)
+  reportId              String?                         @db.Uuid
   // Scheduling lineage (B2) — set only for plan-generated occurrences. NULL on
   // every MANUAL/INITIAL_RECEIPT task; never backfilled.
-  occurrenceId         String?                         @db.Uuid
-  idempotencyKey       String                          @db.VarChar(80)
-  version              Int                             @default(0)
-  createdByPrincipalId String?                         @db.Uuid
-  createdAt            DateTime                        @default(now()) @db.Timestamptz
-  updatedAt            DateTime                        @updatedAt @db.Timestamptz
+  occurrenceId          String?                         @db.Uuid
+  idempotencyKey        String                          @db.VarChar(80)
+  version               Int                             @default(0)
+  createdByPrincipalId  String?                         @db.Uuid
+  createdAt             DateTime                        @default(now()) @db.Timestamptz
+  updatedAt             DateTime                        @updatedAt @db.Timestamptz
 
-  company  Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  machine  Machine  @relation(fields: [machineId, companyId], references: [id, companyId], onDelete: Restrict)
+  company    Company                       @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  machine    Machine                       @relation(fields: [machineId, companyId], references: [id, companyId], onDelete: Restrict)
   // Tenant-safe occurrence lineage: NULL on every manual/initial-receipt task.
-  occurrence MachineInspectionOccurrence? @relation(fields: [occurrenceId, companyId], references: [id, companyId], onDelete: Restrict)
-  members  MachineInspectionTaskMember[]
-  events   MachineInspectionTaskEvent[]
-  reminders MachineInspectionReminder[]
+  occurrence MachineInspectionOccurrence?  @relation(fields: [occurrenceId, companyId], references: [id, companyId], onDelete: Restrict)
+  members    MachineInspectionTaskMember[]
+  events     MachineInspectionTaskEvent[]
+  reminders  MachineInspectionReminder[]
 
   @@unique([companyId, idempotencyKey])
   @@unique([id, companyId])
@@ -6127,16 +6170,16 @@ model MachineInspectionTask {
 }
 
 model MachineInspectionTaskMember {
-  id                    String   @id @default(uuid()) @db.Uuid
-  companyId             String   @db.Uuid
-  taskId                String   @db.Uuid
-  employeeId            String   @db.Uuid
-  role                  String   @db.VarChar(20) // LEAD|CONTRIBUTOR
-  active                Boolean  @default(true)
-  assignedByPrincipalId String?  @db.Uuid
-  assignedAt            DateTime @default(now()) @db.Timestamptz
+  id                    String    @id @default(uuid()) @db.Uuid
+  companyId             String    @db.Uuid
+  taskId                String    @db.Uuid
+  employeeId            String    @db.Uuid
+  role                  String    @db.VarChar(20) // LEAD|CONTRIBUTOR
+  active                Boolean   @default(true)
+  assignedByPrincipalId String?   @db.Uuid
+  assignedAt            DateTime  @default(now()) @db.Timestamptz
   unassignedAt          DateTime? @db.Timestamptz
-  createdAt             DateTime @default(now()) @db.Timestamptz
+  createdAt             DateTime  @default(now()) @db.Timestamptz
 
   company Company               @relation(fields: [companyId], references: [id], onDelete: Restrict)
   task    MachineInspectionTask @relation(fields: [taskId, companyId], references: [id, companyId], onDelete: Restrict)
@@ -6163,33 +6206,33 @@ model MachineInspectionTaskEvent {
 }
 
 model MachineHealthReport {
-  id                 String                    @id @default(uuid()) @db.Uuid
-  companyId          String                    @db.Uuid
-  code               String                    @db.VarChar(40)
-  machineId          String                    @db.Uuid
-  taskId             String                    @db.Uuid
-  departmentId       String                    @db.Uuid
-  siteId             String                    @db.Uuid
-  projectId          String                    @db.Uuid
-  purpose            String                    @db.VarChar(40)
-  status             MachineHealthReportStatus @default(IN_PROGRESS)
+  id                  String                    @id @default(uuid()) @db.Uuid
+  companyId           String                    @db.Uuid
+  code                String                    @db.VarChar(40)
+  machineId           String                    @db.Uuid
+  taskId              String                    @db.Uuid
+  departmentId        String                    @db.Uuid
+  siteId              String                    @db.Uuid
+  projectId           String                    @db.Uuid
+  purpose             String                    @db.VarChar(40)
+  status              MachineHealthReportStatus @default(IN_PROGRESS)
   // Pinned verbatim at task start — the Phase A resolver output. Template
   // edits afterwards NEVER rewrite this snapshot.
-  resolutionJson     Json
-  templatePinsJson   Json
+  resolutionJson      Json
+  templatePinsJson    Json
   resolutionAuditJson Json?
-  resolvedAt         DateTime                  @db.Timestamptz
+  resolvedAt          DateTime                  @db.Timestamptz
   // Mutable pre-submission scratch (answers/meter/fuel/general/damage drafts
   // with per-item authorship). Immutable semantics begin at SUBMISSION —
   // frozen revisions are never mutated. Cleared fields never erase history.
-  draftJson          Json?
-  currentRevision    Int                       @default(0)
-  version            Int                       @default(0)
-  createdAt          DateTime                  @default(now()) @db.Timestamptz
-  updatedAt          DateTime                  @updatedAt @db.Timestamptz
+  draftJson           Json?
+  currentRevision     Int                       @default(0)
+  version             Int                       @default(0)
+  createdAt           DateTime                  @default(now()) @db.Timestamptz
+  updatedAt           DateTime                  @updatedAt @db.Timestamptz
 
-  company   Company                      @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  machine   Machine                      @relation(fields: [machineId, companyId], references: [id, companyId], onDelete: Restrict)
+  company   Company                       @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  machine   Machine                       @relation(fields: [machineId, companyId], references: [id, companyId], onDelete: Restrict)
   revisions MachineHealthReportRevision[]
   reviews   MachineHealthReportReview[]
 
@@ -6203,30 +6246,30 @@ model MachineHealthReport {
 // Immutable frozen submission — append-only, never updated. Corrections are
 // new revisions; reviews bind to the exact revision + content hash.
 model MachineHealthReportRevision {
-  id                       String   @id @default(uuid()) @db.Uuid
-  companyId                String   @db.Uuid
-  reportId                 String   @db.Uuid
-  revision                 Int
-  observedAt               DateTime? @db.Timestamptz
-  serverRecordedAt         DateTime @db.Timestamptz
-  inspectorEmployeeId      String   @db.Uuid
-  submittedByPrincipalId   String   @db.Uuid
+  id                          String    @id @default(uuid()) @db.Uuid
+  companyId                   String    @db.Uuid
+  reportId                    String    @db.Uuid
+  revision                    Int
+  observedAt                  DateTime? @db.Timestamptz
+  serverRecordedAt            DateTime  @db.Timestamptz
+  inspectorEmployeeId         String    @db.Uuid
+  submittedByPrincipalId      String    @db.Uuid
   // Every employee who supplied any answer in this revision — the self-review
   // prohibition applies to ALL of them, not only the submitter.
-  contributorEmployeeIds   String[] @default([]) @db.Uuid
+  contributorEmployeeIds      String[]  @default([]) @db.Uuid
   inspectorCompetencySnapshot Json?
-  answersJson              Json
-  meterReadingHours        Decimal? @db.Decimal(12, 2)
-  meterReadingKm           Decimal? @db.Decimal(12, 2)
-  meterEvidenceDocumentId  String?  @db.Uuid
-  fuelObservationJson      Json?
-  generalConditionJson     Json?
-  damageObservationsJson   Json?
-  documentFindingsJson     Json?
-  declarationText          String   @db.VarChar(1000)
-  overallResult            String   @db.VarChar(30) // PASS|PASS_WITH_ATTENTION|FAIL
-  contentHash              String   @db.VarChar(64)
-  createdAt                DateTime @default(now()) @db.Timestamptz
+  answersJson                 Json
+  meterReadingHours           Decimal?  @db.Decimal(12, 2)
+  meterReadingKm              Decimal?  @db.Decimal(12, 2)
+  meterEvidenceDocumentId     String?   @db.Uuid
+  fuelObservationJson         Json?
+  generalConditionJson        Json?
+  damageObservationsJson      Json?
+  documentFindingsJson        Json?
+  declarationText             String    @db.VarChar(1000)
+  overallResult               String    @db.VarChar(30) // PASS|PASS_WITH_ATTENTION|FAIL
+  contentHash                 String    @db.VarChar(64)
+  createdAt                   DateTime  @default(now()) @db.Timestamptz
 
   company Company             @relation(fields: [companyId], references: [id], onDelete: Restrict)
   report  MachineHealthReport @relation(fields: [reportId, companyId], references: [id, companyId], onDelete: Restrict)
@@ -6237,15 +6280,15 @@ model MachineHealthReportRevision {
 
 // Immutable review decision — binds the exact revision content it decided on.
 model MachineHealthReportReview {
-  id                   String   @id @default(uuid()) @db.Uuid
-  companyId            String   @db.Uuid
-  reportId             String   @db.Uuid
-  revision             Int
-  contentHash          String   @db.VarChar(64)
-  decision             String   @db.VarChar(30) // ACCEPTED|RETURNED|REINSPECTION_REQUIRED
-  notes                String   @db.VarChar(1000)
-  reviewerPrincipalId  String   @db.Uuid
-  createdAt            DateTime @default(now()) @db.Timestamptz
+  id                  String   @id @default(uuid()) @db.Uuid
+  companyId           String   @db.Uuid
+  reportId            String   @db.Uuid
+  revision            Int
+  contentHash         String   @db.VarChar(64)
+  decision            String   @db.VarChar(30) // ACCEPTED|RETURNED|REINSPECTION_REQUIRED
+  notes               String   @db.VarChar(1000)
+  reviewerPrincipalId String   @db.Uuid
+  createdAt           DateTime @default(now()) @db.Timestamptz
 
   company Company             @relation(fields: [companyId], references: [id], onDelete: Restrict)
   report  MachineHealthReport @relation(fields: [reportId, companyId], references: [id, companyId], onDelete: Restrict)
@@ -6256,30 +6299,30 @@ model MachineHealthReportReview {
 }
 
 model MachineDamageReport {
-  id                     String   @id @default(uuid()) @db.Uuid
-  companyId              String   @db.Uuid
-  machineId              String   @db.Uuid
-  departmentId           String   @db.Uuid
-  siteId                 String   @db.Uuid
-  projectId              String   @db.Uuid
-  healthReportId         String?  @db.Uuid
-  itemKey                String?  @db.VarChar(120)
-  severity               String   @db.VarChar(20) // LOW|MEDIUM|HIGH|CRITICAL
-  description            String   @db.VarChar(2000)
-  immediateAction        String?  @db.VarChar(1000)
-  photoDocumentIds       String[] @default([]) @db.Uuid
-  observedAt             DateTime? @db.Timestamptz
-  serverRecordedAt       DateTime @db.Timestamptz
-  reportedByEmployeeId   String   @db.Uuid
-  reportedByPrincipalId  String   @db.Uuid
+  id                    String    @id @default(uuid()) @db.Uuid
+  companyId             String    @db.Uuid
+  machineId             String    @db.Uuid
+  departmentId          String    @db.Uuid
+  siteId                String    @db.Uuid
+  projectId             String    @db.Uuid
+  healthReportId        String?   @db.Uuid
+  itemKey               String?   @db.VarChar(120)
+  severity              String    @db.VarChar(20) // LOW|MEDIUM|HIGH|CRITICAL
+  description           String    @db.VarChar(2000)
+  immediateAction       String?   @db.VarChar(1000)
+  photoDocumentIds      String[]  @default([]) @db.Uuid
+  observedAt            DateTime? @db.Timestamptz
+  serverRecordedAt      DateTime  @db.Timestamptz
+  reportedByEmployeeId  String    @db.Uuid
+  reportedByPrincipalId String    @db.Uuid
   // OPEN in B1 — rectification/verification lifecycle is part of the B3
   // release path. Schema carries the forward states so no migration rewrites.
-  status                 String   @default("OPEN") @db.VarChar(30)
-  correctiveActionId     String?  @db.Uuid
-  idempotencyKey         String   @db.VarChar(80)
-  version                Int      @default(0)
-  createdAt              DateTime @default(now()) @db.Timestamptz
-  updatedAt              DateTime @updatedAt @db.Timestamptz
+  status                String    @default("OPEN") @db.VarChar(30)
+  correctiveActionId    String?   @db.Uuid
+  idempotencyKey        String    @db.VarChar(80)
+  version               Int       @default(0)
+  createdAt             DateTime  @default(now()) @db.Timestamptz
+  updatedAt             DateTime  @updatedAt @db.Timestamptz
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
   machine Machine @relation(fields: [machineId, companyId], references: [id, companyId], onDelete: Restrict)
@@ -6295,39 +6338,40 @@ model MachineDamageReport {
 // (follow-up inspection + documents + external clearance) — no B1 action may
 // clear a hold directly or indirectly.
 model MachineSafetyHold {
-  id                  String                 @id @default(uuid()) @db.Uuid
-  companyId           String                 @db.Uuid
-  machineId           String                 @db.Uuid
-  siteId              String                 @db.Uuid
-  projectId           String                 @db.Uuid
-  source              String                 @db.VarChar(40) // AUTOMATIC_CRITICAL_FINDING|MANUAL
+  id                    String                  @id @default(uuid()) @db.Uuid
+  companyId             String                  @db.Uuid
+  machineId             String                  @db.Uuid
+  siteId                String                  @db.Uuid
+  projectId             String                  @db.Uuid
+  source                String                  @db.VarChar(40) // AUTOMATIC_CRITICAL_FINDING|MANUAL
   // Stable dedup identity: automatic holds key on the exact finding
   // (report revision + item key, or damage report id) — draft retries,
   // submission, and resubmission of the SAME finding never duplicate a hold.
-  findingKey          String?                @db.VarChar(160)
-  damageReportId      String?                @db.Uuid
-  healthReportId      String?               @db.Uuid
-  reportRevision      Int?
-  itemKey             String?                @db.VarChar(120)
+  findingKey            String?                 @db.VarChar(160)
+  damageReportId        String?                 @db.Uuid
+  healthReportId        String?                 @db.Uuid
+  reportRevision        Int?
+  itemKey               String?                 @db.VarChar(120)
   // Automatic protective consequence of a validated critical finding —
   // applied without requiring HOLD_APPLY authority. Manual holds are always
   // authority-gated and never provisional.
-  provisional         Boolean                @default(false)
-  reason              String                 @db.VarChar(1000)
-  appliedByPrincipalId String?               @db.Uuid
-  appliedAt           DateTime               @db.Timestamptz
-  status              MachineSafetyHoldStatus @default(ACTIVE)
-  releasedByPrincipalId String?              @db.Uuid
-  releasedAt          DateTime?              @db.Timestamptz
-  releaseReason       String?                @db.VarChar(1000)
-  version             Int                    @default(0)
-  createdAt           DateTime               @default(now()) @db.Timestamptz
-  updatedAt           DateTime               @updatedAt @db.Timestamptz
+  provisional           Boolean                 @default(false)
+  reason                String                  @db.VarChar(1000)
+  appliedByPrincipalId  String?                 @db.Uuid
+  appliedAt             DateTime                @db.Timestamptz
+  status                MachineSafetyHoldStatus @default(ACTIVE)
+  releasedByPrincipalId String?                 @db.Uuid
+  releasedAt            DateTime?               @db.Timestamptz
+  releaseReason         String?                 @db.VarChar(1000)
+  version               Int                     @default(0)
+  createdAt             DateTime                @default(now()) @db.Timestamptz
+  updatedAt             DateTime                @updatedAt @db.Timestamptz
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
   machine Machine @relation(fields: [machineId, companyId], references: [id, companyId], onDelete: Restrict)
 
   holdReleaseRequests MachineHoldReleaseRequest[]
+
   @@unique([id, companyId])
   @@index([companyId, machineId, status])
   @@index([companyId, siteId, status])
@@ -6348,7 +6392,7 @@ model MachinePlacement {
   workshopReference     String?                @db.VarChar(200)
   reason                String                 @db.VarChar(1000)
   damageReportId        String?                @db.Uuid
-  safetyHoldId          String?               @db.Uuid
+  safetyHoldId          String?                @db.Uuid
   healthReportId        String?                @db.Uuid
   responsibleEmployeeId String?                @db.Uuid
   photoDocumentIds      String[]               @default([]) @db.Uuid
@@ -6428,48 +6472,48 @@ model MachineInspectionOccurrenceExclusion {
 // ---------------------------------------------------------------------------
 
 model MachineExternalExamination {
-  id                        String   @id @default(uuid()) @db.Uuid
-  companyId                 String   @db.Uuid
-  machineId                 String   @db.Uuid
-  siteId                    String   @db.Uuid
-  projectId                 String   @db.Uuid
-  attachmentDescription     String?  @db.VarChar(500)
-  examinationType           String   @db.VarChar(80)
-  agencyName                String   @db.VarChar(200)
-  examinerName              String   @db.VarChar(200)
-  examinerQualification     String?  @db.VarChar(500)
-  examinerAccreditation     String?  @db.VarChar(500)
-  qualificationDocumentIds  String[] @default([]) @db.Uuid
-  reportNumber              String   @db.VarChar(120)
-  certificateNumber         String?  @db.VarChar(120)
-  examinationAt             DateTime @db.Timestamptz
-  nextDueAt                 DateTime? @db.Timestamptz
-  expiryAt                  DateTime? @db.Timestamptz
-  examinationScope          String?  @db.VarChar(1000)
-  referencedStandard        String?  @db.VarChar(200)
-  result                    String   @db.VarChar(30) // PASS|PASS_WITH_CONDITIONS|FAIL|LIMITED
-  limitations               String?  @db.VarChar(2000)
-  defectsSummary            String?  @db.VarChar(2000)
-  requiredFollowUp          String?  @db.VarChar(2000)
-  documentIds               String[] @default([]) @db.Uuid
-  submittedByPrincipalId    String   @db.Uuid
-  submittedAt               DateTime @db.Timestamptz
-  verificationStatus        String   @default("UNVERIFIED") @db.VarChar(20) // UNVERIFIED|VERIFIED|REJECTED
-  verifiedByPrincipalId     String?  @db.Uuid
-  verifiedAt                DateTime? @db.Timestamptz
-  verificationNotes         String?  @db.VarChar(2000)
-  verificationContentHash   String?  @db.VarChar(64)
-  supersedesExaminationId   String?  @db.Uuid
-  idempotencyKey            String   @db.VarChar(80)
-  version                   Int      @default(0)
-  createdAt                 DateTime @default(now()) @db.Timestamptz
-  updatedAt                 DateTime @updatedAt @db.Timestamptz
+  id                       String    @id @default(uuid()) @db.Uuid
+  companyId                String    @db.Uuid
+  machineId                String    @db.Uuid
+  siteId                   String    @db.Uuid
+  projectId                String    @db.Uuid
+  attachmentDescription    String?   @db.VarChar(500)
+  examinationType          String    @db.VarChar(80)
+  agencyName               String    @db.VarChar(200)
+  examinerName             String    @db.VarChar(200)
+  examinerQualification    String?   @db.VarChar(500)
+  examinerAccreditation    String?   @db.VarChar(500)
+  qualificationDocumentIds String[]  @default([]) @db.Uuid
+  reportNumber             String    @db.VarChar(120)
+  certificateNumber        String?   @db.VarChar(120)
+  examinationAt            DateTime  @db.Timestamptz
+  nextDueAt                DateTime? @db.Timestamptz
+  expiryAt                 DateTime? @db.Timestamptz
+  examinationScope         String?   @db.VarChar(1000)
+  referencedStandard       String?   @db.VarChar(200)
+  result                   String    @db.VarChar(30) // PASS|PASS_WITH_CONDITIONS|FAIL|LIMITED
+  limitations              String?   @db.VarChar(2000)
+  defectsSummary           String?   @db.VarChar(2000)
+  requiredFollowUp         String?   @db.VarChar(2000)
+  documentIds              String[]  @default([]) @db.Uuid
+  submittedByPrincipalId   String    @db.Uuid
+  submittedAt              DateTime  @db.Timestamptz
+  verificationStatus       String    @default("UNVERIFIED") @db.VarChar(20) // UNVERIFIED|VERIFIED|REJECTED
+  verifiedByPrincipalId    String?   @db.Uuid
+  verifiedAt               DateTime? @db.Timestamptz
+  verificationNotes        String?   @db.VarChar(2000)
+  verificationContentHash  String?   @db.VarChar(64)
+  supersedesExaminationId  String?   @db.Uuid
+  idempotencyKey           String    @db.VarChar(80)
+  version                  Int       @default(0)
+  createdAt                DateTime  @default(now()) @db.Timestamptz
+  updatedAt                DateTime  @updatedAt @db.Timestamptz
 
-  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  machine Machine @relation(fields: [machineId, companyId], references: [id, companyId], onDelete: Restrict)
-  supersedesExamination MachineExternalExamination? @relation("ExaminationReplacement", fields: [supersedesExaminationId, machineId, companyId], references: [id, machineId, companyId], onDelete: Restrict)
-  replacementExaminations MachineExternalExamination[] @relation("ExaminationReplacement")
-  reviews   MachineExternalExaminationReview[]
+  company                 Company                            @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  machine                 Machine                            @relation(fields: [machineId, companyId], references: [id, companyId], onDelete: Restrict)
+  supersedesExamination   MachineExternalExamination?        @relation("ExaminationReplacement", fields: [supersedesExaminationId, machineId, companyId], references: [id, machineId, companyId], onDelete: Restrict)
+  replacementExaminations MachineExternalExamination[]       @relation("ExaminationReplacement")
+  reviews                 MachineExternalExaminationReview[]
 
   @@unique([id, companyId])
   @@unique([companyId, idempotencyKey])
@@ -6479,15 +6523,15 @@ model MachineExternalExamination {
 }
 
 model MachineExternalExaminationReview {
-  id                   String   @id @default(uuid()) @db.Uuid
-  companyId            String   @db.Uuid
-  examinationId        String   @db.Uuid
-  decision             String   @db.VarChar(20) // VERIFIED|REJECTED
-  notes                String   @db.VarChar(2000)
-  contentHash          String   @db.VarChar(64)
-  reviewerPrincipalId  String   @db.Uuid
-  reviewedAt           DateTime @db.Timestamptz
-  createdAt            DateTime @default(now()) @db.Timestamptz
+  id                  String   @id @default(uuid()) @db.Uuid
+  companyId           String   @db.Uuid
+  examinationId       String   @db.Uuid
+  decision            String   @db.VarChar(20) // VERIFIED|REJECTED
+  notes               String   @db.VarChar(2000)
+  contentHash         String   @db.VarChar(64)
+  reviewerPrincipalId String   @db.Uuid
+  reviewedAt          DateTime @db.Timestamptz
+  createdAt           DateTime @default(now()) @db.Timestamptz
 
   company     Company                    @relation(fields: [companyId], references: [id], onDelete: Restrict)
   examination MachineExternalExamination @relation(fields: [examinationId, companyId], references: [id, companyId], onDelete: Restrict)
@@ -6497,18 +6541,18 @@ model MachineExternalExaminationReview {
 }
 
 model MachineExaminationRequirement {
-  id                   String   @id @default(uuid()) @db.Uuid
-  companyId            String   @db.Uuid
-  categoryId           String?  @db.Uuid
-  machineTypeKey       String?  @db.VarChar(80)
-  examinationType      String   @db.VarChar(80)
-  blockingForReadiness Boolean  @default(true)
+  id                    String   @id @default(uuid()) @db.Uuid
+  companyId             String   @db.Uuid
+  categoryId            String?  @db.Uuid
+  machineTypeKey        String?  @db.VarChar(80)
+  examinationType       String   @db.VarChar(80)
+  blockingForReadiness  Boolean  @default(true)
   defaultValidityMonths Int?
-  status               String   @default("ACTIVE") @db.VarChar(20) // ACTIVE|RETIRED
-  idempotencyKey       String   @db.VarChar(80)
-  version              Int      @default(0)
-  createdAt            DateTime @default(now()) @db.Timestamptz
-  updatedAt            DateTime @updatedAt @db.Timestamptz
+  status                String   @default("ACTIVE") @db.VarChar(20) // ACTIVE|RETIRED
+  idempotencyKey        String   @db.VarChar(80)
+  version               Int      @default(0)
+  createdAt             DateTime @default(now()) @db.Timestamptz
+  updatedAt             DateTime @updatedAt @db.Timestamptz
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
 
@@ -6518,29 +6562,29 @@ model MachineExaminationRequirement {
 }
 
 model MachineMaintenanceEpisode {
-  id                          String   @id @default(uuid()) @db.Uuid
-  companyId                   String   @db.Uuid
-  machineId                   String   @db.Uuid
-  siteId                      String   @db.Uuid
-  projectId                   String   @db.Uuid
-  status                      String   @default("OPEN") @db.VarChar(40) // OPEN|REPAIR_IN_PROGRESS|REPAIR_EVIDENCE_SUBMITTED|CLOSED
-  reason                      String   @db.VarChar(1000)
-  damageReportId              String?  @db.Uuid
-  safetyHoldId                String?  @db.Uuid
-  placementId                 String?  @db.Uuid
-  openedByPrincipalId         String   @db.Uuid
-  openedAt                    DateTime @db.Timestamptz
-  repairEvidenceDocumentIds   String[] @default([]) @db.Uuid
-  repairNotes                 String?  @db.VarChar(2000)
-  evidenceSubmittedByPrincipalId String? @db.Uuid
-  evidenceSubmittedAt         DateTime? @db.Timestamptz
-  closedByPrincipalId         String?  @db.Uuid
-  closedAt                    DateTime? @db.Timestamptz
-  closeNotes                  String?  @db.VarChar(1000)
-  idempotencyKey              String   @db.VarChar(80)
-  version                     Int      @default(0)
-  createdAt                   DateTime @default(now()) @db.Timestamptz
-  updatedAt                   DateTime @updatedAt @db.Timestamptz
+  id                             String    @id @default(uuid()) @db.Uuid
+  companyId                      String    @db.Uuid
+  machineId                      String    @db.Uuid
+  siteId                         String    @db.Uuid
+  projectId                      String    @db.Uuid
+  status                         String    @default("OPEN") @db.VarChar(40) // OPEN|REPAIR_IN_PROGRESS|REPAIR_EVIDENCE_SUBMITTED|CLOSED
+  reason                         String    @db.VarChar(1000)
+  damageReportId                 String?   @db.Uuid
+  safetyHoldId                   String?   @db.Uuid
+  placementId                    String?   @db.Uuid
+  openedByPrincipalId            String    @db.Uuid
+  openedAt                       DateTime  @db.Timestamptz
+  repairEvidenceDocumentIds      String[]  @default([]) @db.Uuid
+  repairNotes                    String?   @db.VarChar(2000)
+  evidenceSubmittedByPrincipalId String?   @db.Uuid
+  evidenceSubmittedAt            DateTime? @db.Timestamptz
+  closedByPrincipalId            String?   @db.Uuid
+  closedAt                       DateTime? @db.Timestamptz
+  closeNotes                     String?   @db.VarChar(1000)
+  idempotencyKey                 String    @db.VarChar(80)
+  version                        Int       @default(0)
+  createdAt                      DateTime  @default(now()) @db.Timestamptz
+  updatedAt                      DateTime  @updatedAt @db.Timestamptz
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
   machine Machine @relation(fields: [machineId, companyId], references: [id, companyId], onDelete: Restrict)
@@ -6551,28 +6595,28 @@ model MachineMaintenanceEpisode {
 }
 
 model MachineHoldReleaseRequest {
-  id                       String   @id @default(uuid()) @db.Uuid
-  companyId                String   @db.Uuid
-  holdId                   String   @db.Uuid
-  machineId                String   @db.Uuid
-  reason                   String   @db.VarChar(1000)
-  evidenceDocumentIds      String[] @default([]) @db.Uuid
-  requestedByPrincipalId   String   @db.Uuid
-  requestedAt              DateTime @db.Timestamptz
-  status                   String   @default("PENDING") @db.VarChar(20) // PENDING|ACCEPTED|REJECTED
-  decidedByPrincipalId     String?  @db.Uuid
-  decidedAt                DateTime? @db.Timestamptz
-  decisionNotes            String?  @db.VarChar(2000)
-  decisionSnapshotJson     Json?
-  idempotencyKey           String   @db.VarChar(80)
-  version                  Int      @default(0)
-  createdAt                DateTime @default(now()) @db.Timestamptz
-  updatedAt                DateTime @updatedAt @db.Timestamptz
+  id                     String    @id @default(uuid()) @db.Uuid
+  companyId              String    @db.Uuid
+  holdId                 String    @db.Uuid
+  machineId              String    @db.Uuid
+  reason                 String    @db.VarChar(1000)
+  evidenceDocumentIds    String[]  @default([]) @db.Uuid
+  requestedByPrincipalId String    @db.Uuid
+  requestedAt            DateTime  @db.Timestamptz
+  status                 String    @default("PENDING") @db.VarChar(20) // PENDING|ACCEPTED|REJECTED
+  decidedByPrincipalId   String?   @db.Uuid
+  decidedAt              DateTime? @db.Timestamptz
+  decisionNotes          String?   @db.VarChar(2000)
+  decisionSnapshotJson   Json?
+  idempotencyKey         String    @db.VarChar(80)
+  version                Int       @default(0)
+  createdAt              DateTime  @default(now()) @db.Timestamptz
+  updatedAt              DateTime  @updatedAt @db.Timestamptz
 
-  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  company Company           @relation(fields: [companyId], references: [id], onDelete: Restrict)
   // Composite FK: the hold must belong to this same company — release
   // requests can never reference cross-company or fabricated holds.
-  hold MachineSafetyHold @relation(fields: [holdId, companyId], references: [id, companyId], onDelete: Restrict)
+  hold    MachineSafetyHold @relation(fields: [holdId, companyId], references: [id, companyId], onDelete: Restrict)
 
   @@unique([id, companyId])
   @@unique([companyId, idempotencyKey])
@@ -6581,24 +6625,24 @@ model MachineHoldReleaseRequest {
 }
 
 model MachineReturnToServiceRequest {
-  id                       String   @id @default(uuid()) @db.Uuid
-  companyId                String   @db.Uuid
-  machineId                String   @db.Uuid
-  siteId                   String   @db.Uuid
-  projectId                String   @db.Uuid
-  reason                   String   @db.VarChar(1000)
-  evidenceDocumentIds      String[] @default([]) @db.Uuid
-  requestedByPrincipalId   String   @db.Uuid
-  requestedAt              DateTime @db.Timestamptz
-  status                   String   @default("PENDING") @db.VarChar(20) // PENDING|ACCEPTED|REJECTED
-  decidedByPrincipalId     String?  @db.Uuid
-  decidedAt                DateTime? @db.Timestamptz
-  decisionNotes            String?  @db.VarChar(2000)
-  gateSnapshotJson         Json?
-  idempotencyKey           String   @db.VarChar(80)
-  version                  Int      @default(0)
-  createdAt                DateTime @default(now()) @db.Timestamptz
-  updatedAt                DateTime @updatedAt @db.Timestamptz
+  id                     String    @id @default(uuid()) @db.Uuid
+  companyId              String    @db.Uuid
+  machineId              String    @db.Uuid
+  siteId                 String    @db.Uuid
+  projectId              String    @db.Uuid
+  reason                 String    @db.VarChar(1000)
+  evidenceDocumentIds    String[]  @default([]) @db.Uuid
+  requestedByPrincipalId String    @db.Uuid
+  requestedAt            DateTime  @db.Timestamptz
+  status                 String    @default("PENDING") @db.VarChar(20) // PENDING|ACCEPTED|REJECTED
+  decidedByPrincipalId   String?   @db.Uuid
+  decidedAt              DateTime? @db.Timestamptz
+  decisionNotes          String?   @db.VarChar(2000)
+  gateSnapshotJson       Json?
+  idempotencyKey         String    @db.VarChar(80)
+  version                Int       @default(0)
+  createdAt              DateTime  @default(now()) @db.Timestamptz
+  updatedAt              DateTime  @updatedAt @db.Timestamptz
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
   machine Machine @relation(fields: [machineId, companyId], references: [id, companyId], onDelete: Restrict)
@@ -6606,4 +6650,321 @@ model MachineReturnToServiceRequest {
   @@unique([id, companyId])
   @@unique([companyId, idempotencyKey])
   @@index([companyId, machineId, status])
+}
+
+// ---------------------------------------------------------------------------
+// Machinery booking M1 — availability browse foundation.
+// Request/allocation lifecycle models exist so availability, scheduling and
+// safe booking summaries have a durable source of truth. NO request/decision/
+// custody mutation APIs ship in M1 — rows arrive via later milestones or
+// reviewed fixtures only.
+// ---------------------------------------------------------------------------
+
+// Grant provenance for RoleAssignment: PLACEMENT = auto-provisioned by
+// membership, ADMIN = explicit administrator grant, LEGACY = pre-provenance
+// row whose origin is unknown — never relabeled as verified-manual.
+enum RoleAssignmentSource {
+  ADMIN
+  PLACEMENT
+  LEGACY
+}
+
+enum MachineRequestStatus {
+  DRAFT
+  SUBMITTED
+  UNDER_REVIEW
+  ON_HOLD
+  CLARIFICATION_REQUIRED
+  ALTERNATIVE_PROPOSED
+  ACCEPTED
+  REJECTED
+  CANCELLED
+  EXPIRED
+}
+
+enum MachineRequestSelectionMode {
+  MACHINE
+  CATEGORY
+}
+
+enum MachineRequestPriority {
+  LOW
+  NORMAL
+  HIGH
+  URGENT
+}
+
+enum MachineRequestPurpose {
+  FOUNDATION_WORK
+  EARTHWORK
+  MATERIAL_HANDLING
+  LIFTING
+  TRANSPORT
+  CONCRETE_WORK
+  MAINTENANCE_SUPPORT
+  OTHER
+}
+
+enum MachineRequestAlternativeStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  SUPERSEDED
+}
+
+enum MachineAllocationStatus {
+  RESERVED
+  HANDED_OVER
+  IN_USE
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+  RELEASED
+}
+
+enum MachineAllocationOperatorState {
+  NONE_REQUIRED
+  REQUIRED_UNASSIGNED
+  ASSIGNED
+}
+
+// A department's request for a machine or machine category. DRAFT/SUBMITTED/
+// ON_HOLD reserve nothing — only ACCEPTED produces an allocation.
+model MachineRequest {
+  id                         String                      @id @default(uuid()) @db.Uuid
+  companyId                  String                      @db.Uuid
+  code                       String                      @db.VarChar(40)
+  siteId                     String                      @db.Uuid
+  projectId                  String                      @db.Uuid
+  requestingDepartmentId     String                      @db.Uuid
+  machineryDepartmentId      String                      @db.Uuid
+  requesterEmployeeId        String                      @db.Uuid
+  requesterPrincipalId       String                      @db.Uuid
+  responsibleEmployeeId      String?                     @db.Uuid
+  supervisorEmployeeId       String?                     @db.Uuid
+  selectionMode              MachineRequestSelectionMode
+  machineId                  String?                     @db.Uuid
+  categoryId                 String?                     @db.Uuid
+  workTitle                  String                      @db.VarChar(200)
+  workDescription            String?                     @db.VarChar(2000)
+  purpose                    MachineRequestPurpose
+  purposeDetails             String?                     @db.VarChar(500)
+  requestedStartAt           DateTime                    @db.Timestamptz
+  requestedEndAt             DateTime                    @db.Timestamptz
+  estimatedProductiveMinutes Int?
+  workZone                   String?                     @db.VarChar(120)
+  workBlock                  String?                     @db.VarChar(120)
+  workFloor                  String?                     @db.VarChar(60)
+  workLandmark               String?                     @db.VarChar(200)
+  gpsLat                     Decimal?                    @db.Decimal(10, 7)
+  gpsLng                     Decimal?                    @db.Decimal(10, 7)
+  gpsAccuracyM               Decimal?                    @db.Decimal(8, 2)
+  workQuantity               Decimal?                    @db.Decimal(14, 3)
+  workQuantityUnit           String?                     @db.VarChar(40)
+  capacityRequirementJson    Json?
+  attachmentRequirementJson  Json?
+  operatorRequired           Boolean                     @default(false)
+  priority                   MachineRequestPriority      @default(NORMAL)
+  justification              String?                     @db.VarChar(1000)
+  attachmentDocumentIds      String[]                    @default([]) @db.Uuid
+  remarks                    String?                     @db.VarChar(2000)
+  status                     MachineRequestStatus        @default(DRAFT)
+  submittedAt                DateTime?                   @db.Timestamptz
+  decidedMachineId           String?                     @db.Uuid
+  decidedStartAt             DateTime?                   @db.Timestamptz
+  decidedEndAt               DateTime?                   @db.Timestamptz
+  idempotencyKey             String                      @db.VarChar(80)
+  idempotencyFingerprint     String?                     @db.VarChar(64)
+  decisionIdempotencyKey     String?                     @db.VarChar(80)
+  version                    Int                         @default(0)
+  createdAt                  DateTime                    @default(now()) @db.Timestamptz
+  updatedAt                  DateTime                    @updatedAt @db.Timestamptz
+
+  company              Company                     @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  site                 Site                        @relation(fields: [siteId, companyId], references: [id, companyId], onDelete: Restrict)
+  project              Project                     @relation(fields: [projectId, companyId], references: [id, companyId], onDelete: Restrict)
+  requestingDepartment Department                  @relation("RequestingDept", fields: [requestingDepartmentId, companyId], references: [id, companyId], onDelete: Restrict)
+  machineryDepartment  Department                  @relation("MachineryDept", fields: [machineryDepartmentId, companyId], references: [id, companyId], onDelete: Restrict)
+  requesterEmployee    Employee                    @relation("RequestRequester", fields: [requesterEmployeeId, companyId], references: [id, companyId], onDelete: Restrict)
+  responsibleEmployee  Employee?                   @relation("RequestResponsible", fields: [responsibleEmployeeId, companyId], references: [id, companyId], onDelete: Restrict)
+  supervisorEmployee   Employee?                   @relation("RequestSupervisor", fields: [supervisorEmployeeId, companyId], references: [id, companyId], onDelete: Restrict)
+  machine              Machine?                    @relation("RequestedMachine", fields: [machineId, companyId], references: [id, companyId], onDelete: Restrict)
+  decidedMachine       Machine?                    @relation("DecidedMachine", fields: [decidedMachineId, companyId], references: [id, companyId], onDelete: Restrict)
+  category             MachineryCategory?          @relation(fields: [categoryId, companyId], references: [id, companyId], onDelete: Restrict)
+  alternatives         MachineRequestAlternative[]
+  events               MachineRequestEvent[]
+  allocations          MachineAllocation[]
+  headOffice           HeadOffice?                 @relation(fields: [headOfficeId, companyId], references: [id, companyId], onDelete: Restrict)
+  headOfficeId         String?                     @db.Uuid
+
+  @@unique([id, companyId])
+  @@unique([companyId, idempotencyKey])
+  @@index([companyId, machineryDepartmentId, status, submittedAt])
+  @@index([companyId, requestingDepartmentId, status])
+  @@index([companyId, requesterEmployeeId, status])
+  @@index([companyId, machineId, status])
+}
+
+// Immutable reviewer proposal — alternative machine and/or slot. Consent binds
+// the exact row version; any material change supersedes, never edits.
+model MachineRequestAlternative {
+  id                    String                          @id @default(uuid()) @db.Uuid
+  companyId             String                          @db.Uuid
+  requestId             String                          @db.Uuid
+  machineId             String?                         @db.Uuid
+  proposedStartAt       DateTime                        @db.Timestamptz
+  proposedEndAt         DateTime                        @db.Timestamptz
+  requirementDeltaJson  Json?
+  note                  String                          @db.VarChar(1000)
+  proposedByPrincipalId String                          @db.Uuid
+  status                MachineRequestAlternativeStatus @default(PENDING)
+  version               Int                             @default(1)
+  createdAt             DateTime                        @default(now()) @db.Timestamptz
+
+  company      Company             @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  request      MachineRequest      @relation(fields: [requestId, companyId], references: [id, companyId], onDelete: Restrict)
+  machine      Machine?            @relation(fields: [machineId, companyId], references: [id, companyId], onDelete: Restrict)
+  allocations  MachineAllocation[]
+  headOffice   HeadOffice?         @relation(fields: [headOfficeId, companyId], references: [id, companyId], onDelete: Restrict)
+  headOfficeId String?             @db.Uuid
+
+  @@unique([id, companyId])
+  @@index([companyId, requestId, status])
+}
+
+// Append-only request history — every transition, never rewritten.
+model MachineRequestEvent {
+  id               String   @id @default(uuid()) @db.Uuid
+  companyId        String   @db.Uuid
+  requestId        String   @db.Uuid
+  actorPrincipalId String?  @db.Uuid
+  action           String   @db.VarChar(60)
+  fromStatus       String?  @db.VarChar(30)
+  toStatus         String?  @db.VarChar(30)
+  payloadJson      Json?
+  createdAt        DateTime @default(now()) @db.Timestamptz
+
+  company      Company        @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  request      MachineRequest @relation(fields: [requestId, companyId], references: [id, companyId], onDelete: Restrict)
+  headOffice   HeadOffice?    @relation(fields: [headOfficeId, companyId], references: [id, companyId], onDelete: Restrict)
+  headOfficeId String?        @db.Uuid
+
+  @@index([companyId, requestId, createdAt])
+}
+
+// Confirmed reservation + physical custody truth. Planned interval (reserved/
+// effective range) is enforced by a GiST exclusion constraint in SQL; open
+// custody (HANDED_OVER|IN_USE) is enforced by a partial unique index —
+// independent of planned times. Scheduled end never proves return: only
+// returnedAt releases custody.
+model MachineAllocation {
+  id                      String                         @id @default(uuid()) @db.Uuid
+  companyId               String                         @db.Uuid
+  code                    String                         @db.VarChar(40)
+  requestId               String?                        @db.Uuid
+  alternativeId           String?                        @db.Uuid
+  machineId               String                         @db.Uuid
+  siteId                  String                         @db.Uuid
+  projectId               String                         @db.Uuid
+  requestingDepartmentId  String                         @db.Uuid
+  machineryDepartmentId   String                         @db.Uuid
+  reservedStartAt         DateTime                       @db.Timestamptz
+  reservedEndAt           DateTime                       @db.Timestamptz
+  bufferBeforeMinutes     Int                            @default(0)
+  bufferAfterMinutes      Int                            @default(0)
+  effectiveStartAt        DateTime                       @db.Timestamptz
+  effectiveEndAt          DateTime                       @db.Timestamptz
+  operatorEmployeeId      String?                        @db.Uuid
+  operatorState           MachineAllocationOperatorState @default(NONE_REQUIRED)
+  approvedByPrincipalId   String?                        @db.Uuid
+  approvedAt              DateTime?                      @db.Timestamptz
+  handoverAt              DateTime?                      @db.Timestamptz
+  handoverByPrincipalId   String?                        @db.Uuid
+  handoverToEmployeeId    String?                        @db.Uuid
+  handoverNotes           String?                        @db.VarChar(1000)
+  workStartedAt           DateTime?                      @db.Timestamptz
+  workFinishedAt          DateTime?                      @db.Timestamptz
+  returnedAt              DateTime?                      @db.Timestamptz
+  returnedByPrincipalId   String?                        @db.Uuid
+  returnConfirmedAt       DateTime?                      @db.Timestamptz
+  actualReleaseAt         DateTime?                      @db.Timestamptz
+  extensionOfAllocationId String?                        @db.Uuid
+  requestedEndAtExtension DateTime?                      @db.Timestamptz
+  noShowAt                DateTime?                      @db.Timestamptz
+  lateReturnFlaggedAt     DateTime?                      @db.Timestamptz
+  safetyBlocked           Boolean                        @default(false)
+  status                  MachineAllocationStatus        @default(RESERVED)
+  version                 Int                            @default(0)
+  idempotencyKey          String?                        @db.VarChar(80)
+  decisionIdempotencyKey  String?                        @db.VarChar(80)
+  createdAt               DateTime                       @default(now()) @db.Timestamptz
+  updatedAt               DateTime                       @updatedAt @db.Timestamptz
+
+  company              Company                    @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  request              MachineRequest?            @relation(fields: [requestId, companyId], references: [id, companyId], onDelete: Restrict)
+  alternative          MachineRequestAlternative? @relation(fields: [alternativeId, companyId], references: [id, companyId], onDelete: Restrict)
+  machine              Machine                    @relation(fields: [machineId, companyId], references: [id, companyId], onDelete: Restrict)
+  site                 Site                       @relation(fields: [siteId, companyId], references: [id, companyId], onDelete: Restrict)
+  project              Project                    @relation(fields: [projectId, companyId], references: [id, companyId], onDelete: Restrict)
+  requestingDepartment Department                 @relation("AllocationRequestingDept", fields: [requestingDepartmentId, companyId], references: [id, companyId], onDelete: Restrict)
+  machineryDepartment  Department                 @relation("AllocationMachineryDept", fields: [machineryDepartmentId, companyId], references: [id, companyId], onDelete: Restrict)
+  operatorEmployee     Employee?                  @relation("AllocationOperator", fields: [operatorEmployeeId, companyId], references: [id, companyId], onDelete: Restrict)
+  handoverToEmployee   Employee?                  @relation("AllocationHandoverTo", fields: [handoverToEmployeeId, companyId], references: [id, companyId], onDelete: Restrict)
+  extensionOf          MachineAllocation?         @relation("AllocationExtension", fields: [extensionOfAllocationId, companyId], references: [id, companyId], onDelete: Restrict)
+  extensions           MachineAllocation[]        @relation("AllocationExtension")
+  events               MachineAllocationEvent[]
+  headOffice           HeadOffice?                @relation(fields: [headOfficeId, companyId], references: [id, companyId], onDelete: Restrict)
+  headOfficeId         String?                    @db.Uuid
+
+  @@unique([id, companyId])
+  @@index([companyId, machineId, status, reservedStartAt])
+  @@index([companyId, siteId, status, reservedStartAt])
+  @@index([companyId, requestingDepartmentId, status])
+  @@index([companyId, machineryDepartmentId, status])
+  @@index([companyId, operatorEmployeeId, status])
+}
+
+// Append-only allocation history — custody transitions, operator changes,
+// extension decisions, no-show/late flags.
+model MachineAllocationEvent {
+  id               String   @id @default(uuid()) @db.Uuid
+  companyId        String   @db.Uuid
+  allocationId     String   @db.Uuid
+  actorPrincipalId String?  @db.Uuid
+  action           String   @db.VarChar(60)
+  fromStatus       String?  @db.VarChar(30)
+  toStatus         String?  @db.VarChar(30)
+  payloadJson      Json?
+  createdAt        DateTime @default(now()) @db.Timestamptz
+
+  company      Company           @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  allocation   MachineAllocation @relation(fields: [allocationId, companyId], references: [id, companyId], onDelete: Restrict)
+  headOffice   HeadOffice?       @relation(fields: [headOfficeId, companyId], references: [id, companyId], onDelete: Restrict)
+  headOfficeId String?           @db.Uuid
+
+  @@index([companyId, allocationId, createdAt])
+}
+
+// Booking policy singleton per company — separate from inspection settings.
+// Automation defaults OFF: no automatic expiry or no-show transitions without
+// explicit company configuration.
+model MachineBookingSettings {
+  id                         String   @id @default(uuid()) @db.Uuid
+  companyId                  String   @db.Uuid
+  bufferBeforeMinutes        Int      @default(15)
+  bufferAfterMinutes         Int      @default(15)
+  handoverGraceMinutes       Int?
+  requestRoutingDepartmentId String?  @db.Uuid
+  autoNoShowEnabled          Boolean  @default(false)
+  noShowGraceMinutes         Int?
+  autoExpireEnabled          Boolean  @default(false)
+  requestExpireAfterHours    Int?
+  maxRequestHorizonDays      Int?
+  version                    Int      @default(0)
+  createdAt                  DateTime @default(now()) @db.Timestamptz
+  updatedAt                  DateTime @updatedAt @db.Timestamptz
+
+  company     Company      @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  @@unique([companyId])
 }

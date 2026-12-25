@@ -409,3 +409,109 @@ export async function reconcileMachineryDepartmentOps(tx: {
     WHERE d."category" = 'MACHINERY'
     ON CONFLICT ("companyId", "departmentId", "operationKey") DO NOTHING`;
 }
+
+/**
+ * Machinery requester backfill — DepartmentOperation half. Existing
+ * non-Machinery departments created before the booking milestone never
+ * received requester operations (the catalogue migration writes catalogue
+ * rows only and reconcileMachineryDepartmentOps covers category=MACHINERY
+ * exclusively). Adds exactly the MACHINERY_REQUESTER_SEEDED_KEYS allowlist —
+ * request/availability surface only; reviewer/decision keys stay off
+ * non-Machinery departments.
+ *
+ * Idempotent and strictly additive: ON CONFLICT DO NOTHING preserves a
+ * deliberately INACTIVE department operation and every non-allowlist grant.
+ * Category=MACHINERY departments are covered by
+ * reconcileMachineryDepartmentOps and skipped here.
+ */
+export async function reconcileRequesterDepartmentOps(tx: {
+  $executeRaw(strings: TemplateStringsArray, ...values: unknown[]): Promise<number>;
+}): Promise<number> {
+  const { Prisma } = await import('@prisma/client');
+  const { MACHINERY_REQUESTER_SEEDED_KEYS } = await import('./machinery-bundle.js');
+  return tx.$executeRaw`
+    INSERT INTO "DepartmentOperation" ("id", "companyId", "departmentId", "operationKey")
+    SELECT gen_random_uuid(), d."companyId", d."id", o."key"
+    FROM "Department" d
+    JOIN "OperationCatalogueEntry" o
+      ON o."key" IN (${Prisma.join([...MACHINERY_REQUESTER_SEEDED_KEYS])})
+      AND d."scopeType" = ANY(o."appliesTo")
+    WHERE d."category" <> 'MACHINERY'
+    ON CONFLICT ("companyId", "departmentId", "operationKey") DO NOTHING`;
+}
+
+/**
+ * Machinery requester backfill — RoleAssignment half. Backfilling
+ * DepartmentOperation alone does not let existing employees pass the
+ * MACHINERY_REQUEST_PORTAL API permission gate: this creates the
+ * PLACEMENT-stamped MACHINERY_REQUESTER role assignment per supporting
+ * (principal, scope) pair — exactly what the membership-create forward path
+ * grants. Run AFTER reconcileHoAdminRoles (provisions the role + permission
+ * template via TENANT_ROLE_TEMPLATES).
+ *
+ * Idempotent and source-preserving: the NOT EXISTS dedup matches only
+ * non-revoked PLACEMENT rows at the same scope — an existing ADMIN or LEGACY
+ * grant at that scope never blocks a placement row (each source keeps its
+ * own row), and re-runs add nothing. Membership support requires the same
+ * predicate as the runtime grant: current membership (started, not ended)
+ * in an ACTIVE department holding an ACTIVE MACHINERY_REQUEST_CREATE
+ * operation at that exact scope.
+ */
+export async function reconcileRequesterPlacements(tx: {
+  $executeRaw(strings: TemplateStringsArray, ...values: unknown[]): Promise<number>;
+}): Promise<number> {
+  return tx.$executeRaw`
+    WITH eligible AS (
+      SELECT DISTINCT
+        d."companyId",
+        e."principalId",
+        CASE
+          WHEN d."scopeType" = 'SITE' AND d."siteId" IS NOT NULL THEN 'SITE'::"ScopeType"
+          WHEN d."scopeType" = 'PROJECT' AND d."projectId" IS NOT NULL THEN 'PROJECT'::"ScopeType"
+          WHEN d."scopeType" = 'HEAD_OFFICE' AND d."baseHeadOfficeId" IS NOT NULL THEN 'HEAD_OFFICE'::"ScopeType"
+          ELSE 'COMPANY'::"ScopeType"
+        END AS "scopeType",
+        CASE WHEN d."scopeType" = 'SITE' THEN d."siteId" END AS "siteId",
+        CASE WHEN d."scopeType" = 'PROJECT' THEN d."projectId" END AS "projectId",
+        CASE WHEN d."scopeType" = 'HEAD_OFFICE' THEN d."baseHeadOfficeId" END AS "headOfficeId"
+      FROM "DepartmentMembership" m
+      JOIN "Department" d
+        ON d."id" = m."departmentId" AND d."companyId" = m."companyId"
+      JOIN "Employee" e
+        ON e."id" = m."employeeId" AND e."companyId" = m."companyId"
+      JOIN "DepartmentOperation" o
+        ON o."departmentId" = d."id" AND o."companyId" = d."companyId"
+        AND o."operationKey" = 'MACHINERY_REQUEST_CREATE'
+        AND o."status" = 'ACTIVE'
+      WHERE e."principalId" IS NOT NULL
+        AND m."startedAt" <= now()
+        AND (m."endedAt" IS NULL OR m."endedAt" > now())
+        AND d."status" = 'ACTIVE'
+    )
+    INSERT INTO "RoleAssignment" (
+      "id", "companyId", "principalId", "roleId", "scopeType",
+      "siteId", "projectId", "headOfficeId",
+      "grantedByPrincipalId", "grantedVia", "createdAt", "updatedAt"
+    )
+    SELECT
+      gen_random_uuid(), x."companyId", x."principalId", r."id", x."scopeType",
+      x."siteId", x."projectId", x."headOfficeId",
+      NULL, 'PLACEMENT'::"RoleAssignmentSource", now(), now()
+    FROM eligible x
+    JOIN "Role" r
+      ON r."companyId" = x."companyId"
+      AND r."key" = 'MACHINERY_REQUESTER'
+      AND r."isSystem" = TRUE
+    WHERE NOT EXISTS (
+      SELECT 1 FROM "RoleAssignment" a
+      WHERE a."companyId" = x."companyId"
+        AND a."principalId" = x."principalId"
+        AND a."roleId" = r."id"
+        AND a."revokedAt" IS NULL
+        AND a."grantedVia" = 'PLACEMENT'::"RoleAssignmentSource"
+        AND a."scopeType" = x."scopeType"
+        AND a."siteId" IS NOT DISTINCT FROM x."siteId"
+        AND a."projectId" IS NOT DISTINCT FROM x."projectId"
+        AND a."headOfficeId" IS NOT DISTINCT FROM x."headOfficeId"
+    )`;
+}

@@ -43,6 +43,11 @@ export interface EmpStore extends DeptStore {
     roleKey?: string;
     principalStatus?: string;
     permissionKeys?: string[];
+    scopeType?: string;
+    siteId?: string | null;
+    projectId?: string | null;
+    headOfficeId?: string | null;
+    grantedVia?: string;
   }[];
   memberships: (import('@prisma/client').DepartmentMembership & {
     department?: import('@prisma/client').Department | null;
@@ -157,6 +162,31 @@ export function makeEmployeeTestRepos(store: EmpStore): EmployeeRepos {
         );
         for (const r of rows) r.revokedAt = at;
         return rows.map((r) => r.id);
+      },
+      listPlacementRoleAssignments: async (companyId, principalId, roleKey) =>
+        store.roleAssignments
+          .filter(
+            (a) =>
+              a.companyId === companyId &&
+              a.principalId === principalId &&
+              a.revokedAt === null &&
+              a.roleKey === roleKey &&
+              a.grantedVia === 'PLACEMENT',
+          )
+          .map((a) => ({
+            id: a.id,
+            scopeType: a.scopeType ?? 'COMPANY',
+            siteId: a.siteId ?? null,
+            projectId: a.projectId ?? null,
+            headOfficeId: a.headOfficeId ?? null,
+          })),
+      revokeRoleAssignmentsByIds: async (companyId, assignmentIds, at) => {
+        for (const r of store.roleAssignments.filter(
+          (a) =>
+            a.companyId === companyId && assignmentIds.includes(a.id) && a.revokedAt === null,
+        )) {
+          r.revokedAt = at;
+        }
       },
       clearHeadReferences: async (companyId, employeeId) => {
         const rows = store.departments.filter(
@@ -283,6 +313,36 @@ export function makeEmployeeTestRepos(store: EmpStore): EmployeeRepos {
           const dept = store.departments.find((d) => d.id === m.departmentId);
           return dept?.category === category && dept.status === 'ACTIVE';
         }).length,
+      requesterScopeSupportExists: async (companyId, employeeId, scope, at) =>
+        store.memberships.some((m) => {
+          if (
+            m.companyId !== companyId ||
+            m.employeeId !== employeeId ||
+            m.startedAt > at ||
+            (m.endedAt !== null && m.endedAt <= at)
+          ) {
+            return false;
+          }
+          const dept = store.departments.find((d) => d.id === m.departmentId);
+          if (dept === undefined || dept.status !== 'ACTIVE') return false;
+          const sameScope =
+            scope.scopeType === 'SITE'
+              ? dept.scopeType === 'SITE' && dept.siteId === scope.siteId
+              : scope.scopeType === 'PROJECT'
+                ? dept.scopeType === 'PROJECT' && dept.projectId === scope.projectId
+                : scope.scopeType === 'HEAD_OFFICE'
+                  ? dept.scopeType === 'HEAD_OFFICE' &&
+                    dept.baseHeadOfficeId === scope.headOfficeId
+                  : dept.scopeType === 'COMPANY';
+          if (!sameScope) return false;
+          return store.departmentOperations.some(
+            (o) =>
+              o.companyId === companyId &&
+              o.departmentId === dept.id &&
+              o.operationKey === 'MACHINERY_REQUEST_CREATE' &&
+              o.status === 'ACTIVE',
+          );
+        }),
       create: async (d) => {
         const m = {
           id: genId(),

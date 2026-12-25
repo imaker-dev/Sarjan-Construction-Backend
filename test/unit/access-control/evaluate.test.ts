@@ -21,6 +21,7 @@ function assignment(over: Partial<AssignmentWithPermissions>): AssignmentWithPer
     projectId: null,
     siteId: null,
     grantedByPrincipalId: null,
+    grantedVia: 'ADMIN',
     effectiveFrom: null,
     effectiveTo: null,
     revokedAt: null,

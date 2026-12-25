@@ -138,6 +138,9 @@ export const PERMISSIONS = [
   'MACHINERY_PROVIDER_READ',
   'MACHINERY_PROVIDER_MANAGE',
   'MACHINERY_CATEGORY_CONFIGURE',
+  // Least-privilege request-portal key (M1): browse machines + own request
+  // ops only — no submissions/events/provider registry that MACHINE_READ opens.
+  'MACHINERY_REQUEST_PORTAL',
   'FINANCE_REPORT_EXPORT',
 ] as const;
 

@@ -84,6 +84,22 @@ export const MACHINERY_STAFF_ROLE_KEY = 'MACHINERY_STAFF';
 export const MACHINERY_ROLE_KEYS: ReadonlySet<string> = new Set([MACHINERY_STAFF_ROLE_KEY]);
 
 /**
+ * Least-privilege machinery request portal — REST key for availability reads
+ * and the future request surface only. Deliberately narrower than
+ * MACHINERY_MACHINE_READ (which also opens submissions/events/QR/provider
+ * registry). The department-operation gate remains authoritative — this
+ * permission never satisfies an operation check.
+ */
+export const MACHINERY_REQUESTER_ROLE_KEY = 'MACHINERY_REQUESTER';
+export const MACHINERY_REQUESTER_API_PERMISSIONS: readonly string[] = [
+  'MACHINERY_REQUEST_PORTAL',
+  'NOTIFICATION_READ',
+];
+// Requester revocation is scoped+provenance-aware (department-operation
+// gated, per-scope), NOT the category-gated cascade — MACHINERY_REQUESTER is
+// deliberately absent from PLACEMENT_ROLE_CATEGORY.
+
+/**
  * Placement-gated roles → required ACTIVE department category. A permission
  * granted only through these roles applies while the principal holds a live
  * membership in a matching ACTIVE department; ending the membership cuts
@@ -191,6 +207,9 @@ export const MACHINERY_STAFF_API_PERMISSIONS: readonly string[] = [
   'MACHINERY_MACHINE_READ',
   'MACHINERY_MACHINE_MANAGE',
   'MACHINERY_PROVIDER_READ',
+  // Portal browse is part of the staff surface — requesters hold ONLY this
+  // portal key; staff hold it alongside the wider onboarding keys.
+  'MACHINERY_REQUEST_PORTAL',
 ];
 
 /**
@@ -208,6 +227,7 @@ export const MACHINERY_API_PERMISSIONS: readonly string[] = [
   'MACHINERY_MACHINE_READ',
   'MACHINERY_MACHINE_MANAGE',
   'MACHINERY_MACHINE_REVIEW',
+  'MACHINERY_REQUEST_PORTAL',
 ];
 
 export const PROJECT_DIRECTOR_PERMISSIONS: readonly string[] = [
@@ -271,6 +291,7 @@ export const PROJECT_DIRECTOR_PERMISSIONS: readonly string[] = [
   'MACHINERY_MACHINE_MANAGE',
   'MACHINERY_MACHINE_REVIEW',
   'MACHINERY_PROVIDER_READ',
+  'MACHINERY_REQUEST_PORTAL',
 ];
 export const PROJECT_INCHARGE_PERMISSIONS: readonly string[] = [
   'ORG_PROJECT_READ',
@@ -349,6 +370,7 @@ export const PROJECT_INCHARGE_PERMISSIONS: readonly string[] = [
   'MACHINERY_MACHINE_MANAGE',
   'MACHINERY_MACHINE_REVIEW',
   'MACHINERY_PROVIDER_READ',
+  'MACHINERY_REQUEST_PORTAL',
 ];
 
 export interface TenantRoleTemplate {
@@ -591,6 +613,17 @@ export const TENANT_ROLE_TEMPLATES: readonly TenantRoleTemplate[] = [
       'DOCUMENT_LINK',
       'NOTIFICATION_READ',
     ],
+  },
+  {
+    // Department-operation-gated requester: availability browse + future
+    // request surface. No document-linking, provider-registry, review, or
+    // machine-management keys. scopeShape SITE matches the dominant
+    // requesting-department placement; provisioning derives the assignment
+    // scope from the member department's own scope.
+    key: MACHINERY_REQUESTER_ROLE_KEY,
+    name: 'Machinery Requester',
+    scopeShape: 'SITE',
+    permissions: MACHINERY_REQUESTER_API_PERMISSIONS,
   },
 ];
 const ROLE_KEY_ALIASES: Record<string, string> = {

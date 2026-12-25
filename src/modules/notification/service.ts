@@ -202,6 +202,58 @@ const TITLES: Record<string, (s: Record<string, string>) => string> = {
     `External examination expired (${s.machineCode ?? ''})`.trim(),
   MACHINE_OPERATIONAL_DOCUMENT_EXPIRED: (s) =>
     `Machine document expired (${s.machineCode ?? ''})`.trim(),
+  // Machine Booking M2 — request lifecycle. Codes/ids only, never work text.
+  MACHINE_REQUEST_SUBMITTED: (s) =>
+    `Machinery request submitted (${s.requestCode ?? ''})`.trim(),
+  MACHINE_REQUEST_CANCELLED: (s) =>
+    `Machinery request cancelled (${s.requestCode ?? ''})`.trim(),
+  // Machine Booking M3 — review decisions and confirmed reservations.
+  MACHINE_REQUEST_ACCEPTED: (s) =>
+    `Machinery request accepted (${s.requestCode ?? ''})`.trim(),
+  MACHINE_REQUEST_REJECTED: (s) =>
+    `Machinery request rejected (${s.requestCode ?? ''})`.trim(),
+  MACHINE_REQUEST_ON_HOLD: (s) =>
+    `Machinery request on hold (${s.requestCode ?? ''})`.trim(),
+  MACHINE_REQUEST_RESUMED: (s) =>
+    `Machinery request resumed (${s.requestCode ?? ''})`.trim(),
+  MACHINE_REQUEST_CLARIFICATION_REQUIRED: (s) =>
+    `Machinery request needs clarification (${s.requestCode ?? ''})`.trim(),
+  MACHINE_REQUEST_CLARIFICATION_ANSWERED: (s) =>
+    `Machinery request clarification answered (${s.requestCode ?? ''})`.trim(),
+  MACHINE_REQUEST_ALTERNATIVE_PROPOSED: (s) =>
+    `Machinery alternative proposed (${s.requestCode ?? ''})`.trim(),
+  MACHINE_REQUEST_ALTERNATIVE_DECIDED: (s) =>
+    `Machinery alternative decided (${s.requestCode ?? ''})`.trim(),
+  MACHINE_ALLOCATION_CANCELLED: (s) =>
+    `Machinery reservation cancelled (${s.allocationCode ?? ''})`.trim(),
+  MACHINE_ALLOCATION_HANDED_OVER: (s) =>
+    `Machinery handed over (${s.allocationCode ?? ''})`.trim(),
+  MACHINE_ALLOCATION_WORK_STARTED: (s) =>
+    `Machinery work started (${s.allocationCode ?? ''})`.trim(),
+  MACHINE_ALLOCATION_WORK_FINISHED: (s) =>
+    `Machinery work finished (${s.allocationCode ?? ''})`.trim(),
+  MACHINE_ALLOCATION_RETURN_SUBMITTED: (s) =>
+    `Machinery return submitted (${s.allocationCode ?? ''})`.trim(),
+  MACHINE_ALLOCATION_RETURN_CONFIRMED: (s) =>
+    `Machinery return confirmed (${s.allocationCode ?? ''})`.trim(),
+  MACHINE_ALLOCATION_RELEASED: (s) =>
+    `Machinery reservation released (${s.allocationCode ?? ''})`.trim(),
+  MACHINE_ALLOCATION_NO_SHOW: (s) =>
+    `Machinery booking no-show (${s.allocationCode ?? ''})`.trim(),
+  MACHINE_ALLOCATION_EXTENSION_REQUESTED: (s) =>
+    `Machinery extension requested (${s.allocationCode ?? ''})`.trim(),
+  MACHINE_ALLOCATION_EXTENSION_DECIDED: (s) =>
+    `Machinery extension decided (${s.allocationCode ?? ''})`.trim(),
+  MACHINE_ALLOCATION_RESCHEDULED: (s) =>
+    `Machinery reservation rescheduled (${s.allocationCode ?? ''})`.trim(),
+  MACHINE_ALLOCATION_OPERATOR_ASSIGNED: (s) =>
+    `Machinery operator assigned (${s.allocationCode ?? ''})`.trim(),
+  MACHINE_ALLOCATION_OPERATOR_REASSIGNED: (s) =>
+    `Machinery operator reassigned (${s.allocationCode ?? ''})`.trim(),
+  MACHINE_ALLOCATION_OPERATOR_UNASSIGNED: (s) =>
+    `Machinery operator unassigned (${s.allocationCode ?? ''})`.trim(),
+  MACHINE_AVAILABILITY_CHANGED: (s) =>
+    `Machine availability changed (${s.machineCode ?? s.machineId ?? ''})`.trim(),
   SAFETY_HAZARD_UPDATED: (s) => `Hazard updated: ${s.hazardTitle ?? 'safety hazard'}`,
 };
 
