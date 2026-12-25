@@ -2396,6 +2396,30 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     'MACHINE_PLACEMENT',
   ]) {
     notificationService.registerAccessRevalidator(aggType, async (companyId, aggregateId, pid) => {
+      if (aggType === 'MACHINE_INSPECTION_TASK' || aggType === 'MACHINE_HEALTH_REPORT') {
+        const taskId =
+          aggType === 'MACHINE_INSPECTION_TASK'
+            ? aggregateId
+            : (
+                await app.prisma.machineHealthReport.findFirst({
+                  where: { id: aggregateId, companyId },
+                  select: { taskId: true },
+                })
+              )?.taskId ?? null;
+        if (taskId !== null) {
+          const emp = await app.prisma.employee.findFirst({
+            where: { companyId, principalId: pid, status: 'ACTIVE' },
+            select: { id: true },
+          });
+          if (emp !== null) {
+            const member = await app.prisma.machineInspectionTaskMember.findFirst({
+              where: { companyId, taskId, employeeId: emp.id, active: true },
+              select: { id: true },
+            });
+            if (member !== null) return true;
+          }
+        }
+      }
       const machineId = await machineInspectionService.machineIdForAggregate(
         companyId,
         aggType,
