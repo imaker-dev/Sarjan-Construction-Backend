@@ -210,6 +210,7 @@ export class MachineInspectionWorker {
   async close(): Promise<void> {
     await this.worker?.close();
     await this.queue?.close();
+    this.connection.disconnect();
     this.started = false;
   }
 }

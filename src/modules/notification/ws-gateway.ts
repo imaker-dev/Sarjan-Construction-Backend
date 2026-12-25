@@ -117,8 +117,9 @@ export class NotificationGateway {
   }
 
   async closeAll(): Promise<void> {
-    for (const set of this.sockets.values()) {
-      for (const socket of set) socket.close(1001, 'server shutdown');
+    const socketsToClose = [...this.sockets.values()].flatMap((set) => [...set]);
+    for (const socket of socketsToClose) {
+      socket.close(1001, 'server shutdown');
     }
     this.sockets.clear();
     this.subscribed.clear();

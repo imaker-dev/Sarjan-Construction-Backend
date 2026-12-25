@@ -1,4 +1,4 @@
--- Machine inspection B2-2 — database integrity close-out + scheduling
+-- Machine inspection B2-2 - database integrity close-out + scheduling
 -- infrastructure. ADDITIVE ONLY: no existing migration is rewritten, no
 -- existing row is modified. Establishes tenant-safe composite foreign keys
 -- for identifiers B2-1 carried without relationships, durable pause-period
@@ -8,12 +8,12 @@
 -- Consistency philosophy: where redundant identifiers exist (plan.siteId +
 -- plan.projectId + plan.companyId; occurrence.planRevisionId + planId;
 -- reminder.taskId + occurrenceId), ONE composite foreign key enforces their
--- mutual consistency — independent FKs that would still allow mismatched
+-- mutual consistency - independent FKs that would still allow mismatched
 -- records are deliberately NOT used.
 
 -- ==========================================================================
 -- 1. Supporting unique indexes for composite FK targets.
---    All are trivially unique because they include the primary key — they
+--    All are trivially unique because they include the primary key - they
 --    exist so foreign keys can reference the exact consistency surface.
 -- ==========================================================================
 
@@ -30,7 +30,7 @@ CREATE UNIQUE INDEX "MachineInspectionTask_id_occurrenceId_companyId_key"
   ON "MachineInspectionTask"("id", "occurrenceId", "companyId");
 
 -- ==========================================================================
--- 2. Plan → site (+ parent project, + company) — one composite FK.
+-- 2. Plan -> site (+ parent project, + company) - one composite FK.
 --    The plan's projectId/companyId can never diverge from its site's own.
 -- ==========================================================================
 
@@ -40,7 +40,7 @@ ALTER TABLE "MachineInspectionPlan"
   REFERENCES "Site"("id", "projectId", "companyId") ON DELETE RESTRICT;
 
 -- ==========================================================================
--- 3. Occurrence → revision belonging to the SAME plan and company.
+-- 3. Occurrence -> revision belonging to the SAME plan and company.
 -- ==========================================================================
 
 ALTER TABLE "MachineInspectionOccurrence"
@@ -49,7 +49,7 @@ ALTER TABLE "MachineInspectionOccurrence"
   REFERENCES "MachineInspectionPlanRevision"("id", "planId", "companyId") ON DELETE RESTRICT;
 
 -- ==========================================================================
--- 4. Replacement lineage — the replaced occurrence provably belongs to the
+-- 4. Replacement lineage - the replaced occurrence provably belongs to the
 --    SAME plan, the SAME logical cycle date, and the same company.
 --    Cross-plan/cross-cycle/cross-company lineage cannot be written.
 --    Lineage-number consistency is enforced by CHECK.
@@ -68,8 +68,8 @@ ALTER TABLE "MachineInspectionOccurrence"
   );
 
 -- ==========================================================================
--- 5. Scheduled task → occurrence (tenant-safe). NULL occurrenceId on manual
---    and initial-receipt tasks remains valid — MATCH SIMPLE never checks
+-- 5. Scheduled task -> occurrence (tenant-safe). NULL occurrenceId on manual
+--    and initial-receipt tasks remains valid - MATCH SIMPLE never checks
 --    rows carrying NULL.
 -- ==========================================================================
 
@@ -79,7 +79,7 @@ ALTER TABLE "MachineInspectionTask"
   REFERENCES "MachineInspectionOccurrence"("id", "companyId") ON DELETE RESTRICT;
 
 -- ==========================================================================
--- 6. Reminder → task AND occurrence with consistent ownership: the single
+-- 6. Reminder -> task AND occurrence with consistent ownership: the single
 --    composite FK forces reminder.occurrenceId = task.occurrenceId (and
 --    company). A reminder cannot point at one task and a different
 --    occurrence, and cannot cross companies. The direct occurrence FK is
@@ -105,7 +105,7 @@ ALTER TABLE "MachineInspectionOccurrence"
   ADD COLUMN "selectedMachineIds" UUID[] NOT NULL DEFAULT '{}';
 
 -- ==========================================================================
--- 8. Scheduler tuning on inspection settings — NULL = documented defaults
+-- 8. Scheduler tuning on inspection settings - NULL = documented defaults
 --    (24h lookahead, 7-day catch-up window with hard cap 14).
 -- ==========================================================================
 
@@ -124,7 +124,7 @@ ALTER TABLE "MachineInspectionSettings"
 -- ==========================================================================
 -- 9. Durable pause/effective-period truth. At most one OPEN period per plan
 --    (partial unique index). The plan's current status never reconstructs
---    history — these rows can.
+--    history - these rows can.
 -- ==========================================================================
 
 CREATE TABLE "MachineInspectionPlanPausePeriod" (

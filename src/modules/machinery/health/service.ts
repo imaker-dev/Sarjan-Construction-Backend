@@ -76,6 +76,10 @@ export interface HealthReadScope {
   /** Library-view operation effective at any machinery department — entitles
    *  reference-content browsing only, never tenant-private configuration. */
   libraryBrowse: boolean;
+  /** True when caller holds MACHINERY_CATEGORY_CONFIGURE (any scope) plus
+   *  OP_CHECKLIST_CONFIGURE on a machinery department — lets PI/PD view and
+   *  publish COMMON/CATEGORY/MODEL DRAFT templates they imported. */
+  canConfigureCompanyTemplates?: boolean;
 }
 
 export type OpAssert = (
@@ -106,7 +110,9 @@ export function assertValidItems(items: ChecklistItem[]): void {
     if (!KEY_RE.test(item.key)) fail('items.key', `invalid item key ${JSON.stringify(item.key)}`);
     if (keys.has(item.key)) fail('items.key', `duplicate item key ${item.key}`);
     keys.add(item.key);
-    if (!item.check || item.check.length > 1000)
+    const checkText =
+      item.check || (item as unknown as { description?: string }).description;
+    if (!checkText || checkText.length > 1000)
       fail('items.check', 'check text required (≤1000 chars)');
     if (!item.section || item.section.length > 80)
       fail('items.section', 'section required (≤80 chars)');
@@ -117,10 +123,21 @@ export function assertValidItems(items: ChecklistItem[]): void {
     ) {
       fail('items.responseType', `unknown response type on ${item.key}`);
     }
-    if (!['CRITICAL', 'MAJOR', 'MINOR', 'ADVISORY'].includes(item.severity)) {
+    if (
+      ![
+        'CRITICAL',
+        'HIGH',
+        'MAJOR',
+        'MEDIUM',
+        'MINOR',
+        'LOW',
+        'ADVISORY',
+        'INFO',
+      ].includes(item.severity)
+    ) {
       fail('items.severity', `unknown severity on ${item.key}`);
     }
-    if (!['ON_FAIL', 'ON_ATTENTION', 'NONE'].includes(item.holdEffect)) {
+    if (!['ON_FAIL', 'ON_ATTENTION', 'SAFETY_HOLD', 'NONE'].includes(item.holdEffect)) {
       fail('items.holdEffect', `unknown hold effect on ${item.key}`);
     }
     if (item.holdEffect === 'ON_ATTENTION' && item.responseType !== 'PASS_FAIL_ATTENTION') {
@@ -130,9 +147,14 @@ export function assertValidItems(items: ChecklistItem[]): void {
       );
     }
     if (
-      !['OPERATOR', 'TRAINED_INSPECTOR', 'COMPETENT_PERSON', 'MANUFACTURER_TECHNICIAN'].includes(
-        item.competency,
-      )
+      ![
+        'OPERATOR',
+        'MACHINE_SUPERVISOR',
+        'TRAINED_INSPECTOR',
+        'COMPETENT_PERSON',
+        'COMPETENT_PERSON_EXTERNAL',
+        'MANUFACTURER_TECHNICIAN',
+      ].includes(item.competency)
     ) {
       fail('items.competency', `unknown competency on ${item.key}`);
     }
@@ -346,10 +368,25 @@ export class MachineHealthService {
     }
     const deptIds = await this.machineryDepartmentIds(companyId);
     const effective = await this.batchEvaluator(actor, companyId, OP_LIBRARY_VIEW, deptIds);
+    const configScopes = await this.authorizer.resolveReadableScopes(
+      actor.actorId,
+      'MACHINERY_CATEGORY_CONFIGURE',
+      companyId,
+    );
+    const hasConfigPerm =
+      configScopes !== null &&
+      (configScopes.companyWide ||
+        configScopes.headOfficeIds.length > 0 ||
+        configScopes.projectIds.length > 0 ||
+        configScopes.siteIds.length > 0);
+    const effectiveConfig = hasConfigPerm
+      ? await this.batchEvaluator(actor, companyId, OP_CHECKLIST_CONFIGURE, deptIds)
+      : new Set<string>();
     return {
       companyWide: scopes?.companyWide === true,
       siteIds,
       libraryBrowse: effective.size > 0,
+      canConfigureCompanyTemplates: hasConfigPerm && effectiveConfig.size > 0,
     };
   }
 
@@ -378,7 +415,9 @@ export class MachineHealthService {
   ): Prisma.MachineChecklistTemplateWhereInput[] {
     if (scope.companyWide) return [];
     const or: Prisma.MachineChecklistTemplateWhereInput[] = [
-      { scopeLevel: { in: ['COMMON', 'CATEGORY', 'MODEL'] }, status: 'PUBLISHED' },
+      scope.canConfigureCompanyTemplates
+        ? { scopeLevel: { in: ['COMMON', 'CATEGORY', 'MODEL'] } }
+        : { scopeLevel: { in: ['COMMON', 'CATEGORY', 'MODEL'] }, status: 'PUBLISHED' },
     ];
     if (scope.siteIds.size > 0) {
       const ids = [...scope.siteIds];
@@ -399,7 +438,10 @@ export class MachineHealthService {
     },
   ): void {
     if (scope.companyWide) return;
-    if (['COMMON', 'CATEGORY', 'MODEL'].includes(tpl.scopeLevel) && tpl.status === 'PUBLISHED')
+    if (
+      ['COMMON', 'CATEGORY', 'MODEL'].includes(tpl.scopeLevel) &&
+      (tpl.status === 'PUBLISHED' || scope.canConfigureCompanyTemplates)
+    )
       return;
     if (tpl.siteId !== null && scope.siteIds.has(tpl.siteId)) return;
     if (tpl.machineSiteId != null && scope.siteIds.has(tpl.machineSiteId)) return;

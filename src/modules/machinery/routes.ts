@@ -462,9 +462,6 @@ export function machineryRoutes(
         app.requireAnyScopePermission(key, companyIdOf),
       ],
     });
-    const companyScope = (key: string) => ({
-      preHandler: [app.authenticate, app.tenantCompanyGuard, app.requirePermission(key, atCompany)],
-    });
 
     // ---------------- Providers ----------------
     app.post(

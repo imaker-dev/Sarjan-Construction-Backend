@@ -120,8 +120,15 @@ describe('common media upload & signed URL routes', () => {
     }
   });
 
-  it('rejects non-image uploads with 422', async () => {
-    const { app } = await makeApp();
+  it('uploads a PDF and returns a direct signed URL', async () => {
+    const uploadPreAuthorized = vi.fn().mockResolvedValue({
+      id: DOC_ID,
+      originalFileName: 'doc.pdf',
+      contentType: 'application/pdf',
+      sizeBytes: 8,
+      status: 'AVAILABLE',
+    });
+    const { app } = await makeApp({ uploadPreAuthorized });
     try {
       const mp = buildMultipart('doc.pdf', 'application/pdf', Buffer.from('%PDF-1.4'));
       const res = await app.inject({
@@ -133,7 +140,59 @@ describe('common media upload & signed URL routes', () => {
         },
         payload: mp.payload,
       });
+      expect(res.statusCode).toBe(201);
+      const body = res.json<{
+        documentId: string;
+        contentType: string;
+        url: string;
+      }>();
+      expect(body.documentId).toBe(DOC_ID);
+      expect(body.contentType).toBe('application/pdf');
+      expect(body.url).toContain(`https://api.example.com/api/v1/media/${DOC_ID}?`);
+      expect(uploadPreAuthorized).toHaveBeenCalledTimes(1);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('rejects unsupported file uploads with 422', async () => {
+    const { app } = await makeApp();
+    try {
+      const mp = buildMultipart('notes.txt', 'text/plain', Buffer.from('hello world'));
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/v1/media/upload',
+        headers: {
+          'content-type': mp.contentType,
+          'x-company-id': CID,
+        },
+        payload: mp.payload,
+      });
       expect(res.statusCode).toBe(422);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('allows application/octet-stream declared MIME when magic bytes sniff as a valid image', async () => {
+    const { app, documentService } = await makeApp();
+    try {
+      const mp = buildMultipart(
+        'photo.jpg',
+        'application/octet-stream',
+        Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]),
+      );
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/v1/media/upload',
+        headers: {
+          'x-company-id': CID,
+          'content-type': mp.contentType,
+        },
+        payload: mp.payload,
+      });
+      expect(res.statusCode).toBe(201);
+      expect(documentService.uploadPreAuthorized).toHaveBeenCalledTimes(1);
     } finally {
       await app.close();
     }

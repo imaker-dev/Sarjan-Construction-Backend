@@ -209,7 +209,7 @@ export interface CriticalFinding {
   itemKey: string;
   answer: AnswerValue;
   severity: 'CRITICAL';
-  holdEffect: 'ON_FAIL' | 'ON_ATTENTION';
+  holdEffect: 'ON_FAIL' | 'ON_ATTENTION' | 'SAFETY_HOLD';
 }
 
 /** Critical protective triggers in a full answer set. A finding exists when
@@ -223,12 +223,12 @@ export function criticalFindings(
     if (item.severity !== 'CRITICAL') continue;
     const a = answers[item.key];
     if (a === undefined) continue;
-    if (item.holdEffect === 'ON_FAIL' && a.answer === 'FAIL') {
+    if ((item.holdEffect === 'ON_FAIL' || (item.holdEffect as string) === 'SAFETY_HOLD') && a.answer === 'FAIL') {
       out.push({
         itemKey: item.key,
         answer: a.answer,
         severity: 'CRITICAL',
-        holdEffect: 'ON_FAIL',
+        holdEffect: item.holdEffect as 'ON_FAIL' | 'SAFETY_HOLD',
       });
     }
     if (item.holdEffect === 'ON_ATTENTION' && a.answer === 'ATTENTION') {

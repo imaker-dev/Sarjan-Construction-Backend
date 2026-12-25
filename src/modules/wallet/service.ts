@@ -1339,6 +1339,7 @@ export class WalletService {
     const amount = money(input.amount, 'amount');
     return this.uow.run(async (repos) => {
       await this.assertFinance(repos, actor, companyId, FINANCE_WALLET_MANAGE, OPS.CREDIT_PROCESS);
+      await repos.tx.$queryRaw`SELECT id FROM "WalletFundingRequest" WHERE id = ${requestId} AND "companyId" = ${companyId} FOR UPDATE`;
       const request = await repos.tx.walletFundingRequest.findFirst({
         where: { id: requestId, companyId },
       });
@@ -1480,6 +1481,14 @@ export class WalletService {
       await this.assertSite(repos, actor, companyId, siteId, OPS.RECEIPT_CONFIRM);
       const chain = await this.siteChain(repos, companyId, siteId);
       await this.assertProjectIncharge(repos, actor, companyId, chain);
+      // Lock in canonical order: WalletFundingRequest -> WalletTransfer -> SiteWallet
+      const transferPeek = await repos.tx.walletTransfer.findFirst({
+        where: { id: transferId, companyId, siteId },
+        select: { id: true, requestId: true },
+      });
+      if (transferPeek === null) throw new OrgEntityNotFoundError('WALLET_TRANSFER');
+      await repos.tx.$queryRaw`SELECT id FROM "WalletFundingRequest" WHERE id = ${transferPeek.requestId} AND "companyId" = ${companyId} FOR UPDATE`;
+      await repos.tx.$queryRaw`SELECT id FROM "WalletTransfer" WHERE id = ${transferId} AND "companyId" = ${companyId} FOR UPDATE`;
       const transfer = await repos.tx.walletTransfer.findFirst({
         where: { id: transferId, companyId, siteId },
       });
@@ -1557,8 +1566,8 @@ export class WalletService {
       }
       const newConfirmed = new Decimal(request.confirmedAmount).add(received);
       const newStatus = newConfirmed.gte(request.approvedAmount) ? 'FUNDED' : 'PARTIALLY_FUNDED';
-      const updatedTransfer = await repos.tx.walletTransfer.update({
-        where: { id: transfer.id, companyId },
+      const claimed = await repos.tx.walletTransfer.updateMany({
+        where: { id: transfer.id, companyId, status: 'RECORDED', version: transfer.version },
         data: {
           confirmedAmount: received,
           confirmedByPrincipalId: actor.actorId,
@@ -1574,6 +1583,12 @@ export class WalletService {
             : {}),
           version: { increment: 1 },
         },
+      });
+      if (claimed.count === 0) {
+        throw new InvalidStatusTransitionError('WALLET_TRANSFER', transfer.status, 'confirm');
+      }
+      const updatedTransfer = await repos.tx.walletTransfer.findFirstOrThrow({
+        where: { id: transfer.id, companyId },
       });
       await repos.tx.walletFundingRequest.update({
         where: { id: request.id, companyId },
@@ -1765,6 +1780,7 @@ export class WalletService {
     const newAmount = money(input.approvedAmount, 'approvedAmount');
     return this.uow.run(async (repos) => {
       await this.assertFinance(repos, actor, companyId, FINANCE_WALLET_MANAGE, OPS.FUNDING_REVIEW);
+      await repos.tx.$queryRaw`SELECT id FROM "WalletFundingRequest" WHERE id = ${requestId} AND "companyId" = ${companyId} FOR UPDATE`;
       const request = await repos.tx.walletFundingRequest.findFirst({
         where: { id: requestId, companyId },
       });
@@ -1856,6 +1872,13 @@ export class WalletService {
   ) {
     return this.uow.run(async (repos) => {
       await this.assertFinance(repos, actor, companyId, FINANCE_WALLET_MANAGE, OPS.CREDIT_PROCESS);
+      const transferPeek = await repos.tx.walletTransfer.findFirst({
+        where: { id: transferId, companyId },
+        select: { id: true, requestId: true },
+      });
+      if (transferPeek === null) throw new OrgEntityNotFoundError('WALLET_TRANSFER');
+      await repos.tx.$queryRaw`SELECT id FROM "WalletFundingRequest" WHERE id = ${transferPeek.requestId} AND "companyId" = ${companyId} FOR UPDATE`;
+      await repos.tx.$queryRaw`SELECT id FROM "WalletTransfer" WHERE id = ${transferId} AND "companyId" = ${companyId} FOR UPDATE`;
       const transfer = await repos.tx.walletTransfer.findFirst({
         where: { id: transferId, companyId },
       });
@@ -1870,13 +1893,24 @@ export class WalletService {
         where: { id: transfer.requestId, companyId },
       });
       const chain = await this.siteChain(repos, companyId, transfer.siteId);
-      const updated = await repos.tx.walletTransfer.update({
-        where: { id: transfer.id, companyId },
+      const claimedCancel = await repos.tx.walletTransfer.updateMany({
+        where: {
+          id: transfer.id,
+          companyId,
+          status: 'RECORDED',
+          version: input.expectedVersion,
+        },
         data: {
           status: 'CLOSED',
           disputeResolution: `CANCELLED: ${input.reason}`,
           version: { increment: 1 },
         },
+      });
+      if (claimedCancel.count === 0) {
+        throw new VersionConflictError('WALLET_TRANSFER');
+      }
+      const updated = await repos.tx.walletTransfer.findFirstOrThrow({
+        where: { id: transfer.id, companyId },
       });
       await repos.audit.record(
         auditEntry(actor, {

@@ -1,0 +1,45 @@
+-- Mark key machinery review, verification, clearance, and category-config
+-- operations as leadershipInheritable so PROJECT_INCHARGE (PI) and
+-- PROJECT_DIRECTOR (PD) inherit them on MACHINERY-category departments,
+-- and backfill them onto all existing MACHINERY departments.
+
+UPDATE "OperationCatalogueEntry"
+SET "leadershipInheritable" = TRUE
+WHERE "key" IN (
+  'MACHINERY_DOCUMENT_VERIFY',
+  'MACHINERY_REGISTRATION_ACCEPT',
+  'MACHINERY_INSPECTION_APPROVE',
+  'MACHINERY_INSPECTION_REJECT',
+  'MACHINERY_SAFETY_HOLD_RELEASE',
+  'MACHINERY_RETURN_TO_SERVICE_AUTHORIZE',
+  'MACHINERY_EXTERNAL_EXAM_RECORD',
+  'MACHINERY_EXTERNAL_EXAM_VERIFY',
+  'MACHINERY_PLACEMENT_RECORD',
+  'MACHINERY_CHECKLIST_CRITICAL_OVERRIDE_REVIEW',
+  'MACHINERY_QR_REVOKE',
+  'MACHINERY_ASSET_RETIRE',
+  'MACHINERY_CATEGORY_CONFIGURE'
+);
+
+INSERT INTO "DepartmentOperation" ("id", "companyId", "departmentId", "operationKey")
+SELECT gen_random_uuid(), d."companyId", d."id", o."key"
+FROM "Department" d
+JOIN "OperationCatalogueEntry" o
+  ON o."key" IN (
+    'MACHINERY_DOCUMENT_VERIFY',
+    'MACHINERY_REGISTRATION_ACCEPT',
+    'MACHINERY_INSPECTION_APPROVE',
+    'MACHINERY_INSPECTION_REJECT',
+    'MACHINERY_SAFETY_HOLD_RELEASE',
+    'MACHINERY_RETURN_TO_SERVICE_AUTHORIZE',
+    'MACHINERY_EXTERNAL_EXAM_RECORD',
+    'MACHINERY_EXTERNAL_EXAM_VERIFY',
+    'MACHINERY_PLACEMENT_RECORD',
+    'MACHINERY_CHECKLIST_CRITICAL_OVERRIDE_REVIEW',
+    'MACHINERY_QR_REVOKE',
+    'MACHINERY_ASSET_RETIRE',
+    'MACHINERY_CATEGORY_CONFIGURE'
+  )
+ AND d."scopeType" = ANY(o."appliesTo")
+WHERE d."category" = 'MACHINERY'
+ON CONFLICT ("companyId", "departmentId", "operationKey") DO NOTHING;

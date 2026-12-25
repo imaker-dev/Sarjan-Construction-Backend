@@ -78,8 +78,25 @@ export class MachineCompetencyService {
     private readonly prisma: PrismaClient,
     private readonly authorizer: {
       assertPermission: (principalId: string, key: string, target: ScopeTarget) => Promise<void>;
+      assertAnyScopePermission?: (
+        principalId: string,
+        key: string,
+        companyId: string,
+      ) => Promise<void>;
     },
   ) {}
+
+  private async assertConfigureAuthority(actorId: string, companyId: string): Promise<void> {
+    if (typeof this.authorizer.assertAnyScopePermission === 'function') {
+      await this.authorizer.assertAnyScopePermission(actorId, PERM_CATEGORY_CONFIGURE, companyId);
+      return;
+    }
+    await this.authorizer.assertPermission(
+      actorId,
+      PERM_CATEGORY_CONFIGURE,
+      COMPANY_TARGET(companyId),
+    );
+  }
 
   private tx<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
     return this.prisma.$transaction((tx) => fn(tx as Tx));
@@ -344,11 +361,7 @@ export class MachineCompetencyService {
   ) {
     // Company-scope machinery configuration authority — applicability
     // governance is control-plane, never self-service.
-    await this.authorizer.assertPermission(
-      actor.actorId,
-      PERM_CATEGORY_CONFIGURE,
-      COMPANY_TARGET(companyId),
-    );
+    await this.assertConfigureAuthority(actor.actorId, companyId);
     if (!(COMPETENCY_LEVELS as readonly string[]).includes(input.competency)) {
       fail('competency', `must be one of ${COMPETENCY_LEVELS.join(', ')}`);
     }
@@ -445,11 +458,7 @@ export class MachineCompetencyService {
     id: string,
     input: { decision: 'APPROVED' | 'REJECTED'; reason: string; expectedVersion: number },
   ) {
-    await this.authorizer.assertPermission(
-      actor.actorId,
-      PERM_CATEGORY_CONFIGURE,
-      COMPANY_TARGET(companyId),
-    );
+    await this.assertConfigureAuthority(actor.actorId, companyId);
     if (typeof input.reason !== 'string' || input.reason.trim().length < 10) {
       fail('reason', 'at least 10 characters — the evaluation reason is part of the record');
     }
@@ -527,11 +536,7 @@ export class MachineCompetencyService {
     id: string,
     input: { reason: string; expectedVersion: number },
   ) {
-    await this.authorizer.assertPermission(
-      actor.actorId,
-      PERM_CATEGORY_CONFIGURE,
-      COMPANY_TARGET(companyId),
-    );
+    await this.assertConfigureAuthority(actor.actorId, companyId);
     if (typeof input.reason !== 'string' || input.reason.trim().length < 10) {
       fail('reason', 'at least 10 characters — revocation is audited with its justification');
     }
@@ -571,11 +576,7 @@ export class MachineCompetencyService {
     companyId: string,
     filter: { employeeId?: string; competency?: string; status?: string; limit?: number },
   ) {
-    await this.authorizer.assertPermission(
-      actor.actorId,
-      PERM_CATEGORY_CONFIGURE,
-      COMPANY_TARGET(companyId),
-    );
+    await this.assertConfigureAuthority(actor.actorId, companyId);
     return this.prisma.machineCompetencyApplicability.findMany({
       where: {
         companyId,

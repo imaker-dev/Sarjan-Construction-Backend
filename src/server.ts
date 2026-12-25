@@ -24,6 +24,13 @@ async function main() {
 
   process.on('SIGTERM', () => void shutdown('SIGTERM'));
   process.on('SIGINT', () => void shutdown('SIGINT'));
+  process.on('unhandledRejection', (reason) => {
+    app.log.error({ err: reason }, 'unhandled promise rejection');
+  });
+  process.on('uncaughtException', (err) => {
+    app.log.fatal({ err }, 'uncaught exception — shutting down');
+    void shutdown('uncaughtException');
+  });
 
   try {
     await app.listen({ host: HOST, port: PORT });

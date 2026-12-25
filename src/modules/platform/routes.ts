@@ -284,7 +284,7 @@ export function platformRoutes(
       '/platform/companies/:companyId/impersonate',
       {
         schema: { params: CompanyParams, response: { 200: ImpersonateResponse } },
-        preHandler: guard('PLATFORM_COMPANY_READ'),
+        preHandler: guard('PLATFORM_COMPANY_CREATE'),
       },
       async (req) => {
         const { companyId } = req.params as { companyId: string };

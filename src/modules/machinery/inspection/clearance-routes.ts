@@ -227,6 +227,9 @@ const RtsRequestBody = Type.Object(
 
 export function machineClearanceRoutes(service: MachineClearanceService) {
   return async function routes(app: FastifyInstance): Promise<void> {
+    app.addHook('preHandler', app.authenticate);
+    app.addHook('preHandler', app.tenantCompanyGuard);
+
     // ---------------------------------------------------------------
     // Examination requirements — company examination policy configuration
     // ---------------------------------------------------------------

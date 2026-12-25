@@ -21,12 +21,28 @@ import type { ChecklistItem } from './types.js';
  * record is an auditable company decision, nothing more.
  */
 
-const SEVERITY_RANK: Record<string, number> = { ADVISORY: 0, MINOR: 1, MAJOR: 2, CRITICAL: 3 };
-const HOLD_RANK: Record<string, number> = { NONE: 0, ON_ATTENTION: 1, ON_FAIL: 2 };
+const SEVERITY_RANK: Record<string, number> = {
+  INFO: 0,
+  ADVISORY: 0,
+  LOW: 1,
+  MINOR: 1,
+  MEDIUM: 2,
+  MAJOR: 2,
+  HIGH: 3,
+  CRITICAL: 3,
+};
+const HOLD_RANK: Record<string, number> = {
+  NONE: 0,
+  ON_ATTENTION: 1,
+  ON_FAIL: 2,
+  SAFETY_HOLD: 3,
+};
 const COMPETENCY_RANK: Record<string, number> = {
   OPERATOR: 0,
   TRAINED_INSPECTOR: 1,
+  MACHINE_SUPERVISOR: 1,
   COMPETENT_PERSON: 2,
+  COMPETENT_PERSON_EXTERNAL: 2,
   MANUFACTURER_TECHNICIAN: 3,
 };
 

@@ -24,6 +24,7 @@ import type { Prisma, PrismaClient } from '@prisma/client';
 import { createHash } from 'node:crypto';
 import type { ActorContext } from '../../organization/types.js';
 import { auditEntry } from '../../organization/service.js';
+import { ForbiddenError } from '../../../common/errors/app-error.js';
 import type { ScopeTarget } from '../../access-control/service.js';
 import {
   MachineryConflictError,
@@ -230,11 +231,7 @@ export class MachineClearanceService {
       defaultValidityMonths?: number | undefined;
     },
   ) {
-    await this.authorizer.assertPermission(
-      actor.actorId,
-      PERM_MACHINE_MANAGE,
-      companyTarget(companyId),
-    );
+    await this.assertAnyScope(actor.actorId, PERM_MACHINE_MANAGE, companyId);
     if (input.examinationType.trim().length < 2) {
       fail('examinationType', 'examination type key is mandatory');
     }
@@ -283,12 +280,25 @@ export class MachineClearanceService {
     return { requirement, idempotent: false };
   }
 
+  private async assertAnyScope(principalId: string, key: string, companyId: string): Promise<void> {
+    if (typeof this.authorizer.resolveReadableScopes === 'function') {
+      const scopes = await this.authorizer.resolveReadableScopes(principalId, key, companyId);
+      if (
+        scopes !== null &&
+        (scopes.companyWide ||
+          scopes.headOfficeIds.length > 0 ||
+          scopes.projectIds.length > 0 ||
+          scopes.siteIds.length > 0)
+      ) {
+        return;
+      }
+      throw new ForbiddenError('ACCESS_DENIED', 'Insufficient permission for this scope');
+    }
+    await this.authorizer.assertPermission(principalId, key, companyTarget(companyId));
+  }
+
   async listExaminationRequirements(actor: ActorContext, companyId: string) {
-    await this.authorizer.assertPermission(
-      actor.actorId,
-      PERM_MACHINE_READ,
-      companyTarget(companyId),
-    );
+    await this.assertAnyScope(actor.actorId, PERM_MACHINE_READ, companyId);
     const requirements = await this.prisma.machineExaminationRequirement.findMany({
       where: { companyId },
       orderBy: [{ examinationType: 'asc' }, { id: 'asc' }],
@@ -304,11 +314,7 @@ export class MachineClearanceService {
     companyId: string,
     requirementId: string,
   ) {
-    await this.authorizer.assertPermission(
-      actor.actorId,
-      PERM_MACHINE_MANAGE,
-      companyTarget(companyId),
-    );
+    await this.assertAnyScope(actor.actorId, PERM_MACHINE_MANAGE, companyId);
     const updated = await this.prisma.machineExaminationRequirement.updateMany({
       where: { id: requirementId, companyId, status: 'ACTIVE' },
       data: { status: 'RETIRED' },

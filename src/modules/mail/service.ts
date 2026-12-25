@@ -26,6 +26,14 @@ export function resolveDefaultMailConfig(): MailConfig {
 
 export const DEFAULT_MAIL_CONFIG: MailConfig = resolveDefaultMailConfig();
 
+const escapeHtml = (value: string): string =>
+  value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+
 export class MailService {
   private readonly config: MailConfig;
   private transporter: Transporter | null = null;
@@ -50,16 +58,22 @@ export class MailService {
         ? '103.180.163.66'
         : this.config.smtpHost;
 
+    const rejectUnauthorized =
+      process.env.SMTP_TLS_REJECT_UNAUTHORIZED === 'false' ? false : true;
+
     this.transporter = nodemailer.createTransport({
       host,
       port: this.config.smtpPort,
       secure: this.config.smtpSecure,
+      connectionTimeout: 10_000,
+      greetingTimeout: 10_000,
+      socketTimeout: 15_000,
       auth: {
         user: this.config.smtpUser,
         pass: this.config.smtpPass,
       },
       tls: {
-        rejectUnauthorized: false,
+        rejectUnauthorized,
         servername: 'imaker.in',
       },
     });
@@ -125,25 +139,29 @@ export class MailService {
     // No fabricated fallback URL — when the deployment has no trusted
     // frontend origin, the email shows only the code (manual claim entry).
     const claimUrl = options.claimUrl;
+    const safeCompany = escapeHtml(options.companyName);
+    const safeEmployee = escapeHtml(options.employeeName);
+    const safeClaimCode = escapeHtml(options.claimCode);
+    const safeClaimUrl = claimUrl !== undefined ? escapeHtml(claimUrl) : undefined;
     const html = `
       <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 24px; border: 1px solid #e0e0e0; border-radius: 8px;">
         <div style="text-align: center; margin-bottom: 24px;">
           <h2 style="color: #1e3a8a; margin: 0;">Sarjan Construction ERP</h2>
-          <p style="color: #64748b; margin-top: 4px;">Welcome to ${options.companyName}</p>
+          <p style="color: #64748b; margin-top: 4px;">Welcome to ${safeCompany}</p>
         </div>
         <div style="background-color: #f8fafc; padding: 20px; border-radius: 6px; margin-bottom: 20px;">
-          <p style="margin-top: 0;">Hello <strong>${options.employeeName}</strong>,</p>
-          <p>You have been invited to join <strong>${options.companyName}</strong> on the Sarjan Construction ERP platform.</p>
+          <p style="margin-top: 0;">Hello <strong>${safeEmployee}</strong>,</p>
+          <p>You have been invited to join <strong>${safeCompany}</strong> on the Sarjan Construction ERP platform.</p>
           <p>To set up your account and password, please use the secure claim code below:</p>
           <div style="text-align: center; margin: 24px 0;">
             <span style="display: inline-block; font-size: 24px; font-weight: bold; letter-spacing: 4px; color: #1e3a8a; background-color: #e2e8f0; padding: 12px 24px; border-radius: 6px;">
-              ${options.claimCode}
+              ${safeClaimCode}
             </span>
           </div>
           ${
-            claimUrl !== undefined
+            safeClaimUrl !== undefined
               ? `<p style="text-align: center; margin-top: 16px;">
-            <a href="${claimUrl}" style="background-color: #2563eb; color: #ffffff; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-weight: bold; display: inline-block;">
+            <a href="${safeClaimUrl}" style="background-color: #2563eb; color: #ffffff; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-weight: bold; display: inline-block;">
               Claim Your Account
             </a>
           </p>`
@@ -172,23 +190,30 @@ export class MailService {
   async sendLeaveStatusNotification(options: LeaveStatusMailOptions): Promise<SendMailResult> {
     const isApproved = options.status === 'APPROVED';
     const statusColor = isApproved ? '#16a34a' : '#dc2626';
+    const safeEmployee = escapeHtml(options.employeeName);
+    const safeLeaveType = escapeHtml(options.leaveType);
+    const safeStatus = escapeHtml(options.status);
+    const safeStart = escapeHtml(options.startDate);
+    const safeEnd = escapeHtml(options.endDate);
+    const safeReviewer = options.reviewerName ? escapeHtml(options.reviewerName) : '';
+    const safeReason = options.rejectionReason ? escapeHtml(options.rejectionReason) : '';
 
     const html = `
       <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 24px; border: 1px solid #e0e0e0; border-radius: 8px;">
         <h2 style="color: #1e3a8a; margin-top: 0;">Leave Request Update</h2>
-        <p>Hello <strong>${options.employeeName}</strong>,</p>
-        <p>Your leave request for <strong>${options.leaveType}</strong> has been updated:</p>
+        <p>Hello <strong>${safeEmployee}</strong>,</p>
+        <p>Your leave request for <strong>${safeLeaveType}</strong> has been updated:</p>
         <table style="width: 100%; border-collapse: collapse; margin: 16px 0;">
           <tr>
             <td style="padding: 8px; border-bottom: 1px solid #e2e8f0; color: #64748b;">Status:</td>
-            <td style="padding: 8px; border-bottom: 1px solid #e2e8f0; font-weight: bold; color: ${statusColor};">${options.status}</td>
+            <td style="padding: 8px; border-bottom: 1px solid #e2e8f0; font-weight: bold; color: ${statusColor};">${safeStatus}</td>
           </tr>
           <tr>
             <td style="padding: 8px; border-bottom: 1px solid #e2e8f0; color: #64748b;">Duration:</td>
-            <td style="padding: 8px; border-bottom: 1px solid #e2e8f0;">${options.startDate} to ${options.endDate} (${options.totalDays} day${options.totalDays > 1 ? 's' : ''})</td>
+            <td style="padding: 8px; border-bottom: 1px solid #e2e8f0;">${safeStart} to ${safeEnd} (${options.totalDays} day${options.totalDays > 1 ? 's' : ''})</td>
           </tr>
-          ${options.reviewerName ? `<tr><td style="padding: 8px; border-bottom: 1px solid #e2e8f0; color: #64748b;">Reviewed By:</td><td style="padding: 8px; border-bottom: 1px solid #e2e8f0;">${options.reviewerName}</td></tr>` : ''}
-          ${options.rejectionReason ? `<tr><td style="padding: 8px; border-bottom: 1px solid #e2e8f0; color: #64748b;">Reason:</td><td style="padding: 8px; border-bottom: 1px solid #e2e8f0; color: #dc2626;">${options.rejectionReason}</td></tr>` : ''}
+          ${safeReviewer ? `<tr><td style="padding: 8px; border-bottom: 1px solid #e2e8f0; color: #64748b;">Reviewed By:</td><td style="padding: 8px; border-bottom: 1px solid #e2e8f0;">${safeReviewer}</td></tr>` : ''}
+          ${safeReason ? `<tr><td style="padding: 8px; border-bottom: 1px solid #e2e8f0; color: #64748b;">Reason:</td><td style="padding: 8px; border-bottom: 1px solid #e2e8f0; color: #dc2626;">${safeReason}</td></tr>` : ''}
         </table>
         <p style="font-size: 13px; color: #94a3b8; margin-top: 24px;">
           Sarjan Construction ERP — Attendance & Leave Management

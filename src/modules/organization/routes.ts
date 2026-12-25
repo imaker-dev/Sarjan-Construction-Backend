@@ -697,6 +697,7 @@ export function organizationRoutes(
           if (typeof q?.sig === 'string' && q.sig.length > 0) return;
           await app.authenticate(req);
           await app.tenantCompanyGuard(req);
+          await app.requirePermission('ORG_COMPANY_READ', atCompany)(req);
         },
       },
       async (req, reply) => {

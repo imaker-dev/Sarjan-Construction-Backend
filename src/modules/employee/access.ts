@@ -813,8 +813,20 @@ export class EmployeeAccessService {
     return this.prisma.$transaction(async (tx) => {
       const existing = await tx.roleAssignment.findFirst({
         where: { id: assignmentId, companyId, revokedAt: null },
+        include: { role: { select: { key: true } } },
       });
       if (!existing) throw new OrgEntityNotFoundError('ROLE_ASSIGNMENT');
+      if (existing.role.key === 'COMPANY_OWNER') {
+        const activeOwners = await tx.roleAssignment.count({
+          where: { companyId, revokedAt: null, role: { key: 'COMPANY_OWNER' } },
+        });
+        if (activeOwners <= 1) {
+          throw new OrgValidationError(
+            'assignmentId',
+            'Cannot revoke the last active COMPANY_OWNER role assignment',
+          );
+        }
+      }
       await tx.roleAssignment.update({
         where: { id: assignmentId },
         data: { revokedAt: new Date() },
@@ -824,8 +836,7 @@ export class EmployeeAccessService {
           action: 'ROLE_ASSIGNMENT_REVOKED',
           entityType: 'ROLE_ASSIGNMENT',
           entityId: assignmentId,
-
-          // Phase 1 route wiring is in employee/routes.ts — service methods above.
+          companyId,
         }) as never,
       });
       if (this.cache && existing.principalId) {

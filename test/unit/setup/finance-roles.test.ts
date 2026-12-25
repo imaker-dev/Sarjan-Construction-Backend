@@ -148,6 +148,10 @@ describe('Safety reviewer template', () => {
         'SAFETY_RECORD_CREATE',
         'SAFETY_RECORD_READ',
         'SAFETY_RECORD_REVIEW',
+        'MACHINERY_MACHINE_READ',
+        'MACHINERY_PROVIDER_READ',
+        'MACHINERY_MACHINE_MANAGE',
+        'MACHINERY_MACHINE_REVIEW',
       ]),
     );
   });

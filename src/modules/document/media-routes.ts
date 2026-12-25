@@ -7,6 +7,7 @@ import {
 } from '../../common/errors/app-error.js';
 import type { ActorContext } from '../organization/types.js';
 import type { DocumentService } from './service.js';
+import { ALLOWED_CONTENT_TYPES, type SniffedType } from './sniff.js';
 import type { DocumentScope } from './types.js';
 import {
   buildSignedLabourDocumentUrl,
@@ -14,12 +15,6 @@ import {
 } from '../labour/photo-url.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const ALLOWED_IMAGE_MIME = new Set([
-  'image/jpeg',
-  'image/png',
-  'image/webp',
-  'image/gif',
-]);
 const MEDIA_URL_TTL_SECONDS = 7 * 24 * 60 * 60; // 7 days
 
 const IdParams = Type.Object({ id: Type.String({ format: 'uuid' }) });
@@ -68,7 +63,7 @@ export function mediaRoutes(deps: MediaRoutesDeps) {
       {
         schema: {
           tags: ['Media'],
-          summary: 'Upload any image and receive a direct signed URL + reusable documentId',
+          summary: 'Upload an image or PDF and receive a direct signed URL + reusable documentId',
           querystring: UploadQuery,
         },
         preHandler: [app.authenticate, app.tenantCompanyGuard],
@@ -81,17 +76,22 @@ export function mediaRoutes(deps: MediaRoutesDeps) {
         if (!req.isMultipart()) {
           throw new DomainValidationError(
             'MULTIPART_REQUIRED',
-            'multipart/form-data required for image upload',
+            'multipart/form-data required for media upload',
           );
         }
         const part = await req.file();
         if (!part) {
           throw new DomainValidationError('FILE_REQUIRED', 'file is required');
         }
-        if (part.mimetype && !ALLOWED_IMAGE_MIME.has(part.mimetype.toLowerCase())) {
+        const declaredMime = part.mimetype?.toLowerCase();
+        if (
+          declaredMime &&
+          declaredMime !== 'application/octet-stream' &&
+          !ALLOWED_CONTENT_TYPES.has(declaredMime as SniffedType)
+        ) {
           throw new DomainValidationError(
-            'INVALID_IMAGE_TYPE',
-            'Only image files (JPEG, PNG, WEBP, GIF) are allowed',
+            'INVALID_MEDIA_TYPE',
+            'Only image files (JPEG, PNG, WEBP, GIF) and PDF are allowed',
           );
         }
         const buffer = await part.toBuffer();
@@ -121,10 +121,13 @@ export function mediaRoutes(deps: MediaRoutesDeps) {
           autoApprove: true,
         });
 
-        if (doc.contentType === null || !ALLOWED_IMAGE_MIME.has(doc.contentType.toLowerCase())) {
+        if (
+          doc.contentType === null ||
+          !ALLOWED_CONTENT_TYPES.has(doc.contentType.toLowerCase() as SniffedType)
+        ) {
           throw new DomainValidationError(
-            'INVALID_IMAGE_TYPE',
-            'Uploaded file content is not a supported image',
+            'INVALID_MEDIA_TYPE',
+            'Uploaded file content is not a supported image or PDF',
           );
         }
 
@@ -154,7 +157,7 @@ export function mediaRoutes(deps: MediaRoutesDeps) {
       {
         schema: {
           tags: ['Media'],
-          summary: 'Stream an uploaded image via signed URL or Bearer token',
+          summary: 'Stream an uploaded media file via signed URL or Bearer token',
           params: IdParams,
           querystring: MediaGetQuery,
         },

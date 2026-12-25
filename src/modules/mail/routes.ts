@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { Type } from '@sinclair/typebox';
+import { ForbiddenError } from '../../common/errors/app-error.js';
 import type { MailService } from './service.js';
 
 const SendMailBody = Type.Object({
@@ -17,15 +18,29 @@ const SendMailBody = Type.Object({
 
 export function mailRoutes(mailService: MailService) {
   return async function routes(app: FastifyInstance) {
-    const authGuard = async (req: FastifyRequest) => {
+    const platformAdminGuard = async (req: FastifyRequest) => {
       await app.authenticate(req);
+      const actorId = (req.principal as { actorId?: string } | undefined)?.actorId;
+      if (!actorId) throw new ForbiddenError('PLATFORM_ADMIN_REQUIRED');
+      const assignment = await app.prisma.roleAssignment.findFirst({
+        where: {
+          principalId: actorId,
+          revokedAt: null,
+          company: { isPlatform: true },
+          role: { key: 'PLATFORM_ADMIN' },
+        },
+        select: { id: true },
+      });
+      if (!assignment) {
+        throw new ForbiddenError('Only platform administrators can access global mail endpoints');
+      }
     };
 
     // View active mail server configuration details
     app.get(
       '/mail/config',
       {
-        preHandler: [authGuard],
+        preHandler: [platformAdminGuard],
       },
       async () => {
         return mailService.getConfig();
@@ -36,7 +51,7 @@ export function mailRoutes(mailService: MailService) {
     app.post(
       '/mail/verify',
       {
-        preHandler: [authGuard],
+        preHandler: [platformAdminGuard],
       },
       async () => {
         const connected = await mailService.verifyConnection();
@@ -53,7 +68,7 @@ export function mailRoutes(mailService: MailService) {
     app.post(
       '/mail/send',
       {
-        preHandler: [authGuard],
+        preHandler: [platformAdminGuard],
         schema: {
           body: SendMailBody,
         },

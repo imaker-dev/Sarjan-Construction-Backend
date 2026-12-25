@@ -236,7 +236,17 @@ export function makeDepartmentRepos(tx: Tx): DepartmentRepos {
                   'SAFETY_HAZARD_VIEW',
                   'SAFETY_HAZARD_REVIEW',
                   'SAFETY_HAZARD_CLOSE',
-                  'SAFETY_HAZARD_REOPEN'
+                  'SAFETY_HAZARD_REOPEN',
+                  'MACHINERY_INSPECTION_VIEW',
+                  'MACHINERY_INSPECTION_CONDUCT',
+                  'MACHINERY_INSPECTION_SUBMIT',
+                  'MACHINERY_INSPECTION_REVIEW',
+                  'MACHINERY_INSPECTION_APPROVE',
+                  'MACHINERY_INSPECTION_REJECT',
+                  'MACHINERY_INSPECTION_REPORT_VIEW',
+                  'MACHINERY_DEFECT_REPORT',
+                  'MACHINERY_SAFETY_HOLD_APPLY',
+                  'MACHINERY_SAFETY_HOLD_RELEASE'
                 )
               )
               OR (

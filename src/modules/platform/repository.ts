@@ -152,12 +152,7 @@ export function makePlatformRepos(tx: Tx): PlatformRepos {
           where: { companyId, role: { key: 'COMPANY_OWNER' }, revokedAt: null },
           select: { principalId: true },
         });
-        if (ownerAssignment) return ownerAssignment.principalId;
-        const emp = await tx.employee.findFirst({
-          where: { companyId, status: 'ACTIVE', principalId: { not: null } },
-          select: { principalId: true },
-        });
-        return emp?.principalId ?? null;
+        return ownerAssignment?.principalId ?? null;
       },
     },
     headOffices: {

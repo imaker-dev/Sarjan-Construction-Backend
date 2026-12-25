@@ -290,19 +290,56 @@ export class MachineInspectionService {
     // outlives the department's operational status.
     const assignedDept = await this.prisma.department.findFirst({
       where: { id: assignedDepartmentId, companyId },
-      select: { status: true },
+      select: { status: true, category: true },
     });
     if (assignedDept?.status !== 'ACTIVE') {
       reasons.push('the assigned department is not ACTIVE');
     }
 
-    const ops = await this.effectiveOps(companyId, employeeId, machineDepartmentId);
-    if (!ops.includes(operationKey)) {
+    const hasOp = await this.hasInspectionOpEffective(
+      companyId,
+      employeeId,
+      assignedDepartmentId,
+      machineDepartmentId,
+      operationKey,
+      assignedDept,
+    );
+    if (!hasOp) {
       reasons.push(
         `operation ${operationKey} is not effective at the machine's backing department`,
       );
     }
     return { eligible: reasons.length === 0, reasons, employeeId };
+  }
+
+  /**
+   * True when `operationKey` is effective for `employeeId` at
+   * `machineDepartmentId`, or when `assignedDepartmentId` is an ACTIVE
+   * SAFETY department where `operationKey` is effective for `employeeId`.
+   */
+  private async hasInspectionOpEffective(
+    companyId: string,
+    employeeId: string,
+    assignedDepartmentId: string,
+    machineDepartmentId: string,
+    operationKey: string = OP_INSPECTION_CONDUCT,
+    assignedDeptInfo?: { status: string; category: string } | null,
+  ): Promise<boolean> {
+    const machineOps = await this.effectiveOps(companyId, employeeId, machineDepartmentId);
+    if (machineOps.includes(operationKey)) return true;
+    if (assignedDepartmentId === machineDepartmentId) return false;
+    const dept =
+      assignedDeptInfo !== undefined
+        ? assignedDeptInfo
+        : await this.prisma.department.findFirst({
+            where: { id: assignedDepartmentId, companyId },
+            select: { status: true, category: true },
+          });
+    if (dept?.status === 'ACTIVE' && dept.category === 'SAFETY') {
+      const assignedOps = await this.effectiveOps(companyId, employeeId, assignedDepartmentId);
+      return assignedOps.includes(operationKey);
+    }
+    return false;
   }
 
   private async assertInspectorEligible(
@@ -898,14 +935,30 @@ export class MachineInspectionService {
           summary: machineSummary,
         });
       } else {
-        const members = await tx.departmentMembership.findMany({
-          where: { companyId, departmentId: input.assignedDepartmentId, endedAt: null },
-          select: { employeeId: true },
-        });
+        const [members, assignedDeptInfo] = await Promise.all([
+          tx.departmentMembership.findMany({
+            where: { companyId, departmentId: input.assignedDepartmentId, endedAt: null },
+            select: { employeeId: true },
+          }),
+          tx.department.findFirst({
+            where: { id: input.assignedDepartmentId, companyId },
+            select: { status: true, category: true },
+          }),
+        ]);
         const eligible: string[] = [];
         for (const m of members) {
-          const ops = await this.effectiveOps(companyId, m.employeeId, machine.departmentId);
-          if (ops.includes(OP_INSPECTION_CONDUCT)) eligible.push(m.employeeId);
+          if (
+            await this.hasInspectionOpEffective(
+              companyId,
+              m.employeeId,
+              input.assignedDepartmentId,
+              machine.departmentId,
+              OP_INSPECTION_CONDUCT,
+              assignedDeptInfo,
+            )
+          ) {
+            eligible.push(m.employeeId);
+          }
         }
         const recipients = await this.memberPrincipals(companyId, eligible);
         await this.emitTask(tx, {
@@ -3566,7 +3619,14 @@ export class MachineInspectionService {
     const memberDepts = await this.currentMembershipDeptIds(companyId, employeeId);
     const pairs = new Set<string>();
     if (memberDepts.length === 0 || backingDeptIds.length === 0) return pairs;
-    for (const backing of [...new Set(backingDeptIds)]) {
+    const uniqueBacking = [...new Set(backingDeptIds)];
+    const safetyConductDepts = await this.safetyDeptsWithConduct(companyId, employeeId, memberDepts);
+    for (const performing of safetyConductDepts) {
+      for (const backing of uniqueBacking) {
+        pairs.add(performing + ':' + backing);
+      }
+    }
+    for (const backing of uniqueBacking) {
       const ops = await this.effectiveOps(companyId, employeeId, backing);
       if (ops.includes(OP_INSPECTION_CONDUCT)) {
         for (const performing of memberDepts) {
@@ -3575,6 +3635,23 @@ export class MachineInspectionService {
       }
     }
     return pairs;
+  }
+
+  private async safetyDeptsWithConduct(
+    companyId: string,
+    employeeId: string,
+    memberDeptIds: string[],
+  ): Promise<Set<string>> {
+    const safetyDepts = await this.prisma.department.findMany({
+      where: { id: { in: memberDeptIds }, companyId, status: 'ACTIVE', category: 'SAFETY' },
+      select: { id: true },
+    });
+    const eligible = new Set<string>();
+    for (const d of safetyDepts) {
+      const ops = await this.effectiveOps(companyId, employeeId, d.id);
+      if (ops.includes(OP_INSPECTION_CONDUCT)) eligible.add(d.id);
+    }
+    return eligible;
   }
 
   async listTasks(actor: ActorContext, companyId: string, filter: TaskFilter) {
@@ -3722,6 +3799,11 @@ export class MachineInspectionService {
     }
     const memberDeptIds = await this.currentMembershipDeptIds(companyId, employee.id);
     if (memberDeptIds.length === 0) return { tasks: [], nextCursor: null };
+    const safetyConductDepts = await this.safetyDeptsWithConduct(
+      companyId,
+      employee.id,
+      memberDeptIds,
+    );
     const limit = Math.min(filter.limit ?? 25, 100);
     const SCAN_BATCH = 200;
     const SCAN_BUDGET = 2000;
@@ -3757,7 +3839,12 @@ export class MachineInspectionService {
           batchComplete = false;
           break;
         }
-        if (conductBacking.has(row.departmentId)) visible.push(row);
+        if (
+          conductBacking.has(row.departmentId) ||
+          (row.assignedDepartmentId !== null && safetyConductDepts.has(row.assignedDepartmentId))
+        ) {
+          visible.push(row);
+        }
         lastExamined = row.id;
       }
       // Mid-batch break: lastExamined is the last EXAMINED row — resume
@@ -4237,14 +4324,30 @@ export class MachineInspectionService {
       );
     }
     if (task.assignedDepartmentId === null) return [];
-    const members = await tx.departmentMembership.findMany({
-      where: { companyId, departmentId: task.assignedDepartmentId, endedAt: null },
-      select: { employeeId: true },
-    });
+    const [members, assignedDeptInfo] = await Promise.all([
+      tx.departmentMembership.findMany({
+        where: { companyId, departmentId: task.assignedDepartmentId, endedAt: null },
+        select: { employeeId: true },
+      }),
+      tx.department.findFirst({
+        where: { id: task.assignedDepartmentId, companyId },
+        select: { status: true, category: true },
+      }),
+    ]);
     const eligible: string[] = [];
     for (const m of members) {
-      const ops = await this.effectiveOps(companyId, m.employeeId, task.departmentId);
-      if (ops.includes(OP_INSPECTION_CONDUCT)) eligible.push(m.employeeId);
+      if (
+        await this.hasInspectionOpEffective(
+          companyId,
+          m.employeeId,
+          task.assignedDepartmentId,
+          task.departmentId,
+          OP_INSPECTION_CONDUCT,
+          assignedDeptInfo,
+        )
+      ) {
+        eligible.push(m.employeeId);
+      }
     }
     return this.memberPrincipals(companyId, eligible);
   }
@@ -4536,14 +4639,30 @@ export class MachineInspectionService {
       );
       let recipients = oversight;
       if (assignedDepartmentId !== null) {
-        const members = await tx.departmentMembership.findMany({
-          where: { companyId, departmentId: assignedDepartmentId, endedAt: null },
-          select: { employeeId: true },
-        });
+        const [members, assignedDeptInfo] = await Promise.all([
+          tx.departmentMembership.findMany({
+            where: { companyId, departmentId: assignedDepartmentId, endedAt: null },
+            select: { employeeId: true },
+          }),
+          tx.department.findFirst({
+            where: { id: assignedDepartmentId, companyId },
+            select: { status: true, category: true },
+          }),
+        ]);
         const eligible: string[] = [];
         for (const m of members) {
-          const ops = await this.effectiveOps(companyId, m.employeeId, machine.departmentId);
-          if (ops.includes(OP_INSPECTION_CONDUCT)) eligible.push(m.employeeId);
+          if (
+            await this.hasInspectionOpEffective(
+              companyId,
+              m.employeeId,
+              assignedDepartmentId,
+              machine.departmentId,
+              OP_INSPECTION_CONDUCT,
+              assignedDeptInfo,
+            )
+          ) {
+            eligible.push(m.employeeId);
+          }
         }
         recipients = [
           ...new Set([...oversight, ...(await this.memberPrincipals(companyId, eligible))]),

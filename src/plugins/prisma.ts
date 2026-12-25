@@ -27,6 +27,9 @@ export default fp(
       ...POOL_CONFIG,
       connectionString: app.config.DATABASE_URL,
     });
+    pool.on('error', (err) => {
+      app.log.error({ err }, 'unexpected idle postgres client error');
+    });
     const prisma = new PrismaClient({ adapter: new PrismaPg(pool) });
 
     app.decorate('prisma', prisma);

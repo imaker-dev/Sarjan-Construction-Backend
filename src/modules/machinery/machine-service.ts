@@ -604,9 +604,14 @@ export class MachineService {
     if (specifications === undefined) return;
     const declared = new Map<string, { type: string; options?: unknown }>();
     for (const field of descriptor.fields ?? []) {
-      const f = field as { key?: string; type?: string; options?: unknown };
+      const f = field as {
+        key?: string;
+        type?: string;
+        options?: unknown;
+        constraints?: { options?: unknown };
+      };
       if (typeof f.key === 'string' && typeof f.type === 'string') {
-        declared.set(f.key, { type: f.type, options: f.options });
+        declared.set(f.key, { type: f.type, options: f.options ?? f.constraints?.options });
       }
     }
     for (const [key, value] of Object.entries(specifications)) {
