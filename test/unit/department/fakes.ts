@@ -29,6 +29,13 @@ export interface DeptStore {
   memberships: DepartmentMembership[];
   /** Departments that had the default operation set seeded at create. */
   seededOperations: { departmentId: string; scopeType: string; category?: string }[];
+  /** Department-operation grants — requester placement checks read these. */
+  departmentOperations: {
+    companyId: string;
+    departmentId: string;
+    operationKey: string;
+    status: string;
+  }[];
 }
 
 export function emptyDeptStore(): DeptStore {
@@ -41,6 +48,7 @@ export function emptyDeptStore(): DeptStore {
     auditLog: [],
     memberships: [],
     seededOperations: [],
+    departmentOperations: [],
   };
 }
 

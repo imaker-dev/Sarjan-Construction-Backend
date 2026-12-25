@@ -11,6 +11,8 @@ import {
   MACHINERY_OPERATION_BUNDLE_V4,
   MACHINERY_OPERATION_BUNDLE_V5,
   MACHINERY_BUNDLE_V5_ADDITIONS,
+  MACHINERY_OPERATION_BUNDLE_V6,
+  MACHINERY_BUNDLE_V6_ADDITIONS,
   MACHINERY_BUNDLE_CURRENT_KEY_SET,
   MACHINERY_BUNDLE_VERSION,
   MACHINERY_BUNDLE_CURRENT_VERSION,
@@ -132,7 +134,6 @@ describe('Machinery bundle integrity', () => {
   });
 
   it('bundle V5 adds exactly the two machine-health B3 examination keys, preserving V4 immutably', () => {
-    expect(MACHINERY_BUNDLE_CURRENT_VERSION).toBe(5);
     expect(MACHINERY_OPERATION_BUNDLE_V5).toHaveLength(289);
     expect(new Set(MACHINERY_OPERATION_BUNDLE_V5).size).toBe(289);
     // V4 is never mutated — the first 287 keys are exactly the V4 bundle in order.
@@ -143,7 +144,7 @@ describe('Machinery bundle integrity', () => {
       'MACHINERY_EXTERNAL_EXAM_RECORD',
       'MACHINERY_EXTERNAL_EXAM_VERIFY',
     ]);
-    expect(MACHINERY_OPERATION_BUNDLE_CURRENT).toBe(MACHINERY_OPERATION_BUNDLE_V5);
+    // CURRENT advanced to V6 with booking M1 — the V5 bundle itself is immutable.
     for (const key of MACHINERY_BUNDLE_V5_ADDITIONS) {
       expect(MACHINERY_BUNDLE_CURRENT_KEY_SET.has(key)).toBe(true);
     }
@@ -160,6 +161,35 @@ describe('Machinery bundle integrity', () => {
     expect(MACHINERY_BUNDLE_V5_ADDITIONS).not.toContain('MACHINERY_RETURN_TO_SERVICE_AUTHORIZE');
     expect(MACHINERY_BUNDLE_CURRENT_KEY_SET.has('MACHINERY_RETURN_TO_SERVICE_AUTHORIZE')).toBe(true);
     expect(MACHINERY_BUNDLE_CURRENT_KEY_SET.has('MACHINERY_SAFETY_HOLD_RELEASE')).toBe(true);
+  });
+
+  it('bundle V6 adds exactly the two booking request hold/resume keys, preserving V5 immutably', () => {
+    expect(MACHINERY_BUNDLE_CURRENT_VERSION).toBe(6);
+    expect(MACHINERY_OPERATION_BUNDLE_V6).toHaveLength(291);
+    expect(new Set(MACHINERY_OPERATION_BUNDLE_V6).size).toBe(291);
+    // V5 is never mutated — the first 289 keys are exactly the V5 bundle in order.
+    expect([...MACHINERY_OPERATION_BUNDLE_V6].slice(0, 289)).toEqual([
+      ...MACHINERY_OPERATION_BUNDLE_V5,
+    ]);
+    expect(MACHINERY_BUNDLE_V6_ADDITIONS).toEqual([
+      'MACHINERY_REQUEST_HOLD',
+      'MACHINERY_REQUEST_RESUME',
+    ]);
+    expect(MACHINERY_OPERATION_BUNDLE_CURRENT).toBe(MACHINERY_OPERATION_BUNDLE_V6);
+    for (const key of MACHINERY_BUNDLE_V6_ADDITIONS) {
+      expect(MACHINERY_BUNDLE_CURRENT_KEY_SET.has(key)).toBe(true);
+    }
+    // catalogue rows exist in the booking M1 migration; both are blocking
+    // decisions and stay non-leadership-inheritable (REJECT precedent).
+    const sql = readFileSync(
+      'prisma/migrations/20270225000000_machine_booking_m1/migration.sql',
+      'utf8',
+    );
+    for (const key of MACHINERY_BUNDLE_V6_ADDITIONS) {
+      expect(sql).toContain(key);
+      const row = sql.split(/\r?\n/).find((l) => l.includes(`'${key}'`)) ?? '';
+      expect(row.trimEnd().endsWith('FALSE)')).toBe(true);
+    }
   });
 
   it('the machine-onboarding migration seeds the three V2 keys with reviewed inheritance', () => {

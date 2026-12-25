@@ -27,7 +27,12 @@ import type {
   TeamScopeRef,
 } from './repository.js';
 import type { ScopeTarget } from '../access-control/service.js';
-import { FINANCE_ROLE_KEYS, MACHINERY_ROLE_KEYS, SAFETY_ROLE_KEYS } from '../setup/role-templates.js';
+import {
+  FINANCE_ROLE_KEYS,
+  MACHINERY_REQUESTER_ROLE_KEY,
+  MACHINERY_ROLE_KEYS,
+  SAFETY_ROLE_KEYS,
+} from '../setup/role-templates.js';
 
 export const EMPLOYEE_READ = 'EMPLOYEE_READ';
 export const EMPLOYEE_MANAGE = 'EMPLOYEE_MANAGE';
@@ -1247,13 +1252,14 @@ export class EmployeeService {
         }),
       );
       if (employee.principalId !== null) {
-        const autoRole = await employees.ensurePlacementRolesForDept?.(
-          companyId,
-          employee.principalId,
-          dept,
-          actor.actorId,
-        );
-        if (autoRole) {
+        const autoRoles =
+          (await employees.ensurePlacementRolesForDept?.(
+            companyId,
+            employee.principalId,
+            dept,
+            actor.actorId,
+          )) ?? [];
+        for (const autoRole of autoRoles) {
           await audit.record(
             auditEntry(actor, {
               action: 'ROLE_ASSIGNMENT_GRANTED',
@@ -1532,13 +1538,14 @@ export class EmployeeService {
         }),
       );
       if (m.employee?.principalId) {
-        const autoRole = await employees.ensurePlacementRolesForDept?.(
-          companyId,
-          m.employee.principalId,
-          toDept,
-          actor.actorId,
-        );
-        if (autoRole) {
+        const autoRoles =
+          (await employees.ensurePlacementRolesForDept?.(
+            companyId,
+            m.employee.principalId,
+            toDept,
+            actor.actorId,
+          )) ?? [];
+        for (const autoRole of autoRoles) {
           await audit.record(
             auditEntry(actor, {
               action: 'ROLE_ASSIGNMENT_GRANTED',
@@ -2395,13 +2402,14 @@ export class EmployeeService {
         }),
       );
       if (employee.principalId) {
-        const autoRole = await employees.ensurePlacementRolesForDept?.(
-          companyId,
-          employee.principalId,
-          dept,
-          actor.actorId,
-        );
-        if (autoRole) {
+        const autoRoles =
+          (await employees.ensurePlacementRolesForDept?.(
+            companyId,
+            employee.principalId,
+            dept,
+            actor.actorId,
+          )) ?? [];
+        for (const autoRole of autoRoles) {
           await audit.record(
             auditEntry(actor, {
               action: 'ROLE_ASSIGNMENT_GRANTED',
@@ -2548,6 +2556,39 @@ export class EmployeeService {
               }),
             );
           }
+        }
+        // Requester placement cascade — per-scope, source-preserving: only
+        // PLACEMENT-stamped MACHINERY_REQUESTER assignments whose supporting
+        // membership scope is gone are revoked. ADMIN/LEGACY rows at the same
+        // scope coexist and survive; a supporting membership at the same scope
+        // (any eligible department) sustains the entitlement.
+        const placements = await employees.listPlacementRoleAssignments(
+          companyId,
+          emp.principalId,
+          MACHINERY_REQUESTER_ROLE_KEY,
+        );
+        for (const placement of placements) {
+          const supported = await memberships.requesterScopeSupportExists(
+            companyId,
+            employeeId,
+            placement,
+            now,
+          );
+          if (supported) continue;
+          await employees.revokeRoleAssignmentsByIds(companyId, [placement.id], now);
+          await audit.record(
+            auditEntry(actor, {
+              action: 'ACCESS_ROLE_REVOKED',
+              entityType: 'ROLE_ASSIGNMENT',
+              entityId: placement.id,
+              companyId,
+              statusBefore: 'ACTIVE',
+              statusAfter: 'REVOKED',
+              changedFields: {
+                revokedAt: { before: null, after: 'requester membership ended' },
+              },
+            }),
+          );
         }
       }
       if (this.cache && emp?.principalId) {

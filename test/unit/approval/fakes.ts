@@ -68,6 +68,7 @@ export function fakeAssignment(over: Partial<AssignmentRow> = {}): AssignmentRow
     projectId: null,
     siteId: null,
     grantedByPrincipalId: null,
+    grantedVia: 'ADMIN',
     effectiveFrom: null,
     effectiveTo: null,
     revokedAt: null,

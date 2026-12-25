@@ -660,10 +660,6 @@ export class MachineClearanceService {
         OR: [{ categoryId: null }, { categoryId: machine.categoryId }],
       },
     });
-    const blockers: { code: string; detail: string }[] = [];
-    const advisories: { code: string; detail: string }[] = [];
-    const configurationGaps: { code: string; detail: string }[] = [];
-
     // Lifting-capable categories (company-configured descriptor flag) MUST
     // have examination policy — its absence is an explicit unresolved gap,
     // never a silent pass and never an invented interval.
@@ -671,6 +667,45 @@ export class MachineClearanceService {
       where: { id: machine.categoryId, companyId },
       select: { descriptor: true, key: true },
     });
+    // Verified, machine-matching, non-superseded examinations — the ONLY
+    // rows that can satisfy anything.
+    const verified = await db.machineExternalExamination.findMany({
+      where: { companyId, machineId: machine.id, verificationStatus: 'VERIFIED' },
+    });
+    const supersededIds = new Set(
+      (
+        await db.machineExternalExamination.findMany({
+          where: { companyId, machineId: machine.id, supersedesExaminationId: { not: null } },
+          select: { supersedesExaminationId: true },
+        })
+      ).flatMap((r) => (r.supersedesExaminationId === null ? [] : [r.supersedesExaminationId])),
+    );
+    return this.examinationDomainFromData(
+      machine,
+      requirements,
+      category,
+      verified,
+      supersededIds,
+      now,
+    );
+  }
+
+  /**
+   * Pure examination-currency evaluation over prefetched inputs — shared by
+   * the single-machine path (authoritative decisions) and
+   * evaluateReadinessBatch (list reads) so both derive the SAME truth.
+   */
+  private examinationDomainFromData(
+    machine: { id: string; categoryId: string },
+    requirements: import('@prisma/client').MachineExaminationRequirement[],
+    category: { descriptor: Prisma.JsonValue; key: string } | null,
+    verified: import('@prisma/client').MachineExternalExamination[],
+    supersededIds: Set<string>,
+    now: Date,
+  ) {
+    const blockers: { code: string; detail: string }[] = [];
+    const advisories: { code: string; detail: string }[] = [];
+    const configurationGaps: { code: string; detail: string }[] = [];
     const lifting =
       (category?.descriptor as { liftingEquipment?: boolean } | undefined)?.liftingEquipment ===
       true;
@@ -690,19 +725,6 @@ export class MachineClearanceService {
       };
     }
 
-    // Verified, machine-matching, non-superseded examinations — the ONLY
-    // rows that can satisfy anything.
-    const verified = await db.machineExternalExamination.findMany({
-      where: { companyId, machineId: machine.id, verificationStatus: 'VERIFIED' },
-    });
-    const supersededIds = new Set(
-      (
-        await db.machineExternalExamination.findMany({
-          where: { companyId, machineId: machine.id, supersedesExaminationId: { not: null } },
-          select: { supersedesExaminationId: true },
-        })
-      ).flatMap((r) => (r.supersedesExaminationId === null ? [] : [r.supersedesExaminationId])),
-    );
     const live = verified.filter((e) => !supersededIds.has(e.id));
     const satisfiedTypes: string[] = [];
 
@@ -788,7 +810,6 @@ export class MachineClearanceService {
         ],
       },
     });
-    const blockers: { code: string; detail: string }[] = [];
     const documents = await db.machineDocument.findMany({
       where: { companyId, machineId: machine.id, verificationStatus: 'VERIFIED' },
       select: { id: true, documentTypeId: true, expiryDate: true, supersedesId: true },
@@ -805,6 +826,24 @@ export class MachineClearanceService {
     for (const s of allSuperseders) {
       if (s.supersedesId !== null) supersededDocIds.add(s.supersedesId);
     }
+    return this.documentDomainFromData(machine, requirements, documents, supersededDocIds, now);
+  }
+
+  /** Pure document-domain evaluation over prefetched inputs — shared by the
+   *  single-machine path and evaluateReadinessBatch. */
+  private documentDomainFromData(
+    machine: { categoryId: string; siteId: string },
+    requirements: import('@prisma/client').MachineDocumentRequirement[],
+    documents: {
+      id: string;
+      documentTypeId: string;
+      expiryDate: Date | null;
+      supersedesId: string | null;
+    }[],
+    supersededDocIds: Set<string>,
+    now: Date,
+  ) {
+    const blockers: { code: string; detail: string }[] = [];
 
     for (const req of requirements) {
       if (req.categoryId !== null && req.categoryId !== machine.categoryId) continue;
@@ -827,6 +866,193 @@ export class MachineClearanceService {
     return { blockers, requirements };
   }
 
+  /** Facet inputs shared by the single-machine and batched readiness paths —
+   *  one query set per machine, or `machineId IN` grouped sets in batch. */
+  private async gatherReadinessFacets(
+    db: PrismaClient | Tx,
+    companyId: string,
+    machineId: string,
+    now: Date,
+  ) {
+    const q = db;
+    const [activeHolds, openPlacement, openEpisodes, initialTask, acceptedInitial, overdueTasks, openCriticalDefects] =
+      await Promise.all([
+        q.machineSafetyHold.findMany({
+          where: { companyId, machineId, status: 'ACTIVE' },
+          select: { id: true, source: true, reason: true, provisional: true, appliedAt: true },
+        }),
+        q.machinePlacement.findFirst({
+          where: { companyId, machineId, status: 'OPEN' },
+          select: { id: true, kind: true, placedAt: true },
+        }),
+        q.machineMaintenanceEpisode.findMany({
+          where: { companyId, machineId, status: { not: 'CLOSED' } },
+          select: { id: true, status: true },
+        }),
+        q.machineInspectionTask.findFirst({
+          where: { companyId, machineId, origin: 'INITIAL_RECEIPT' },
+          select: { id: true, reportId: true },
+        }),
+        q.machineHealthReport.findFirst({
+          where: { companyId, machineId, status: 'ACCEPTED', purpose: 'INITIAL_RECEIPT' },
+          select: { id: true },
+        }),
+        q.machineInspectionTask.count({
+          where: {
+            companyId,
+            machineId,
+            status: {
+              in: ['OPEN', 'ASSIGNED', 'IN_PROGRESS', 'RETURNED', 'ESCALATED_UNASSIGNED'],
+            },
+            deadlineAt: { lt: now },
+          },
+        }),
+        q.machineDamageReport.count({
+          where: { companyId, machineId, severity: 'CRITICAL', status: 'OPEN' },
+        }),
+      ]);
+    return {
+      activeHolds,
+      openPlacement,
+      openEpisodeCount: openEpisodes.length,
+      hasInitialTask: initialTask !== null,
+      hasAcceptedInitial: acceptedInitial !== null,
+      overdueTaskCount: overdueTasks,
+      openCriticalDefects,
+    };
+  }
+
+  /** Pure readiness derivation over prefetched facets + domain results —
+   *  the single authority for READY/READY_WITH_ADVISORY/NOT_READY/
+   *  UNKNOWN_CONFIGURATION_GAP. Both evaluateReadiness (authoritative,
+   *  transaction-aware) and evaluateReadinessBatch (list reads) call it. */
+  private computeReadiness(
+    machine: { id: string; status: string; registerState: string | null },
+    facets: {
+      activeHolds: {
+        id: string;
+        source: string;
+        reason: string;
+        provisional: boolean;
+        appliedAt: Date;
+      }[];
+      openPlacement: { id: string; kind: string; placedAt: Date } | null;
+      openEpisodeCount: number;
+      hasInitialTask: boolean;
+      hasAcceptedInitial: boolean;
+      overdueTaskCount: number;
+      openCriticalDefects: number;
+      examDomain: {
+        blockers: { code: string; detail: string }[];
+        advisories: { code: string; detail: string }[];
+        configurationGaps: { code: string; detail: string }[];
+      };
+      docBlockers: { code: string; detail: string }[];
+    },
+    now: Date,
+  ): {
+    machineId: string;
+    state: 'READY' | 'READY_WITH_ADVISORY' | 'NOT_READY' | 'UNKNOWN_CONFIGURATION_GAP';
+    blockers: { code: string; detail: string }[];
+    advisories: { code: string; detail: string }[];
+    configurationGaps: { code: string; detail: string }[];
+    activeHoldCount: number;
+    openCriticalDefects: number;
+    evaluatedAt: string;
+    caveat: string;
+  } {
+    const blockers: { code: string; detail: string }[] = [];
+    const advisories: { code: string; detail: string }[] = [];
+    const configurationGaps: { code: string; detail: string }[] = [];
+
+    // --- register facet
+    if (machine.registerState === 'RETIRED')
+      blockers.push({ code: 'REGISTER_RETIRED', detail: 'machine is retired from the register' });
+    if (machine.registerState === 'DEACTIVATED_ENTRY')
+      blockers.push({ code: 'REGISTER_DEACTIVATED', detail: 'register entry is deactivated' });
+    if (machine.status === 'CANCELLED')
+      blockers.push({ code: 'REGISTER_CANCELLED', detail: 'registration was cancelled' });
+
+    // --- holds facet — every active hold is an independent blocker.
+    for (const h of facets.activeHolds) {
+      blockers.push({
+        code: 'SAFETY_HOLD_ACTIVE',
+        detail: `${h.provisional ? 'provisional protective' : 'manual'} hold ${h.id}: ${h.reason.slice(0, 120)}`,
+      });
+    }
+
+    // --- placement facet
+    if (facets.openPlacement !== null) {
+      blockers.push({
+        code: 'IN_GARAGE_OR_WORKSHOP',
+        detail: `${facets.openPlacement.kind} placement open since ${facets.openPlacement.placedAt.toISOString()} — closing a placement never itself authorizes operation`,
+      });
+    }
+
+    // --- maintenance facet — open episodes are advisory truth, never
+    // blockers in themselves: the HOLD is the blocking instrument.
+    if (facets.openEpisodeCount > 0) {
+      advisories.push({
+        code: 'MAINTENANCE_EPISODE_OPEN',
+        detail: `${facets.openEpisodeCount} maintenance episode(s) open — repair completion never itself releases holds or authorizes operation`,
+      });
+    }
+
+    // --- inspection currency facet: initial inspection accepted plus no
+    // overdue scheduled inspection work outstanding.
+    if (!facets.hasInitialTask) {
+      blockers.push({
+        code: 'INITIAL_INSPECTION_MISSING',
+        detail: 'no initial-receipt inspection exists for this machine',
+      });
+    } else if (!facets.hasAcceptedInitial) {
+      blockers.push({
+        code: 'INITIAL_INSPECTION_MISSING',
+        detail: 'no ACCEPTED initial-receipt report exists — task completion is never acceptance',
+      });
+    }
+    if (facets.overdueTaskCount > 0) {
+      blockers.push({
+        code: 'INSPECTION_OVERDUE',
+        detail: `${facets.overdueTaskCount} inspection task(s) past their completion deadline remain outstanding`,
+      });
+    }
+
+    // --- damage facet — open critical defects are operational truth.
+    if (facets.openCriticalDefects > 0) {
+      blockers.push({
+        code: 'CRITICAL_DEFECT_OPEN',
+        detail: `${facets.openCriticalDefects} critical damage report(s) remain open`,
+      });
+    }
+
+    blockers.push(...facets.examDomain.blockers);
+    advisories.push(...facets.examDomain.advisories);
+    configurationGaps.push(...facets.examDomain.configurationGaps);
+    blockers.push(...facets.docBlockers);
+
+    const state =
+      blockers.length > 0
+        ? 'NOT_READY'
+        : configurationGaps.length > 0
+          ? 'UNKNOWN_CONFIGURATION_GAP'
+          : advisories.length > 0
+            ? 'READY_WITH_ADVISORY'
+            : 'READY';
+    return {
+      machineId: machine.id,
+      state,
+      blockers,
+      advisories,
+      configurationGaps,
+      activeHoldCount: facets.activeHolds.length,
+      openCriticalDefects: facets.openCriticalDefects,
+      evaluatedAt: now.toISOString(),
+      caveat:
+        'Derived-live evaluation, never a stored status: inputs changing after this instant (evidence expiry, new holds) degrade readiness honestly. No booking or machine-start enforcement exists — this is a contract for future operation APIs.',
+    };
+  }
+
   /** Full derived readiness — the consolidated evaluation used by the
    *  read endpoint AND as the gate input of RTS decisions. */
   async evaluateReadiness(companyId: string, machineId: string, now: Date = new Date(), tx?: Tx) {
@@ -845,135 +1071,341 @@ export class MachineClearanceService {
       },
     });
     if (machine === null) throw new MachineryEntityNotFoundError('MACHINE');
+    const facets = await this.gatherReadinessFacets(db, companyId, machineId, now);
+    const examDomain = await this.evaluateExaminationDomain(companyId, machine, now, tx);
+    const docDomain = await this.evaluateDocumentDomain(companyId, machine, now, tx);
+    return this.computeReadiness(
+      machine,
+      { ...facets, examDomain, docBlockers: docDomain.blockers },
+      now,
+    );
+  }
 
-    const blockers: { code: string; detail: string }[] = [];
-    const advisories: { code: string; detail: string }[] = [];
-    const configurationGaps: { code: string; detail: string }[] = [];
+  /**
+   * Forward-validity gate for booking acceptance (booking plan §8.3) —
+   * deterministic, NOT a future-dated readiness claim: every MANDATORY
+   * artifact that currently satisfies its requirement but whose stated
+   * validity ends before `horizonEnd` is reported as an expiring blocker.
+   * Missing/expired evidence is the readiness evaluator's job — this check
+   * only fires on artifacts that are valid today but die inside the
+   * approved interval. Non-blocking requirements surface as advisories so
+   * the decision event can record them honestly.
+   */
+  async evaluateForwardValidity(
+    companyId: string,
+    machine: { id: string; categoryId: string; siteId: string },
+    horizonEnd: Date,
+    tx?: Tx,
+  ): Promise<{
+    expiring: { code: string; detail: string; validUntil: string }[];
+    advisoryExpiring: { code: string; detail: string; validUntil: string }[];
+  }> {
+    const db = tx ?? this.prisma;
+    const [examRequirements, verified, supersedeRows, docRequirements, documents, docSupersedeRows] =
+      await Promise.all([
+        db.machineExaminationRequirement.findMany({
+          where: {
+            companyId,
+            status: 'ACTIVE',
+            OR: [{ categoryId: null }, { categoryId: machine.categoryId }],
+          },
+        }),
+        db.machineExternalExamination.findMany({
+          where: { companyId, machineId: machine.id, verificationStatus: 'VERIFIED' },
+        }),
+        db.machineExternalExamination.findMany({
+          where: { companyId, machineId: machine.id, supersedesExaminationId: { not: null } },
+          select: { supersedesExaminationId: true },
+        }),
+        db.machineDocumentRequirement.findMany({
+          where: {
+            companyId,
+            status: 'ACTIVE',
+            requiredAtStage: 'OPERATIONAL',
+            OR: [
+              { categoryId: null, siteId: null },
+              { categoryId: machine.categoryId },
+              { siteId: machine.siteId },
+            ],
+          },
+        }),
+        db.machineDocument.findMany({
+          where: { companyId, machineId: machine.id, verificationStatus: 'VERIFIED' },
+          select: { id: true, documentTypeId: true, expiryDate: true },
+        }),
+        db.machineDocument.findMany({
+          where: { companyId, machineId: machine.id, supersedesId: { not: null } },
+          select: { supersedesId: true },
+        }),
+      ]);
+    const supersededExamIds = new Set(
+      supersedeRows.flatMap((r) =>
+        r.supersedesExaminationId === null ? [] : [r.supersedesExaminationId],
+      ),
+    );
+    const supersededDocIds = new Set(
+      docSupersedeRows.flatMap((r) => (r.supersedesId === null ? [] : [r.supersedesId])),
+    );
+    const expiring: { code: string; detail: string; validUntil: string }[] = [];
+    const advisoryExpiring: { code: string; detail: string; validUntil: string }[] = [];
 
-    // --- register facet
-    if (machine.registerState === 'RETIRED')
-      blockers.push({ code: 'REGISTER_RETIRED', detail: 'machine is retired from the register' });
-    if (machine.registerState === 'DEACTIVATED_ENTRY')
-      blockers.push({ code: 'REGISTER_DEACTIVATED', detail: 'register entry is deactivated' });
-    if (machine.status === 'CANCELLED')
-      blockers.push({ code: 'REGISTER_CANCELLED', detail: 'registration was cancelled' });
-
-    // --- holds facet — every active hold is an independent blocker.
-    const activeHolds = await db.machineSafetyHold.findMany({
-      where: { companyId, machineId, status: 'ACTIVE' },
-      select: { id: true, source: true, reason: true, provisional: true, appliedAt: true },
-    });
-    for (const h of activeHolds) {
-      blockers.push({
-        code: 'SAFETY_HOLD_ACTIVE',
-        detail: `${h.provisional ? 'provisional protective' : 'manual'} hold ${h.id}: ${h.reason.slice(0, 120)}`,
-      });
-    }
-
-    // --- placement facet
-    const openPlacement = await db.machinePlacement.findFirst({
-      where: { companyId, machineId, status: 'OPEN' },
-      select: { id: true, kind: true, placedAt: true },
-    });
-    if (openPlacement !== null) {
-      blockers.push({
-        code: 'IN_GARAGE_OR_WORKSHOP',
-        detail: `${openPlacement.kind} placement open since ${openPlacement.placedAt.toISOString()} — closing a placement never itself authorizes operation`,
-      });
-    }
-
-    // --- maintenance facet — open episodes are advisory truth, never
-    // blockers in themselves: the HOLD is the blocking instrument.
-    const openEpisodes = await db.machineMaintenanceEpisode.findMany({
-      where: { companyId, machineId, status: { not: 'CLOSED' } },
-      select: { id: true, status: true },
-    });
-    if (openEpisodes.length > 0) {
-      advisories.push({
-        code: 'MAINTENANCE_EPISODE_OPEN',
-        detail: `${openEpisodes.length} maintenance episode(s) open — repair completion never itself releases holds or authorizes operation`,
-      });
-    }
-
-    // --- inspection currency facet: initial inspection accepted plus no
-    // overdue scheduled inspection work outstanding.
-    const initialTask = await db.machineInspectionTask.findFirst({
-      where: { companyId, machineId, origin: 'INITIAL_RECEIPT' },
-      select: { id: true, reportId: true },
-    });
-    if (initialTask === null) {
-      blockers.push({
-        code: 'INITIAL_INSPECTION_MISSING',
-        detail: 'no initial-receipt inspection exists for this machine',
-      });
-    } else {
-      const accepted = await db.machineHealthReport.findFirst({
-        where: { companyId, machineId, status: 'ACCEPTED', purpose: 'INITIAL_RECEIPT' },
-        select: { id: true },
-      });
-      if (accepted === null) {
-        blockers.push({
-          code: 'INITIAL_INSPECTION_MISSING',
-          detail: 'no ACCEPTED initial-receipt report exists — task completion is never acceptance',
-        });
+    // Examinations — same validity resolution as the readiness domain:
+    // examiner-stated expiry/next-due, or the company-policy default.
+    for (const req of examRequirements) {
+      const live = verified.filter(
+        (e) => e.examinationType === req.examinationType && !supersededExamIds.has(e.id),
+      );
+      let best: Date | null = null;
+      for (const exam of live) {
+        let validUntil: Date | null = exam.expiryAt ?? exam.nextDueAt ?? null;
+        if (validUntil === null && req.defaultValidityMonths != null) {
+          validUntil = new Date(exam.examinationAt);
+          validUntil.setUTCMonth(validUntil.getUTCMonth() + req.defaultValidityMonths);
+        }
+        if (validUntil !== null && (best === null || validUntil > best)) best = validUntil;
+      }
+      // Only artifacts valid TODAY that die inside the window — expired or
+      // validity-indeterminate rows are readiness blockers/gaps, not here.
+      if (best !== null && best < horizonEnd) {
+        const entry = {
+          code: 'EXAMINATION_EXPIRES_IN_WINDOW',
+          detail: `verified '${req.examinationType}' examination validity ends ${best.toISOString()} — inside the approved interval`,
+          validUntil: best.toISOString(),
+        };
+        if (req.blockingForReadiness) expiring.push(entry);
+        else advisoryExpiring.push(entry);
       }
     }
-    const overdueTasks = await db.machineInspectionTask.count({
-      where: {
-        companyId,
-        machineId,
-        status: { in: ['OPEN', 'ASSIGNED', 'IN_PROGRESS', 'RETURNED', 'ESCALATED_UNASSIGNED'] },
-        deadlineAt: { lt: now },
+
+    // Operational documents — same supersession rules as the doc domain.
+    const liveDocs = documents.filter((d) => !supersededDocIds.has(d.id));
+    for (const req of docRequirements) {
+      if (req.categoryId !== null && req.categoryId !== machine.categoryId) continue;
+      if (req.siteId !== null && req.siteId !== machine.siteId) continue;
+      const matching = liveDocs.filter((d) => d.documentTypeId === req.documentTypeId);
+      if (matching.length === 0) continue; // missing → readiness blocker
+      // The requirement survives the window only if SOME satisfying doc has
+      // no expiry or an expiry beyond it.
+      const survives = matching.some(
+        (d) => d.expiryDate === null || d.expiryDate >= horizonEnd,
+      );
+      if (survives) continue;
+      const best = matching.reduce<Date | null>((acc, d) => {
+        if (d.expiryDate === null) return acc;
+        return acc === null || d.expiryDate > acc ? d.expiryDate : acc;
+      }, null);
+      if (best === null) continue;
+      const entry = {
+        code: 'REQUIRED_DOCUMENT_EXPIRES_IN_WINDOW',
+        detail: `required document type ${req.documentTypeId} validity ends ${best.toISOString()} — inside the approved interval`,
+        validUntil: best.toISOString(),
+      };
+      if (req.blocking) expiring.push(entry);
+      else advisoryExpiring.push(entry);
+    }
+    return { expiring, advisoryExpiring };
+  }
+
+  /**
+   * Batched readiness for list reads: ~12 grouped queries for the whole
+   * fleet page instead of ~10 per machine. Semantically identical to
+   * evaluateReadiness — the same pure evaluators run per machine over
+   * grouped inputs. Authoritative mutation gates continue to use
+   * evaluateReadiness inside their transaction.
+   */
+  async evaluateReadinessBatch(
+    companyId: string,
+    machineIds: string[],
+    now: Date = new Date(),
+  ): Promise<Map<string, ReturnType<typeof this.computeReadiness>>> {
+    const db = this.prisma;
+    const machines = await db.machine.findMany({
+      where: { companyId, id: { in: machineIds } },
+      select: {
+        id: true,
+        code: true,
+        departmentId: true,
+        siteId: true,
+        projectId: true,
+        categoryId: true,
+        status: true,
+        registerState: true,
       },
     });
-    if (overdueTasks > 0) {
-      blockers.push({
-        code: 'INSPECTION_OVERDUE',
-        detail: `${overdueTasks} inspection task(s) past their completion deadline remain outstanding`,
-      });
-    }
+    const out = new Map<string, ReturnType<typeof this.computeReadiness>>();
+    if (machines.length === 0) return out;
+    const ids = machines.map((m) => m.id);
+    const categoryIds = [...new Set(machines.map((m) => m.categoryId))];
+    const [
+      holds,
+      placements,
+      episodes,
+      initialTasks,
+      acceptedInitials,
+      overdueGroups,
+      defectGroups,
+      examReqs,
+      categories,
+      exams,
+      docReqs,
+      documents,
+    ] = await Promise.all([
+      db.machineSafetyHold.findMany({
+        where: { companyId, machineId: { in: ids }, status: 'ACTIVE' },
+        select: {
+          id: true,
+          machineId: true,
+          source: true,
+          reason: true,
+          provisional: true,
+          appliedAt: true,
+        },
+      }),
+      db.machinePlacement.findMany({
+        where: { companyId, machineId: { in: ids }, status: 'OPEN' },
+        select: { id: true, machineId: true, kind: true, placedAt: true },
+        orderBy: { placedAt: 'asc' },
+      }),
+      db.machineMaintenanceEpisode.findMany({
+        where: { companyId, machineId: { in: ids }, status: { not: 'CLOSED' } },
+        select: { machineId: true },
+      }),
+      db.machineInspectionTask.findMany({
+        where: { companyId, machineId: { in: ids }, origin: 'INITIAL_RECEIPT' },
+        select: { machineId: true },
+      }),
+      db.machineHealthReport.findMany({
+        where: {
+          companyId,
+          machineId: { in: ids },
+          status: 'ACCEPTED',
+          purpose: 'INITIAL_RECEIPT',
+        },
+        select: { machineId: true },
+      }),
+      db.machineInspectionTask.groupBy({
+        by: ['machineId'],
+        where: {
+          companyId,
+          machineId: { in: ids },
+          status: {
+            in: ['OPEN', 'ASSIGNED', 'IN_PROGRESS', 'RETURNED', 'ESCALATED_UNASSIGNED'],
+          },
+          deadlineAt: { lt: now },
+        },
+        _count: { machineId: true },
+      }),
+      db.machineDamageReport.groupBy({
+        by: ['machineId'],
+        where: { companyId, machineId: { in: ids }, severity: 'CRITICAL', status: 'OPEN' },
+        _count: { machineId: true },
+      }),
+      db.machineExaminationRequirement.findMany({
+        where: { companyId, status: 'ACTIVE' },
+      }),
+      db.machineryCategory.findMany({
+        where: { companyId, id: { in: categoryIds } },
+        select: { id: true, descriptor: true, key: true },
+      }),
+      db.machineExternalExamination.findMany({
+        where: { companyId, machineId: { in: ids } },
+      }),
+      db.machineDocumentRequirement.findMany({
+        where: { companyId, status: 'ACTIVE', requiredAtStage: 'OPERATIONAL' },
+      }),
+      db.machineDocument.findMany({
+        where: { companyId, machineId: { in: ids } },
+        select: {
+          id: true,
+          machineId: true,
+          documentTypeId: true,
+          expiryDate: true,
+          supersedesId: true,
+          verificationStatus: true,
+        },
+      }),
+    ]);
 
-    // --- damage facet — open critical defects are operational truth.
-    const openCriticalDefects = await db.machineDamageReport.count({
-      where: { companyId, machineId, severity: 'CRITICAL', status: 'OPEN' },
-    });
-    if (openCriticalDefects > 0) {
-      blockers.push({
-        code: 'CRITICAL_DEFECT_OPEN',
-        detail: `${openCriticalDefects} critical damage report(s) remain open`,
-      });
-    }
-
-    // --- examinations facet
-    const examDomain = await this.evaluateExaminationDomain(companyId, machine, now, tx);
-    blockers.push(...examDomain.blockers);
-    advisories.push(...examDomain.advisories);
-    configurationGaps.push(...examDomain.configurationGaps);
-
-    // --- documents facet
-    const docDomain = await this.evaluateDocumentDomain(companyId, machine, now, tx);
-    blockers.push(...docDomain.blockers);
-
-    const state =
-      blockers.length > 0
-        ? 'NOT_READY'
-        : configurationGaps.length > 0
-          ? 'UNKNOWN_CONFIGURATION_GAP'
-          : advisories.length > 0
-            ? 'READY_WITH_ADVISORY'
-            : 'READY';
-    return {
-      machineId,
-      state,
-      blockers,
-      advisories,
-      configurationGaps,
-      activeHoldCount: activeHolds.length,
-      openCriticalDefects,
-      evaluatedAt: now.toISOString(),
-      caveat:
-        'Derived-live evaluation, never a stored status: inputs changing after this instant (evidence expiry, new holds) degrade readiness honestly. No booking or machine-start enforcement exists — this is a contract for future operation APIs.',
+    const groupBy = <T extends { machineId: string }>(rows: T[]) => {
+      const m = new Map<string, T[]>();
+      for (const r of rows) {
+        const list = m.get(r.machineId) ?? [];
+        list.push(r);
+        m.set(r.machineId, list);
+      }
+      return m;
     };
+    const holdsBy = groupBy(holds);
+    const placementsBy = groupBy(placements);
+    const episodesBy = groupBy(episodes);
+    const initialSet = new Set(initialTasks.map((t) => t.machineId));
+    const acceptedSet = new Set(acceptedInitials.map((r) => r.machineId));
+    const overdueBy = new Map(overdueGroups.map((g) => [g.machineId, g._count.machineId]));
+    const defectBy = new Map(defectGroups.map((g) => [g.machineId, g._count.machineId]));
+    const categoryBy = new Map(categories.map((c) => [c.id, c]));
+    const examsBy = groupBy(exams);
+    const docsBy = groupBy(documents);
+
+    for (const machine of machines) {
+      const machineExams = examsBy.get(machine.id) ?? [];
+      const verifiedExams = machineExams.filter((e) => e.verificationStatus === 'VERIFIED');
+      const supersededExamIds = new Set(
+        machineExams.flatMap((e) =>
+          e.supersedesExaminationId === null ? [] : [e.supersedesExaminationId],
+        ),
+      );
+      const machineDocs = docsBy.get(machine.id) ?? [];
+      const verifiedDocs = machineDocs
+        .filter((d) => d.verificationStatus === 'VERIFIED')
+        .map((d) => ({
+          id: d.id,
+          documentTypeId: d.documentTypeId,
+          expiryDate: d.expiryDate,
+          supersedesId: d.supersedesId,
+        }));
+      const supersededDocIds = new Set(
+        machineDocs.flatMap((d) => (d.supersedesId === null ? [] : [d.supersedesId])),
+      );
+      const examDomain = this.examinationDomainFromData(
+        machine,
+        examReqs.filter((r) => r.categoryId === null || r.categoryId === machine.categoryId),
+        categoryBy.get(machine.categoryId) ?? null,
+        verifiedExams,
+        supersededExamIds,
+        now,
+      );
+      const docDomain = this.documentDomainFromData(
+        machine,
+        docReqs.filter(
+          (r) =>
+            (r.categoryId === null && r.siteId === null) ||
+            r.categoryId === machine.categoryId ||
+            r.siteId === machine.siteId,
+        ),
+        verifiedDocs,
+        supersededDocIds,
+        now,
+      );
+      out.set(
+        machine.id,
+        this.computeReadiness(
+          machine,
+          {
+            activeHolds: holdsBy.get(machine.id) ?? [],
+            openPlacement: placementsBy.get(machine.id)?.[0] ?? null,
+            openEpisodeCount: (episodesBy.get(machine.id) ?? []).length,
+            hasInitialTask: initialSet.has(machine.id),
+            hasAcceptedInitial: acceptedSet.has(machine.id),
+            overdueTaskCount: overdueBy.get(machine.id) ?? 0,
+            openCriticalDefects: defectBy.get(machine.id) ?? 0,
+            examDomain,
+            docBlockers: docDomain.blockers,
+          },
+          now,
+        ),
+      );
+    }
+    return out;
   }
 
   async readinessEndpoint(actor: ActorContext, companyId: string, machineId: string) {

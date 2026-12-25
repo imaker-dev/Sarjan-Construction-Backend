@@ -67,7 +67,10 @@ describe('reconcileOwnerPermissions rollback (real PostgreSQL)', () => {
     await expect(
       prisma.$transaction(async (tx) => {
         const changed = await reconcileOwnerPermissions(tx);
-        expect(changed).toBe(RECONCILE_KEYS.length);
+        // Shared-DB runs may hold owner roles from other test files' fixtures —
+        // reconcile covers all tenants, so `changed` includes their grants too.
+        // The strict per-role count below is the real assertion.
+        expect(changed).toBeGreaterThanOrEqual(RECONCILE_KEYS.length);
         // Inside the tx the writes are visible — prove then abort.
         expect(await tx.rolePermission.count({ where: { roleId: role.id } })).toBe(
           RECONCILE_KEYS.length,

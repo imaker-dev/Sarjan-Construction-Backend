@@ -1,4 +1,4 @@
-import type { Employee, Prisma, PrismaClient } from '@prisma/client';
+import type { Employee, Prisma, PrismaClient, ScopeType } from '@prisma/client';
 import { makeDepartmentRepos } from '../department/repository.js';
 import type { DepartmentRepos } from '../department/repository.js';
 import { scopedUpdate } from '../organization/repository.js';
@@ -6,6 +6,7 @@ import { mapOrgWriteError } from '../organization/errors.js';
 import { resolveSequenceCode } from '../sequence/service.js';
 import {
   findRoleTemplate,
+  MACHINERY_REQUESTER_ROLE_KEY,
   MACHINERY_STAFF_ROLE_KEY,
   SAFETY_REVIEWER_ROLE_KEY,
 } from '../setup/role-templates.js';
@@ -13,12 +14,16 @@ import {
 type Tx = Prisma.TransactionClient;
 
 export interface SafetyDeptScopeInfo {
+  id: string;
   category: string;
   scopeType: string;
   siteId: string | null;
   projectId: string | null;
   baseHeadOfficeId: string | null;
 }
+
+/** Department-operation key that makes a department requester-eligible. */
+export const MACHINERY_REQUEST_CREATE_OP = 'MACHINERY_REQUEST_CREATE';
 
 /**
  * Ensures an employee placed in a SAFETY-category department holds the
@@ -31,29 +36,21 @@ const PLACEMENT_ROLE_BY_CATEGORY: Readonly<Record<string, string>> = {
   MACHINERY: MACHINERY_STAFF_ROLE_KEY,
 };
 
-/**
- * Ensures a principal placed in a placement-gated department category holds
- * the matching auto-provisioned role (SAFETY→SAFETY_REVIEWER,
- * MACHINERY→MACHINERY_STAFF) at that department's scope. No-ops for other
- * categories or when an active assignment at that scope already exists.
- * Returns the assignment id + role key so callers can audit accurately.
- */
-export async function ensurePlacementRoleAssignment(
+/** Resolve (and lazily provision) a system role + its template permissions. */
+async function ensureSystemRole(
   tx: Tx,
   companyId: string,
-  principalId: string,
-  dept: SafetyDeptScopeInfo,
-  grantedByPrincipalId: string,
-): Promise<{ assignmentId: string; roleKey: string } | null> {
-  const roleKey = PLACEMENT_ROLE_BY_CATEGORY[dept.category];
-  if (roleKey === undefined) return null;
+  roleKey: string,
+): Promise<{ id: string } | null> {
   const tpl = findRoleTemplate(roleKey);
   let role = await tx.role.findFirst({
     where: { companyId, key: roleKey, isSystem: true },
+    select: { id: true },
   });
   if (!role && tpl !== undefined && typeof tx.role.create === 'function') {
     role = await tx.role.create({
       data: { companyId, key: tpl.key, name: tpl.name, isSystem: true },
+      select: { id: true },
     });
     for (const permKey of tpl.permissions) {
       const perm = await tx.permission.upsert({
@@ -67,48 +64,131 @@ export async function ensurePlacementRoleAssignment(
       });
     }
   }
-  if (!role) return null;
+  return role;
+}
 
-  const scopeType =
-    dept.scopeType === 'SITE' && dept.siteId !== null
-      ? 'SITE'
-      : dept.scopeType === 'PROJECT' && dept.projectId !== null
-        ? 'PROJECT'
-        : dept.scopeType === 'HEAD_OFFICE' && dept.baseHeadOfficeId !== null
-          ? 'HEAD_OFFICE'
-          : 'COMPANY';
+const deptScopeOf = (dept: SafetyDeptScopeInfo): ScopeType =>
+  dept.scopeType === 'SITE' && dept.siteId !== null
+    ? 'SITE'
+    : dept.scopeType === 'PROJECT' && dept.projectId !== null
+      ? 'PROJECT'
+      : dept.scopeType === 'HEAD_OFFICE' && dept.baseHeadOfficeId !== null
+        ? 'HEAD_OFFICE'
+        : 'COMPANY';
 
-  const existing = await tx.roleAssignment.findFirst({
+const scopeWhere = (dept: SafetyDeptScopeInfo, scopeType: ScopeType) => ({
+  scopeType,
+  ...(scopeType === 'SITE' ? { siteId: dept.siteId } : {}),
+  ...(scopeType === 'PROJECT' ? { projectId: dept.projectId } : {}),
+  ...(scopeType === 'HEAD_OFFICE' ? { headOfficeId: dept.baseHeadOfficeId } : {}),
+});
+
+const scopeData = (dept: SafetyDeptScopeInfo, scopeType: ScopeType) => ({
+  scopeType,
+  ...(scopeType === 'SITE' && dept.siteId !== null ? { siteId: dept.siteId } : {}),
+  ...(scopeType === 'PROJECT' && dept.projectId !== null ? { projectId: dept.projectId } : {}),
+  ...(scopeType === 'HEAD_OFFICE' && dept.baseHeadOfficeId !== null
+    ? { headOfficeId: dept.baseHeadOfficeId }
+    : {}),
+});
+
+/**
+ * Placement-derived grants for a department: the category-gated role
+ * (SAFETY→SAFETY_REVIEWER, MACHINERY→MACHINERY_STAFF) and the
+ * department-operation-gated MACHINERY_REQUESTER role (any department holding
+ * an ACTIVE MACHINERY_REQUEST_CREATE operation). Both are stamped
+ * grantedVia='PLACEMENT'.
+ *
+ * Category-role dedup matches any active assignment at the same scope
+ * (unchanged legacy behaviour — a single row per principal/role/scope).
+ * The requester grant dedups ONLY on PLACEMENT rows so a manual (ADMIN) or
+ * legacy assignment at the same scope coexists as a separate provenance row —
+ * ending membership revokes only the placement-derived one.
+ *
+ * Returns every assignment created (0, 1, or 2) so callers can audit each.
+ */
+export async function ensurePlacementRoleAssignment(
+  tx: Tx,
+  companyId: string,
+  principalId: string,
+  dept: SafetyDeptScopeInfo,
+  grantedByPrincipalId: string,
+): Promise<{ assignmentId: string; roleKey: string }[]> {
+  const granted: { assignmentId: string; roleKey: string }[] = [];
+  const scopeType = deptScopeOf(dept);
+
+  const categoryRoleKey = PLACEMENT_ROLE_BY_CATEGORY[dept.category];
+  if (categoryRoleKey !== undefined) {
+    const role = await ensureSystemRole(tx, companyId, categoryRoleKey);
+    if (role) {
+      const existing = await tx.roleAssignment.findFirst({
+        where: {
+          companyId,
+          principalId,
+          roleId: role.id,
+          revokedAt: null,
+          ...scopeWhere(dept, scopeType),
+        },
+        select: { id: true },
+      });
+      if (existing === null) {
+        const created = await tx.roleAssignment.create({
+          data: {
+            companyId,
+            principalId,
+            roleId: role.id,
+            ...scopeData(dept, scopeType),
+            grantedByPrincipalId,
+            grantedVia: 'PLACEMENT',
+          },
+          select: { id: true },
+        });
+        granted.push({ assignmentId: created.id, roleKey: categoryRoleKey });
+      }
+    }
+  }
+
+  // Department-operation-gated requester grant — category-independent.
+  const requesterOp = await tx.departmentOperation.findFirst({
     where: {
       companyId,
-      principalId,
-      roleId: role.id,
-      revokedAt: null,
-      scopeType,
-      ...(scopeType === 'SITE' ? { siteId: dept.siteId } : {}),
-      ...(scopeType === 'PROJECT' ? { projectId: dept.projectId } : {}),
-      ...(scopeType === 'HEAD_OFFICE' ? { headOfficeId: dept.baseHeadOfficeId } : {}),
+      departmentId: dept.id,
+      operationKey: MACHINERY_REQUEST_CREATE_OP,
+      status: 'ACTIVE',
     },
     select: { id: true },
   });
-  if (existing !== null) return null;
-
-  const created = await tx.roleAssignment.create({
-    data: {
-      companyId,
-      principalId,
-      roleId: role.id,
-      scopeType,
-      ...(scopeType === 'SITE' && dept.siteId !== null ? { siteId: dept.siteId } : {}),
-      ...(scopeType === 'PROJECT' && dept.projectId !== null ? { projectId: dept.projectId } : {}),
-      ...(scopeType === 'HEAD_OFFICE' && dept.baseHeadOfficeId !== null
-        ? { headOfficeId: dept.baseHeadOfficeId }
-        : {}),
-      grantedByPrincipalId,
-    },
-    select: { id: true },
-  });
-  return { assignmentId: created.id, roleKey };
+  if (requesterOp !== null) {
+    const role = await ensureSystemRole(tx, companyId, MACHINERY_REQUESTER_ROLE_KEY);
+    if (role) {
+      const existing = await tx.roleAssignment.findFirst({
+        where: {
+          companyId,
+          principalId,
+          roleId: role.id,
+          revokedAt: null,
+          grantedVia: 'PLACEMENT',
+          ...scopeWhere(dept, scopeType),
+        },
+        select: { id: true },
+      });
+      if (existing === null) {
+        const created = await tx.roleAssignment.create({
+          data: {
+            companyId,
+            principalId,
+            roleId: role.id,
+            ...scopeData(dept, scopeType),
+            grantedByPrincipalId,
+            grantedVia: 'PLACEMENT',
+          },
+          select: { id: true },
+        });
+        granted.push({ assignmentId: created.id, roleKey: MACHINERY_REQUESTER_ROLE_KEY });
+      }
+    }
+  }
+  return granted;
 }
 
 export interface EmployeeWithPrincipal extends Employee {
@@ -198,7 +278,28 @@ export interface EmployeeRowRepository {
     principalId: string,
     dept: SafetyDeptScopeInfo,
     grantedByPrincipalId: string,
-  ): Promise<{ assignmentId: string; roleKey: string } | null>;
+  ): Promise<{ assignmentId: string; roleKey: string }[]>;
+  /** Active PLACEMENT-stamped assignments of one role for a principal — the
+   *  requester cascade inspects each row's scope against live memberships. */
+  listPlacementRoleAssignments(
+    companyId: string,
+    principalId: string,
+    roleKey: string,
+  ): Promise<
+    {
+      id: string;
+      scopeType: string;
+      siteId: string | null;
+      projectId: string | null;
+      headOfficeId: string | null;
+    }[]
+  >;
+  /** Revoke the listed assignments in this tx — requester cascade. */
+  revokeRoleAssignmentsByIds(
+    companyId: string,
+    assignmentIds: string[],
+    at: Date,
+  ): Promise<void>;
 }
 
 export type DepartmentMembershipWithDepartment = import('@prisma/client').DepartmentMembership & {
@@ -366,6 +467,23 @@ export interface EmployeeRepos extends Omit<DepartmentRepos, 'sequences'> {
       category: 'FINANCE' | 'SAFETY' | 'MACHINERY',
       at: Date,
     ): Promise<number>;
+    /**
+     * Whether the employee holds at least one CURRENT membership whose
+     * department is ACTIVE, sits at the exact given scope, and holds an
+     * ACTIVE MACHINERY_REQUEST_CREATE operation — the requester placement
+     * entitlement per scope (cascade support check).
+     */
+    requesterScopeSupportExists(
+      companyId: string,
+      employeeId: string,
+      scope: {
+        scopeType: string;
+        siteId: string | null;
+        projectId: string | null;
+        headOfficeId: string | null;
+      },
+      at: Date,
+    ): Promise<boolean>;
     create(data: {
       companyId: string;
       employeeId: string;
@@ -691,6 +809,25 @@ export function makeEmployeeRepos(tx: Tx): EmployeeRepos {
     },
     ensurePlacementRolesForDept: (companyId, principalId, dept, grantedByPrincipalId) =>
       ensurePlacementRoleAssignment(tx, companyId, principalId, dept, grantedByPrincipalId),
+    listPlacementRoleAssignments: async (companyId, principalId, roleKey) => {
+      const rows = await tx.roleAssignment.findMany({
+        where: {
+          companyId,
+          principalId,
+          revokedAt: null,
+          grantedVia: 'PLACEMENT',
+          role: { is: { key: roleKey } },
+        },
+        select: { id: true, scopeType: true, siteId: true, projectId: true, headOfficeId: true },
+      });
+      return rows;
+    },
+    revokeRoleAssignmentsByIds: async (companyId, assignmentIds, at) => {
+      await tx.roleAssignment.updateMany({
+        where: { companyId, id: { in: assignmentIds }, revokedAt: null },
+        data: { revokedAt: at },
+      });
+    },
     revokeRoleAssignmentsForKeys: async (companyId, principalId, roleKeys, at) => {
       const rows = await tx.roleAssignment.findMany({
         where: {
@@ -789,6 +926,40 @@ export function makeEmployeeRepos(tx: Tx): EmployeeRepos {
           department: { is: { category, status: 'ACTIVE' } },
         },
       }),
+    requesterScopeSupportExists: async (
+      companyId: string,
+      employeeId: string,
+      scope: {
+        scopeType: string;
+        siteId: string | null;
+        projectId: string | null;
+        headOfficeId: string | null;
+      },
+      at: Date,
+    ) =>
+      (await tx.departmentMembership.count({
+        where: {
+          companyId,
+          employeeId,
+          startedAt: { lte: at },
+          OR: [{ endedAt: null }, { endedAt: { gt: at } }],
+          department: {
+            is: {
+              status: 'ACTIVE',
+              ...(scope.scopeType === 'SITE' && scope.siteId !== null
+                ? { scopeType: 'SITE', siteId: scope.siteId }
+                : scope.scopeType === 'PROJECT' && scope.projectId !== null
+                  ? { scopeType: 'PROJECT', projectId: scope.projectId }
+                  : scope.scopeType === 'HEAD_OFFICE' && scope.headOfficeId !== null
+                    ? { scopeType: 'HEAD_OFFICE', baseHeadOfficeId: scope.headOfficeId }
+                    : { scopeType: 'COMPANY' }),
+              departmentOperations: {
+                some: { operationKey: MACHINERY_REQUEST_CREATE_OP, status: 'ACTIVE' },
+              },
+            },
+          },
+        },
+      })) > 0,
     create: async (data: {
       companyId: string;
       employeeId: string;

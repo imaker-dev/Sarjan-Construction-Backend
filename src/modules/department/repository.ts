@@ -6,10 +6,13 @@ import type {
   PrismaClient,
   ScopeType,
 } from '@prisma/client';
-import type { DepartmentCategory, Prisma } from '@prisma/client';
+import { Prisma, type DepartmentCategory } from '@prisma/client';
 import { mapOrgWriteError } from '../organization/errors.js';
 import { resolveSequenceCode } from '../sequence/service.js';
-import { MACHINERY_OPERATION_BUNDLE_CURRENT } from '../setup/machinery-bundle.js';
+import {
+  MACHINERY_OPERATION_BUNDLE_CURRENT,
+  MACHINERY_REQUESTER_SEEDED_KEYS,
+} from '../setup/machinery-bundle.js';
 import {
   makeOrgRepos,
   scopedUpdate,
@@ -212,6 +215,11 @@ export function makeDepartmentRepos(tx: Tx): DepartmentRepos {
           FROM "OperationCatalogueEntry"
           WHERE ("sensitive" = FALSE OR (${category}::"DepartmentCategory" = 'SAFETY' AND "key" = 'LABOUR_SENSITIVE_VIEW'))
             AND ${scopeType}::"ScopeType" = ANY("appliesTo")
+            -- Machinery-domain reviewer/decision keys stay off non-Machinery
+            -- departments by default: only the requester surface is seeded.
+            -- Reviewer ops remain reachable through explicit grants and never
+            -- anchor anywhere but the backing machinery department.
+            AND ("domain" <> 'MACHINERY' OR "key" IN (${Prisma.join([...MACHINERY_REQUESTER_SEEDED_KEYS])}))
             AND (
               (
                 "leadershipInheritable" = TRUE

@@ -17,6 +17,7 @@ interface FakeStore {
   projects: Record<string, unknown>[];
   sites: Record<string, unknown>[];
   departments: Record<string, unknown>[];
+  departmentOperations: Record<string, unknown>[];
   memberships: Record<string, unknown>[];
   auditLog: Record<string, unknown>[];
 }
@@ -121,6 +122,7 @@ function fakePrisma(store: FakeStore) {
               'headOfficeId',
               'projectId',
               'siteId',
+              'grantedVia',
             ] as const) {
               if (key in w && (a[key] ?? null) !== w[key]) return false;
             }
@@ -137,6 +139,20 @@ function fakePrisma(store: FakeStore) {
         const row = store.roleAssignments.find((a) => a.id === (where as { id: string }).id);
         Object.assign(row ?? {}, data);
         return row;
+      },
+    },
+    departmentOperation: {
+      findFirst: async ({ where }: Record<string, unknown>) => {
+        const w = where as Record<string, unknown>;
+        return (
+          store.departmentOperations.find(
+            (o) =>
+              o.companyId === w.companyId &&
+              o.departmentId === w.departmentId &&
+              o.operationKey === w.operationKey &&
+              o.status === w.status,
+          ) ?? null
+        );
       },
     },
     headOffice: {
@@ -304,6 +320,7 @@ function store(over: Partial<FakeStore> = {}): FakeStore {
       { id: 'd-fin-inactive', companyId: COMPANY, category: 'FINANCE', status: 'INACTIVE' },
       { id: 'd-fin-other', companyId: 'OTHER', category: 'FINANCE', status: 'ACTIVE' },
     ],
+    departmentOperations: [],
     memberships: [],
     auditLog: [],
     ...over,
