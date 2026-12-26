@@ -1683,7 +1683,7 @@ export class MachineRequestService {
     const page = rows.slice(0, filter.limit);
     const lastOfPage = page[page.length - 1];
     return {
-      items: page.map((r) => this.toSummary(r)),
+      items: await this.toSummaries(companyId, page),
       nextCursor:
         rows.length > filter.limit && lastOfPage !== undefined && lastOfPage.submittedAt !== null
           ? encodeSubmittedCursor(lastOfPage.submittedAt, lastOfPage.id)
@@ -2716,7 +2716,7 @@ export class MachineRequestService {
     const page = rows.slice(0, filter.limit);
     const lastOfPage = page[page.length - 1];
     return {
-      items: page.map((r) => this.toSummary(r)),
+      items: await this.toSummaries(companyId, page),
       nextCursor:
         rows.length > filter.limit && lastOfPage !== undefined
           ? encodeRequestCursor(lastOfPage.createdAt, lastOfPage.id)
@@ -2763,7 +2763,7 @@ export class MachineRequestService {
     const page = rows.slice(0, filter.limit);
     const lastOfPage = page[page.length - 1];
     return {
-      items: page.map((r) => this.toSummary(r)),
+      items: await this.toSummaries(companyId, page),
       nextCursor:
         rows.length > filter.limit && lastOfPage !== undefined
           ? encodeRequestCursor(lastOfPage.createdAt, lastOfPage.id)
@@ -3295,6 +3295,71 @@ export class MachineRequestService {
     };
   }
 
+  /** Batched safe summaries — display refs resolved in constant queries. */
+  private async toSummaries(companyId: string, rows: RequestRow[]) {
+    if (rows.length === 0) return [];
+    const siteIds = [...new Set(rows.map((r) => r.siteId))];
+    const deptIds = [
+      ...new Set(rows.flatMap((r) => [r.requestingDepartmentId, r.machineryDepartmentId])),
+    ];
+    const empIds = [...new Set(rows.map((r) => r.requesterEmployeeId))];
+    const machineIds = [
+      ...new Set(
+        rows.flatMap((r) => [
+          ...(r.machineId === null ? [] : [r.machineId]),
+          ...(r.decidedMachineId === null ? [] : [r.decidedMachineId]),
+        ]),
+      ),
+    ];
+    const categoryIds = [
+      ...new Set(rows.map((r) => r.categoryId).filter((id): id is string => id !== null)),
+    ];
+    const [sites, depts, emps, machines, categories] = await Promise.all([
+      this.prisma.site.findMany({
+        where: { companyId, id: { in: siteIds } },
+        select: { id: true, code: true, name: true },
+      }),
+      this.prisma.department.findMany({
+        where: { companyId, id: { in: deptIds } },
+        select: { id: true, code: true, name: true },
+      }),
+      empIds.length === 0
+        ? Promise.resolve([])
+        : this.prisma.employee.findMany({
+            where: { companyId, id: { in: empIds } },
+            select: { id: true, employeeCode: true, displayName: true },
+          }),
+      machineIds.length === 0
+        ? Promise.resolve([])
+        : this.prisma.machine.findMany({
+            where: { companyId, id: { in: machineIds } },
+            select: { id: true, code: true, name: true, siteId: true },
+          }),
+      categoryIds.length === 0
+        ? Promise.resolve([])
+        : this.prisma.machineryCategory.findMany({
+            where: { companyId, id: { in: categoryIds } },
+            select: { id: true, key: true, name: true },
+          }),
+    ]);
+    const siteBy = new Map(sites.map((s) => [s.id, s]));
+    const deptBy = new Map(depts.map((d) => [d.id, d]));
+    const empBy = new Map(emps.map((e) => [e.id, e]));
+    const machineBy = new Map(machines.map((m) => [m.id, m]));
+    const categoryBy = new Map(categories.map((c) => [c.id, c]));
+    return rows.map((r) => ({
+      ...this.toSummary(r),
+      site: siteBy.get(r.siteId) ?? null,
+      requestingDepartment: deptBy.get(r.requestingDepartmentId) ?? null,
+      machineryDepartment: deptBy.get(r.machineryDepartmentId) ?? null,
+      requester: empBy.get(r.requesterEmployeeId) ?? null,
+      machine: r.machineId !== null ? (machineBy.get(r.machineId) ?? null) : null,
+      decidedMachine:
+        r.decidedMachineId !== null ? (machineBy.get(r.decidedMachineId) ?? null) : null,
+      category: r.categoryId !== null ? (categoryBy.get(r.categoryId) ?? null) : null,
+    }));
+  }
+
   private async toDetail(
     db: PrismaClient | Tx,
     companyId: string,
@@ -3305,34 +3370,61 @@ export class MachineRequestService {
       emps: [r.requesterEmployeeId, r.responsibleEmployeeId, r.supervisorEmployeeId].filter(
         (x): x is string => x !== null,
       ),
+      machines: [r.machineId, r.decidedMachineId].filter((x): x is string => x !== null),
     };
-    const [site, departments, employees, machine, category] = await Promise.all([
-      db.site.findFirst({ where: { id: r.siteId, companyId }, select: { id: true, code: true, name: true } }),
-      db.department.findMany({
-        where: { companyId, id: { in: refIds.depts } },
-        select: { id: true, code: true, name: true },
-      }),
-      refIds.emps.length === 0
-        ? Promise.resolve([])
-        : db.employee.findMany({
-            where: { companyId, id: { in: refIds.emps } },
-            select: { id: true, employeeCode: true, displayName: true },
-          }),
-      r.machineId === null
-        ? Promise.resolve(null)
-        : db.machine.findFirst({
-            where: { id: r.machineId, companyId },
-            select: { id: true, code: true, name: true, siteId: true },
-          }),
-      r.categoryId === null
-        ? Promise.resolve(null)
-        : db.machineryCategory.findFirst({
-            where: { id: r.categoryId, companyId },
-            select: { id: true, key: true, name: true },
-          }),
-    ]);
+    const [site, departments, employees, machines, category, pendingAlt, latestAllocation] =
+      await Promise.all([
+        db.site.findFirst({ where: { id: r.siteId, companyId }, select: { id: true, code: true, name: true } }),
+        db.department.findMany({
+          where: { companyId, id: { in: refIds.depts } },
+          select: { id: true, code: true, name: true },
+        }),
+        refIds.emps.length === 0
+          ? Promise.resolve([])
+          : db.employee.findMany({
+              where: { companyId, id: { in: refIds.emps } },
+              select: { id: true, employeeCode: true, displayName: true },
+            }),
+        refIds.machines.length === 0
+          ? Promise.resolve([])
+          : db.machine.findMany({
+              where: { companyId, id: { in: refIds.machines } },
+              select: { id: true, code: true, name: true, siteId: true },
+            }),
+        r.categoryId === null
+          ? Promise.resolve(null)
+          : db.machineryCategory.findFirst({
+              where: { id: r.categoryId, companyId },
+              select: { id: true, key: true, name: true },
+            }),
+        db.machineRequestAlternative.findFirst({
+          where: { companyId, requestId: r.id, status: 'PENDING' },
+          orderBy: { createdAt: 'desc' },
+          select: {
+            id: true,
+            machineId: true,
+            proposedStartAt: true,
+            proposedEndAt: true,
+            note: true,
+            status: true,
+            machine: { select: { id: true, code: true, name: true } },
+          },
+        }),
+        db.machineAllocation.findFirst({
+          where: { companyId, requestId: r.id },
+          orderBy: { createdAt: 'desc' },
+          select: {
+            id: true,
+            code: true,
+            status: true,
+            reservedStartAt: true,
+            reservedEndAt: true,
+          },
+        }),
+      ]);
     const deptBy = new Map(departments.map((d) => [d.id, d]));
     const empBy = new Map(employees.map((e) => [e.id, e]));
+    const machineBy = new Map(machines.map((m) => [m.id, m]));
     const num = (v: { toNumber?: () => number } | null): number | null =>
       v === null ? null : typeof v.toNumber === 'function' ? v.toNumber() : Number(v);
     return {
@@ -3364,8 +3456,31 @@ export class MachineRequestService {
         r.responsibleEmployeeId !== null ? (empBy.get(r.responsibleEmployeeId) ?? null) : null,
       supervisorEmployee:
         r.supervisorEmployeeId !== null ? (empBy.get(r.supervisorEmployeeId) ?? null) : null,
-      machine,
+      machine: r.machineId !== null ? (machineBy.get(r.machineId) ?? null) : null,
+      decidedMachine:
+        r.decidedMachineId !== null ? (machineBy.get(r.decidedMachineId) ?? null) : null,
       category,
+      activeAlternative: pendingAlt
+        ? {
+            id: pendingAlt.id,
+            machineId: pendingAlt.machineId,
+            machine: pendingAlt.machine,
+            proposedStartAt: pendingAlt.proposedStartAt.toISOString(),
+            proposedEndAt: pendingAlt.proposedEndAt.toISOString(),
+            note: pendingAlt.note,
+            status: pendingAlt.status,
+          }
+        : null,
+      allocation: latestAllocation
+        ? {
+            id: latestAllocation.id,
+            code: latestAllocation.code,
+            status: latestAllocation.status,
+            reservedStartAt: latestAllocation.reservedStartAt.toISOString(),
+            reservedEndAt: latestAllocation.reservedEndAt.toISOString(),
+            custodyOpen: ['HANDED_OVER', 'IN_USE'].includes(latestAllocation.status),
+          }
+        : null,
     };
   }
 }

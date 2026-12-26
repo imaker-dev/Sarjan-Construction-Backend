@@ -1589,8 +1589,20 @@ export class MachineInspectionPlanService {
       take: limit + 1,
     });
     const page = rows.slice(0, limit);
+    const siteIds = [...new Set(page.map((p) => p.siteId))];
+    const sites =
+      siteIds.length === 0
+        ? []
+        : await this.prisma.site.findMany({
+            where: { companyId, id: { in: siteIds } },
+            select: { id: true, code: true, name: true },
+          });
+    const siteBy = new Map(sites.map((s) => [s.id, s]));
     return {
-      plans: page,
+      plans: page.map((p) => ({
+        ...p,
+        site: siteBy.get(p.siteId) ?? null,
+      })),
       nextCursor: rows.length > limit ? (page[page.length - 1]?.id ?? null) : null,
     };
   }

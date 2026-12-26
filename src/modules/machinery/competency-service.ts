@@ -577,7 +577,7 @@ export class MachineCompetencyService {
     filter: { employeeId?: string; competency?: string; status?: string; limit?: number },
   ) {
     await this.assertConfigureAuthority(actor.actorId, companyId);
-    return this.prisma.machineCompetencyApplicability.findMany({
+    const rows = await this.prisma.machineCompetencyApplicability.findMany({
       where: {
         companyId,
         ...(filter.employeeId !== undefined ? { employeeId: filter.employeeId } : {}),
@@ -587,5 +587,29 @@ export class MachineCompetencyService {
       orderBy: { createdAt: 'desc' },
       take: Math.min(filter.limit ?? 100, 200),
     });
+    if (rows.length === 0) return [];
+    const empIds = [...new Set(rows.map((r) => r.employeeId))];
+    const categoryIds = [
+      ...new Set(rows.map((r) => r.categoryId).filter((id): id is string => id !== null)),
+    ];
+    const [employees, categories] = await Promise.all([
+      this.prisma.employee.findMany({
+        where: { companyId, id: { in: empIds } },
+        select: { id: true, employeeCode: true, displayName: true },
+      }),
+      categoryIds.length === 0
+        ? Promise.resolve([])
+        : this.prisma.machineryCategory.findMany({
+            where: { companyId, id: { in: categoryIds } },
+            select: { id: true, key: true, name: true },
+          }),
+    ]);
+    const empBy = new Map(employees.map((e) => [e.id, e]));
+    const categoryBy = new Map(categories.map((c) => [c.id, c]));
+    return rows.map((r) => ({
+      ...r,
+      employee: empBy.get(r.employeeId) ?? null,
+      category: r.categoryId !== null ? (categoryBy.get(r.categoryId) ?? null) : null,
+    }));
   }
 }

@@ -303,7 +303,27 @@ export class MachineClearanceService {
       where: { companyId },
       orderBy: [{ examinationType: 'asc' }, { id: 'asc' }],
     });
-    return { requirements };
+    const categoryIds = [
+      ...new Set(
+        requirements
+          .map((r) => r.categoryId)
+          .filter((id): id is string => id !== null),
+      ),
+    ];
+    const categories =
+      categoryIds.length === 0
+        ? []
+        : await this.prisma.machineryCategory.findMany({
+            where: { companyId, id: { in: categoryIds } },
+            select: { id: true, key: true, name: true },
+          });
+    const categoryBy = new Map(categories.map((c) => [c.id, c]));
+    return {
+      requirements: requirements.map((r) => ({
+        ...r,
+        category: r.categoryId !== null ? (categoryBy.get(r.categoryId) ?? null) : null,
+      })),
+    };
   }
 
   /** Deactivation is forward-looking truth: existing verified examinations

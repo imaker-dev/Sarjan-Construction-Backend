@@ -529,8 +529,22 @@ export class MachineHealthService {
     });
     const hasMore = rows.length > limit;
     const page = hasMore ? rows.slice(0, limit) : rows;
+    const categoryIds = [
+      ...new Set(page.map((r) => r.categoryId).filter((id): id is string => id !== null)),
+    ];
+    const categories =
+      categoryIds.length === 0
+        ? []
+        : await this.prisma.machineryCategory.findMany({
+            where: { companyId, id: { in: categoryIds } },
+            select: { id: true, key: true, name: true },
+          });
+    const categoryBy = new Map(categories.map((c) => [c.id, c]));
     return {
-      items: page,
+      items: page.map((r) => ({
+        ...r,
+        category: r.categoryId !== null ? (categoryBy.get(r.categoryId) ?? null) : null,
+      })),
       nextCursor: hasMore ? encodeCursor(page[page.length - 1]?.id ?? '') : null,
     };
   }
@@ -2523,8 +2537,22 @@ export class MachineHealthService {
     });
     const hasMore = rows.length > limit;
     const page = hasMore ? rows.slice(0, limit) : rows;
+    const categoryIds = [
+      ...new Set(page.map((r) => r.categoryId).filter((id): id is string => id !== null)),
+    ];
+    const categories =
+      categoryIds.length === 0
+        ? []
+        : await this.prisma.machineryCategory.findMany({
+            where: { companyId, id: { in: categoryIds } },
+            select: { id: true, key: true, name: true },
+          });
+    const categoryBy = new Map(categories.map((c) => [c.id, c]));
     return {
-      items: page,
+      items: page.map((r) => ({
+        ...r,
+        category: r.categoryId !== null ? (categoryBy.get(r.categoryId) ?? null) : null,
+      })),
       nextCursor: hasMore ? encodeCursor(page[page.length - 1]?.id ?? '') : null,
     };
   }
