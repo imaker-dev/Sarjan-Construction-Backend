@@ -388,8 +388,28 @@ export const MACHINERY_OPERATION_BUNDLE_V6 = [
   ...MACHINERY_BUNDLE_V6_ADDITIONS,
 ] as const;
 
-export const MACHINERY_BUNDLE_CURRENT_VERSION = 6 as const;
-export const MACHINERY_OPERATION_BUNDLE_CURRENT = MACHINERY_OPERATION_BUNDLE_V6;
+// V7 — Machinery work evidence M6: report drafting/submission, dispute
+// resolution, per-site operator suspension, booking adjustments. Decision
+// keys stay non-leadership-inheritable per the reviewed inheritance rules;
+// requester-side review keys do NOT join this bundle — they are seeded at
+// eligible requesting departments through MACHINERY_REQUESTER_SEEDED_KEYS.
+export const MACHINERY_BUNDLE_V7_ADDITIONS = [
+  'MACHINERY_WORK_REPORT_VIEW',
+  'MACHINERY_WORK_REPORT_DRAFT',
+  'MACHINERY_WORK_REPORT_SUBMIT',
+  'MACHINERY_COMPLETION_DISPUTE_RESOLVE',
+  'MACHINERY_OPERATOR_SITE_SUSPEND',
+  'MACHINERY_OPERATOR_SITE_REINSTATE',
+  'MACHINERY_BOOKING_ADJUSTMENT_PROPOSE',
+  'MACHINERY_BOOKING_ADJUSTMENT_DECIDE',
+] as const;
+export const MACHINERY_OPERATION_BUNDLE_V7 = [
+  ...MACHINERY_OPERATION_BUNDLE_V6,
+  ...MACHINERY_BUNDLE_V7_ADDITIONS,
+] as const;
+
+export const MACHINERY_BUNDLE_CURRENT_VERSION = 7 as const;
+export const MACHINERY_OPERATION_BUNDLE_CURRENT = MACHINERY_OPERATION_BUNDLE_V7;
 export const MACHINERY_BUNDLE_CURRENT_KEY_SET: ReadonlySet<string> = new Set(
   MACHINERY_OPERATION_BUNDLE_CURRENT,
 );
@@ -411,4 +431,9 @@ export const MACHINERY_REQUESTER_SEEDED_KEYS = [
   'MACHINERY_REQUEST_ALTERNATIVE_ACCEPT',
   'MACHINERY_AVAILABILITY_VIEW',
   'MACHINERY_SCHEDULE_VIEW',
+  // M6 — requester-side completion review. Seeded at eligible requesting
+  // departments so the requester/responsible/delegate can review reports
+  // WITHOUT any machinery administration capability.
+  'MACHINERY_COMPLETION_REVIEW',
+  'MACHINERY_COMPLETION_REVIEW_DELEGATE',
 ] as const;

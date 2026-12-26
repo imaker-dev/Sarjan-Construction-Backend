@@ -13,6 +13,9 @@ import {
   MACHINERY_BUNDLE_V5_ADDITIONS,
   MACHINERY_OPERATION_BUNDLE_V6,
   MACHINERY_BUNDLE_V6_ADDITIONS,
+  MACHINERY_OPERATION_BUNDLE_V7,
+  MACHINERY_BUNDLE_V7_ADDITIONS,
+  MACHINERY_REQUESTER_SEEDED_KEYS,
   MACHINERY_BUNDLE_CURRENT_KEY_SET,
   MACHINERY_BUNDLE_VERSION,
   MACHINERY_BUNDLE_CURRENT_VERSION,
@@ -164,7 +167,6 @@ describe('Machinery bundle integrity', () => {
   });
 
   it('bundle V6 adds exactly the two booking request hold/resume keys, preserving V5 immutably', () => {
-    expect(MACHINERY_BUNDLE_CURRENT_VERSION).toBe(6);
     expect(MACHINERY_OPERATION_BUNDLE_V6).toHaveLength(291);
     expect(new Set(MACHINERY_OPERATION_BUNDLE_V6).size).toBe(291);
     // V5 is never mutated — the first 289 keys are exactly the V5 bundle in order.
@@ -175,7 +177,6 @@ describe('Machinery bundle integrity', () => {
       'MACHINERY_REQUEST_HOLD',
       'MACHINERY_REQUEST_RESUME',
     ]);
-    expect(MACHINERY_OPERATION_BUNDLE_CURRENT).toBe(MACHINERY_OPERATION_BUNDLE_V6);
     for (const key of MACHINERY_BUNDLE_V6_ADDITIONS) {
       expect(MACHINERY_BUNDLE_CURRENT_KEY_SET.has(key)).toBe(true);
     }
@@ -189,6 +190,48 @@ describe('Machinery bundle integrity', () => {
       expect(sql).toContain(key);
       const row = sql.split(/\r?\n/).find((l) => l.includes(`'${key}'`)) ?? '';
       expect(row.trimEnd().endsWith('FALSE)')).toBe(true);
+    }
+  });
+
+  it('bundle V7 adds exactly the eight work-evidence M6 keys, preserving V6 immutably', () => {
+    expect(MACHINERY_BUNDLE_CURRENT_VERSION).toBe(7);
+    expect(MACHINERY_OPERATION_BUNDLE_V7).toHaveLength(299);
+    expect(new Set(MACHINERY_OPERATION_BUNDLE_V7).size).toBe(299);
+    expect([...MACHINERY_OPERATION_BUNDLE_V7].slice(0, 291)).toEqual([
+      ...MACHINERY_OPERATION_BUNDLE_V6,
+    ]);
+    expect(MACHINERY_BUNDLE_V7_ADDITIONS).toEqual([
+      'MACHINERY_WORK_REPORT_VIEW',
+      'MACHINERY_WORK_REPORT_DRAFT',
+      'MACHINERY_WORK_REPORT_SUBMIT',
+      'MACHINERY_COMPLETION_DISPUTE_RESOLVE',
+      'MACHINERY_OPERATOR_SITE_SUSPEND',
+      'MACHINERY_OPERATOR_SITE_REINSTATE',
+      'MACHINERY_BOOKING_ADJUSTMENT_PROPOSE',
+      'MACHINERY_BOOKING_ADJUSTMENT_DECIDE',
+    ]);
+    expect(MACHINERY_OPERATION_BUNDLE_CURRENT).toBe(MACHINERY_OPERATION_BUNDLE_V7);
+    for (const key of MACHINERY_BUNDLE_V7_ADDITIONS) {
+      expect(MACHINERY_BUNDLE_CURRENT_KEY_SET.has(key)).toBe(true);
+    }
+    const sql = readFileSync(
+      'prisma/migrations/20270228000000_machine_work_evidence_m6/migration.sql',
+      'utf8',
+    );
+    for (const key of MACHINERY_BUNDLE_V7_ADDITIONS) {
+      expect(sql).toContain(key);
+    }
+    // Decision keys are non-leadership-inheritable; PROPOSE may inherit.
+    const decideRow = sql.split(/\r?\n/).find((l) => l.includes('MACHINERY_BOOKING_ADJUSTMENT_DECIDE')) ?? '';
+    expect(decideRow.trimEnd().endsWith('FALSE)')).toBe(true);
+    const disputeRow = sql.split(/\r?\n/).find((l) => l.includes('MACHINERY_COMPLETION_DISPUTE_RESOLVE')) ?? '';
+    expect(disputeRow.trimEnd().endsWith('FALSE)')).toBe(true);
+    // Requester-side review keys are in the catalogue migration and seeded
+    // at requesting departments — but NEVER in the machinery bundle.
+    for (const key of ['MACHINERY_COMPLETION_REVIEW', 'MACHINERY_COMPLETION_REVIEW_DELEGATE']) {
+      expect(sql).toContain(key);
+      expect(MACHINERY_REQUESTER_SEEDED_KEYS).toContain(key);
+      expect(MACHINERY_BUNDLE_CURRENT_KEY_SET.has(key)).toBe(false);
     }
   });
 

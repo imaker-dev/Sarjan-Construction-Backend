@@ -1,6 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { Type } from '@sinclair/typebox';
-import type { ScopeTarget } from '../access-control/service.js';
 import { UnauthorizedError } from '../../common/errors/app-error.js';
 import type { ActorContext } from '../organization/types.js';
 import type { MachinerySetupService } from './setup-service.js';
@@ -20,10 +19,6 @@ const actorOf = (request: FastifyRequest): ActorContext => ({
   actorId: (request.principal as { actorId: string }).actorId,
   actorType: 'USER',
 });
-const atCompany = (request: FastifyRequest): ScopeTarget => {
-  const companyId = companyIdOf(request);
-  return { companyId, scopeType: 'COMPANY', scopeId: companyId };
-};
 
 // ---------------------------------------------------------------------------
 // TypeBox schemas

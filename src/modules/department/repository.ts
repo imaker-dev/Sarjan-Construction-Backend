@@ -221,7 +221,12 @@ export function makeDepartmentRepos(tx: Tx): DepartmentRepos {
             -- anchor anywhere but the backing machinery department.
             AND ("domain" <> 'MACHINERY' OR "key" IN (${Prisma.join([...MACHINERY_REQUESTER_SEEDED_KEYS])}))
             AND (
-              (
+              -- The requester surface is seeded exactly as defined — several
+              -- of its keys (M6 completion review) are deliberately
+              -- non-leadership-inheritable in the catalogue, but they are
+              -- still part of the default seed for every eligible department.
+              "key" IN (${Prisma.join([...MACHINERY_REQUESTER_SEEDED_KEYS])})
+              OR (
                 "leadershipInheritable" = TRUE
                 AND (
                   ${category}::"DepartmentCategory" <> 'SAFETY'

@@ -252,8 +252,48 @@ const TITLES: Record<string, (s: Record<string, string>) => string> = {
     `Machinery operator reassigned (${s.allocationCode ?? ''})`.trim(),
   MACHINE_ALLOCATION_OPERATOR_UNASSIGNED: (s) =>
     `Machinery operator unassigned (${s.allocationCode ?? ''})`.trim(),
+  // Machine Booking M5 — monitoring + reminder automation.
+  MACHINE_REQUEST_EXPIRED: (s) =>
+    `Machinery request expired (${s.requestCode ?? ''})`.trim(),
+  MACHINE_ALLOCATION_REMINDER_HANDOVER_UPCOMING: (s) =>
+    `Machinery handover due soon (${s.allocationCode ?? ''})`.trim(),
+  MACHINE_ALLOCATION_REMINDER_RETURN_DUE: (s) =>
+    `Machinery return due soon (${s.allocationCode ?? ''})`.trim(),
+  MACHINE_ALLOCATION_REMINDER_WORK_FINISHED_PENDING: (s) =>
+    `Machinery return not yet submitted (${s.allocationCode ?? ''})`.trim(),
+  MACHINE_ALLOCATION_REMINDER_RETURN_CONFIRM_PENDING: (s) =>
+    `Machinery return awaiting confirmation (${s.allocationCode ?? ''})`.trim(),
+  MACHINE_ALLOCATION_REMINDER_LATE_RETURN: (s) =>
+    `Machinery return overdue (${s.allocationCode ?? ''})`.trim(),
+  MACHINE_ALLOCATION_SAFETY_DISRUPTION: (s) =>
+    `Machinery booking affected by safety hold (${s.allocationCode ?? ''})`.trim(),
   MACHINE_AVAILABILITY_CHANGED: (s) =>
     `Machine availability changed (${s.machineCode ?? s.machineId ?? ''})`.trim(),
+  // Machine Work Evidence M6 — report submissions, reviews, delegation.
+  MACHINE_PRE_WORK_REPORT_SUBMITTED: (s) =>
+    `Machinery pre-work report submitted (${s.allocationCode ?? ''})`.trim(),
+  MACHINE_COMPLETION_REPORT_SUBMITTED: (s) =>
+    `Machinery completion report submitted (${s.allocationCode ?? ''})`.trim(),
+  MACHINE_COMPLETION_REVIEW_ACCEPT_AND_CLOSE: (s) =>
+    `Machinery completion accepted (${s.allocationCode ?? ''})`.trim(),
+  MACHINE_COMPLETION_REVIEW_RETURN_FOR_CORRECTION: (s) =>
+    `Machinery completion returned for correction (${s.allocationCode ?? ''})`.trim(),
+  MACHINE_COMPLETION_REVIEW_DISPUTE_OPENED: (s) =>
+    `Machinery completion disputed (${s.allocationCode ?? ''})`.trim(),
+  MACHINE_COMPLETION_DISPUTE_ACCEPT: (s) =>
+    `Machinery dispute resolved — accepted (${s.allocationCode ?? ''})`.trim(),
+  MACHINE_COMPLETION_DISPUTE_REQUIRE_CORRECTION: (s) =>
+    `Machinery dispute resolved — correction required (${s.allocationCode ?? ''})`.trim(),
+  MACHINE_COMPLETION_DELEGATE_APPOINTED: (s) =>
+    `Machinery review delegation (${s.allocationCode ?? ''})`.trim(),
+  MACHINE_ALLOCATION_REMINDER_REVIEW_PENDING: (s) =>
+    `Machinery completion review pending (${s.allocationCode ?? ''})`.trim(),
+  MACHINE_ALLOCATION_ADJUSTMENT_PROPOSED: (s) =>
+    `Machinery slot adjustment proposed (${s.allocationCode ?? ''})`.trim(),
+  MACHINE_ALLOCATION_ADJUSTMENT_APPROVED: (s) =>
+    `Machinery slot adjustment approved (${s.allocationCode ?? ''})`.trim(),
+  MACHINE_ALLOCATION_ADJUSTMENT_REJECTED: (s) =>
+    `Machinery slot adjustment rejected (${s.allocationCode ?? ''})`.trim(),
   SAFETY_HAZARD_UPDATED: (s) => `Hazard updated: ${s.hazardTitle ?? 'safety hazard'}`,
 };
 

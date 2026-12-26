@@ -223,6 +223,16 @@ model Company {
   machineRequestEvents                  MachineRequestEvent[]
   machineAllocations                    MachineAllocation[]
   machineAllocationEvents               MachineAllocationEvent[]
+  machineAllocationReminders            MachineAllocationReminder[]
+  machineBookingMonitorCursors          MachineBookingMonitorCursor[]
+  machineOperatorProfiles               MachineOperatorProfile[]
+  machineOperatorSiteSuspensions        MachineOperatorSiteSuspension[]
+  machineAllocationWorkReports          MachineAllocationWorkReport[]
+  machineAllocationWorkReportRevisions  MachineAllocationWorkReportRevision[]
+  machineCompletionReviews              MachineCompletionReview[]
+  machineCompletionReviewDelegates      MachineCompletionReviewDelegate[]
+  machineMeterResetExceptions           MachineMeterResetException[]
+  machineAllocationAdjustments          MachineAllocationAdjustment[]
   machineBookingSettings                MachineBookingSettings?
 }
 
@@ -812,6 +822,7 @@ model Employee {
   machineRequestsAsResponsible   MachineRequest[]    @relation("RequestResponsible")
   machineRequestsAsSupervisor    MachineRequest[]    @relation("RequestSupervisor")
   machineAllocationsAsOperator   MachineAllocation[] @relation("AllocationOperator")
+  machineOperatorProfile         MachineOperatorProfile?
   machineAllocationsAsHandoverTo MachineAllocation[] @relation("AllocationHandoverTo")
 
   @@unique([companyId, employeeCode])
@@ -6893,6 +6904,15 @@ model MachineAllocation {
   noShowAt                DateTime?                      @db.Timestamptz
   lateReturnFlaggedAt     DateTime?                      @db.Timestamptz
   safetyBlocked           Boolean                        @default(false)
+  // M6 — closure track decoupled from physical custody. workReportRequired
+  // is pinned at booking acceptance from the company enablement rule;
+  // completionReviewStatus tracks the requester-review lifecycle. For
+  // legacy allocations both stay false/NONE → M4 release semantics apply.
+  workReportRequired      Boolean                        @default(false)
+  completionReviewStatus  String                         @default("NONE") @db.VarChar(20) // NONE|PENDING_REVIEW|ACCEPTED|RETURNED|DISPUTED
+  workAcceptedAt          DateTime?                      @db.Timestamptz
+  workAcceptedByPrincipalId String?                      @db.Uuid
+  evidencePolicyPinnedJson Json?
   status                  MachineAllocationStatus        @default(RESERVED)
   version                 Int                            @default(0)
   idempotencyKey          String?                        @db.VarChar(80)
@@ -6913,6 +6933,11 @@ model MachineAllocation {
   extensionOf          MachineAllocation?         @relation("AllocationExtension", fields: [extensionOfAllocationId, companyId], references: [id, companyId], onDelete: Restrict)
   extensions           MachineAllocation[]        @relation("AllocationExtension")
   events               MachineAllocationEvent[]
+  reminders            MachineAllocationReminder[]
+  workReports          MachineAllocationWorkReport[]
+  completionReviews    MachineCompletionReview[]
+  reviewDelegates      MachineCompletionReviewDelegate[]
+  adjustments          MachineAllocationAdjustment[]
   headOffice           HeadOffice?                @relation(fields: [headOfficeId, companyId], references: [id, companyId], onDelete: Restrict)
   headOfficeId         String?                    @db.Uuid
 
@@ -6960,6 +6985,32 @@ model MachineBookingSettings {
   autoExpireEnabled          Boolean  @default(false)
   requestExpireAfterHours    Int?
   maxRequestHorizonDays      Int?
+  // M5 monitoring/reminder automation. remindersEnabled controls ONLY the
+  // five ordinary reminder kinds — late detection/flagging always runs,
+  // and safety-disruption notifications have their own switch. The auto*
+  // transitions stay opt-in and are cut off by their enabledAt stamps so
+  // flipping a switch on never sweeps a backlog of long-dead rows.
+  remindersEnabled           Boolean  @default(true)
+  safetyDisruptionNotificationsEnabled Boolean @default(true)
+  handoverReminderOffsets    Int[]    @default([])
+  returnReminderOffsets      Int[]    @default([])
+  workFinishedReminderMinutes Int     @default(120)
+  returnConfirmReminderMinutes Int    @default(60)
+  lateReturnCadenceMinutes   Int      @default(60)
+  lateReturnReminderMaxCount Int      @default(3)
+  lateAffectedLeadHours      Int      @default(24)
+  lateEscalateToLeadership   Boolean  @default(false)
+  reminderCatchupHours       Int      @default(24)
+  autoNoShowEnabledAt        DateTime? @db.Timestamptz
+  autoExpireEnabledAt        DateTime? @db.Timestamptz
+  // M6 — work-evidence rollout. Disabled by default; enabling pins the
+  // evidence policy snapshot onto allocations accepted AFTER enablement
+  // only — never retrospective. The policy Json declares required photos/
+  // meter evidence per kind; missing mandatory evidence fails closed.
+  workEvidenceRequired       Boolean  @default(false)
+  workEvidencePolicyJson     Json?
+  workEvidenceEnabledAt      DateTime? @db.Timestamptz
+  reviewOverdueReminderHours Int      @default(24)
   version                    Int      @default(0)
   createdAt                  DateTime @default(now()) @db.Timestamptz
   updatedAt                  DateTime @updatedAt @db.Timestamptz
@@ -6967,4 +7018,310 @@ model MachineBookingSettings {
   company     Company      @relation(fields: [companyId], references: [id], onDelete: Restrict)
 
   @@unique([companyId])
+}
+
+/// M5 — durable reminder/dispatch record for booking automation. One row
+/// per (allocation, kind, schedule episode): the unique key is the dedupe
+/// identity, so rescheduling or extension simply yields a new episode row
+/// while the sweep suppresses the obsolete one. `scheduledFor` +
+/// `status` drive the bounded dispatch pass; recipientPrincipalIds and
+/// outboxEventKey record the committed dispatch receipt.
+model MachineAllocationReminder {
+  id                    String   @id @default(uuid()) @db.Uuid
+  companyId             String   @db.Uuid
+  allocationId          String   @db.Uuid
+  kind                  String // HANDOVER_UPCOMING|RETURN_DUE|WORK_FINISHED_PENDING|RETURN_CONFIRM_PENDING|LATE_RETURN|SAFETY_DISRUPTION
+  episodeKey            String // schedule-episode identity — e.g. `end:{iso}`; a reschedule/extension starts a new episode
+  sequence              Int      @default(0)
+  scheduledFor          DateTime @db.Timestamptz
+  status                String   @default("QUEUED") // QUEUED|DISPATCHED|SUPPRESSED|FAILED|NO_RECIPIENTS
+  attempts              Int      @default(0)
+  lastError             String?
+  recipientPrincipalIds String[] @default([])
+  outboxEventKey        String?
+  dispatchedAt          DateTime? @db.Timestamptz
+  suppressedAt          DateTime? @db.Timestamptz
+  suppressReason        String?
+  createdAt             DateTime @default(now()) @db.Timestamptz
+  updatedAt             DateTime @updatedAt @db.Timestamptz
+
+  nextAttemptAt         DateTime? @db.Timestamptz
+  retriedByPrincipalId  String?   @db.Uuid
+  retriedAt             DateTime? @db.Timestamptz
+
+  company    Company           @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  // Composite tenant FK — a reminder can never point at another tenant's
+  // allocation even when both ids exist. Cascade mirrors
+  // MachineAllocationEvent: the ledger is an operational trail of the
+  // allocation row, never independently retained.
+  allocation MachineAllocation @relation(fields: [allocationId, companyId], references: [id, companyId], onDelete: Cascade)
+
+  @@unique([companyId, allocationId, kind, episodeKey])
+  @@index([companyId, status, scheduledFor])
+  @@index([companyId, allocationId])
+}
+
+// M5 — durable per-company/phase keyset cursors. Bounded scans alone are
+// not fair: rows that stay eligible re-win "oldest N" forever. A durable
+// cursor guarantees wrap-around progress across ticks, restarts, and
+// multiple workers (the row lock serializes the claim).
+model MachineBookingMonitorCursor {
+  id        String   @id @default(uuid()) @db.Uuid
+  companyId String   @db.Uuid
+  phase     String   @db.VarChar(80) // PLAN_RESERVATION|PLAN_CUSTODY*|DISRUPTION_HOLD|DISRUPTION_MACHINE:{id}|AUTO_NOSHOW|AUTO_EXPIRE
+  cursor    String?  @db.Uuid
+  updatedAt DateTime @updatedAt @db.Timestamptz
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, phase])
+}
+
+// ---------------------------------------------------------------------------
+// M6 — operator management, work-evidence reports, requester review,
+// completion closure, and booking adjustments.
+// ---------------------------------------------------------------------------
+
+/// Operator-specific extension of the EXISTING Employee identity — never a
+/// parallel identity system. Government IDs/licences/certificates stay in
+/// EmployeeDocument with their verification+expiry workflow; machine
+/// qualification stays in MachineCompetencyApplicability. This row carries
+/// only what Employee does not: DOB/address/photo/experience and the
+/// machinery-specific eligibility flag. Creating it never creates a
+/// Principal login, never grants operations, never qualifies anyone.
+model MachineOperatorProfile {
+  id                     String    @id @default(uuid()) @db.Uuid
+  companyId              String    @db.Uuid
+  employeeId             String    @db.Uuid
+  dateOfBirth            DateTime? @db.Date
+  currentAddress         String?   @db.VarChar(500)
+  permanentAddress       String?   @db.VarChar(500)
+  profilePhotoDocumentId String?   @db.Uuid
+  experienceStartDate    DateTime? @db.Date
+  // Company-wide machinery eligibility flag — separate from Employee.status
+  // and from per-site suspensions. INACTIVE here never disables the employee.
+  eligibility            String    @default("ACTIVE") @db.VarChar(20) // ACTIVE|INACTIVE
+  eligibilityReason      String?   @db.VarChar(500)
+  notes                  String?   @db.VarChar(1000)
+  version                Int       @default(0)
+  createdAt              DateTime  @default(now()) @db.Timestamptz
+  updatedAt              DateTime  @updatedAt @db.Timestamptz
+
+  company  Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  employee Employee @relation(fields: [employeeId, companyId], references: [id, companyId], onDelete: Restrict)
+
+  @@unique([employeeId, companyId])
+  @@unique([id, companyId])
+  @@index([companyId, eligibility])
+}
+
+/// Per-site PI/PD/machinery operator suspension — a site action NEVER
+/// disables the employee globally and never affects other sites. At most
+/// one OPEN row per (employee, site) — enforced by partial unique index.
+model MachineOperatorSiteSuspension {
+  id                      String    @id @default(uuid()) @db.Uuid
+  companyId               String    @db.Uuid
+  employeeId              String    @db.Uuid
+  siteId                  String    @db.Uuid
+  status                  String    @default("OPEN") @db.VarChar(20) // OPEN|LIFTED
+  reason                  String    @db.VarChar(500)
+  suspendedByPrincipalId  String    @db.Uuid
+  suspendedAt             DateTime  @db.Timestamptz
+  liftedByPrincipalId     String?   @db.Uuid
+  liftedAt                DateTime? @db.Timestamptz
+  liftReason              String?   @db.VarChar(500)
+  createdAt               DateTime  @default(now()) @db.Timestamptz
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  @@unique([id, companyId])
+  @@index([companyId, employeeId, siteId, status])
+}
+
+/// One work-evidence report per (allocation, kind). PRE_WORK is the
+/// before-work evidence record; COMPLETION is the after-work report.
+/// Drafts mutate freely in draftJson; every submission appends an
+/// immutable MachineAllocationWorkReportRevision — reviewed evidence is
+/// never rewritten. The evidence policy is pinned on the ALLOCATION at
+/// booking acceptance and copied here at creation.
+model MachineAllocationWorkReport {
+  id                    String   @id @default(uuid()) @db.Uuid
+  companyId             String   @db.Uuid
+  allocationId          String   @db.Uuid
+  machineId             String   @db.Uuid
+  kind                  String   @db.VarChar(20) // PRE_WORK|COMPLETION
+  status                String   @default("DRAFT") @db.VarChar(20) // DRAFT|SUBMITTED
+  draftJson             Json?
+  currentRevision       Int      @default(0)
+  pinnedPolicyJson      Json?
+  submittedByEmployeeId String?  @db.Uuid
+  createdByPrincipalId  String   @db.Uuid
+  version               Int      @default(0)
+  createdAt             DateTime @default(now()) @db.Timestamptz
+  updatedAt             DateTime @updatedAt @db.Timestamptz
+
+  company    Company           @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  allocation MachineAllocation @relation(fields: [allocationId, companyId], references: [id, companyId], onDelete: Cascade)
+  revisions  MachineAllocationWorkReportRevision[]
+  reviews    MachineCompletionReview[]
+
+  @@unique([companyId, allocationId, kind])
+  @@unique([id, companyId])
+  @@index([companyId, machineId, kind])
+}
+
+/// Immutable submitted revision — content-hash pinned, contributor list
+/// drives the self-review prohibition for EVERY contributor.
+model MachineAllocationWorkReportRevision {
+  id                            String   @id @default(uuid()) @db.Uuid
+  companyId                     String   @db.Uuid
+  reportId                      String   @db.Uuid
+  revision                      Int
+  observedAt                    DateTime? @db.Timestamptz // user-reported observation time
+  serverRecordedAt              DateTime @db.Timestamptz     // server truth
+  submittedByEmployeeId         String   @db.Uuid
+  submittedByPrincipalId        String   @db.Uuid
+  contributorEmployeeIds        String[] @default([]) @db.Uuid
+  workLocationText              String?  @db.VarChar(500)
+  gpsLat                        Decimal? @db.Decimal(9, 6)
+  gpsLng                        Decimal? @db.Decimal(9, 6)
+  sitePhotosJson                Json     @default("[]")
+  conditionPhotosJson           Json     @default("[]")
+  hourMeterReading              Decimal? @db.Decimal(12, 2)
+  hourMeterUnit                 String?  @db.VarChar(20)
+  hourMeterPhotoDocumentId      String?  @db.Uuid
+  odometerReading               Decimal? @db.Decimal(12, 2)
+  odometerUnit                  String?  @db.VarChar(20)
+  odometerPhotoDocumentId       String?  @db.Uuid
+  engineOilObservationJson      Json?
+  hydraulicOilObservationJson   Json?
+  coolantObservationJson        Json?
+  fuelObservationJson           Json? // { level?, unit?, method: VISUAL_PERCENT|GAUGE|MEASURED } — unknown ≠ zero
+  damageObservationsJson        Json?
+  workDescription               String?  @db.VarChar(2000)
+  completedQuantity             Decimal? @db.Decimal(14, 3)
+  completedQuantityUnit         String?  @db.VarChar(30)
+  completionState               String?  @db.VarChar(20) // COMPLETE|PARTIAL|NO_WORK — COMPLETION kind only
+  issuesJson                    Json?
+  remarks                       String?  @db.VarChar(2000)
+  supportingDocumentIds         String[] @default([]) @db.Uuid
+  contentHash                   String   @db.VarChar(64)
+  createdAt                     DateTime @default(now()) @db.Timestamptz
+
+  company Company                   @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  report  MachineAllocationWorkReport @relation(fields: [reportId, companyId], references: [id, companyId], onDelete: Restrict)
+
+  @@unique([reportId, revision])
+  @@unique([id, companyId])
+  @@index([companyId, reportId])
+}
+
+/// Immutable requester review decision — binds the exact revision content
+/// it decided on (B1 F2 rule: one final decision per revision; a new
+/// submission invalidates stale review attempts).
+model MachineCompletionReview {
+  id                  String   @id @default(uuid()) @db.Uuid
+  companyId           String   @db.Uuid
+  allocationId        String   @db.Uuid
+  reportId            String   @db.Uuid
+  revision            Int
+  contentHash         String   @db.VarChar(64)
+  decision            String   @db.VarChar(30) // ACCEPT_AND_CLOSE|RETURN_FOR_CORRECTION|DISPUTE_OPENED|DISPUTE_ACCEPT|DISPUTE_REQUIRE_CORRECTION
+  remarks             String   @db.VarChar(2000)
+  reviewerPrincipalId String   @db.Uuid
+  reviewerEmployeeId  String   @db.Uuid
+  reviewerBasis       String   @db.VarChar(30) // REQUESTER|RESPONSIBLE|DELEGATE|PI_PD_REPLACEMENT|DISPUTE_RESOLVER
+  createdAt           DateTime @default(now()) @db.Timestamptz
+
+  company    Company                     @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  allocation MachineAllocation           @relation(fields: [allocationId, companyId], references: [id, companyId], onDelete: Cascade)
+  report     MachineAllocationWorkReport @relation(fields: [reportId, companyId], references: [id, companyId], onDelete: Restrict)
+
+  @@unique([reportId, revision, decision])
+  @@unique([id, companyId])
+  @@index([companyId, allocationId])
+}
+
+/// Explicit review authority grant. DELEGATE rows are appointed by the
+/// requester/responsible themselves; PI_PD_REPLACEMENT rows are appointed
+/// by machinery administration when the original requester departed —
+/// the appointee must independently hold review authority at decision
+/// time (live check, never the stored id alone). A grant never targets
+/// its own creator.
+model MachineCompletionReviewDelegate {
+  id                     String    @id @default(uuid()) @db.Uuid
+  companyId              String    @db.Uuid
+  allocationId           String    @db.Uuid
+  delegateEmployeeId     String    @db.Uuid
+  kind                   String    @db.VarChar(30) // DELEGATE|PI_PD_REPLACEMENT
+  status                 String    @default("ACTIVE") @db.VarChar(20) // ACTIVE|REVOKED
+  appointedByPrincipalId String    @db.Uuid
+  appointedAt            DateTime  @db.Timestamptz
+  revokedByPrincipalId   String?   @db.Uuid
+  revokedAt              DateTime? @db.Timestamptz
+  note                   String?   @db.VarChar(500)
+  createdAt              DateTime  @default(now()) @db.Timestamptz
+
+  company    Company           @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  allocation MachineAllocation @relation(fields: [allocationId, companyId], references: [id, companyId], onDelete: Cascade)
+
+  @@unique([id, companyId])
+  @@index([companyId, allocationId, status])
+}
+
+/// Reviewed meter reset/replacement exception — the ONLY legitimate way a
+/// reading may decrease against its baseline. Proposal and decision are
+/// separate authorities; history is immutable.
+model MachineMeterResetException {
+  id                     String    @id @default(uuid()) @db.Uuid
+  companyId              String    @db.Uuid
+  machineId              String    @db.Uuid
+  meterType              String    @db.VarChar(20) // HOUR_METER|ODOMETER
+  reason                 String    @db.VarChar(1000)
+  newBaselineReading     Decimal   @db.Decimal(12, 2)
+  evidenceDocumentIds    String[]  @default([]) @db.Uuid
+  status                 String    @default("PENDING") @db.VarChar(20) // PENDING|APPROVED|REJECTED
+  proposedByPrincipalId  String    @db.Uuid
+  proposedAt             DateTime  @db.Timestamptz
+  decidedByPrincipalId   String?   @db.Uuid
+  decidedAt              DateTime? @db.Timestamptz
+  decisionNotes          String?   @db.VarChar(1000)
+  createdAt              DateTime  @default(now()) @db.Timestamptz
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  @@unique([id, companyId])
+  @@index([companyId, machineId, meterType, status])
+}
+
+/// Machinery-initiated booking adjustment — proposer/reason/original and
+/// proposed slot/consent/affected bookings/decision as immutable history.
+/// Never moves or cancels ANOTHER booking silently: overlapping confirmed
+/// bookings are recorded and block the decision unless separately changed.
+model MachineAllocationAdjustment {
+  id                      String    @id @default(uuid()) @db.Uuid
+  companyId               String    @db.Uuid
+  allocationId            String    @db.Uuid
+  reason                  String    @db.VarChar(1000)
+  originalStartAt         DateTime  @db.Timestamptz
+  originalEndAt           DateTime  @db.Timestamptz
+  proposedStartAt         DateTime  @db.Timestamptz
+  proposedEndAt           DateTime  @db.Timestamptz
+  consentRequired         Boolean   @default(false)
+  consentedByPrincipalId  String?   @db.Uuid
+  consentedAt             DateTime? @db.Timestamptz
+  affectedBookingsJson    Json      @default("[]")
+  status                  String    @default("PENDING") @db.VarChar(20) // PENDING|APPROVED|REJECTED|SUPERSEDED
+  proposedByPrincipalId   String    @db.Uuid
+  proposedAt              DateTime  @db.Timestamptz
+  decidedByPrincipalId    String?   @db.Uuid
+  decidedAt               DateTime? @db.Timestamptz
+  decisionNotes           String?   @db.VarChar(1000)
+  createdAt               DateTime  @default(now()) @db.Timestamptz
+
+  company    Company           @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  allocation MachineAllocation @relation(fields: [allocationId, companyId], references: [id, companyId], onDelete: Cascade)
+
+  @@unique([id, companyId])
+  @@index([companyId, allocationId, status])
 }

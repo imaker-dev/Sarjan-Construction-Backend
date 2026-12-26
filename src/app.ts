@@ -104,6 +104,12 @@ import { MachineHealthResolution } from './modules/machinery/health/resolution.j
 import { machineHealthRoutes } from './modules/machinery/health/routes.js';
 import { machineCompetencyRoutes } from './modules/machinery/competency-routes.js';
 import { MachineCompetencyService } from './modules/machinery/competency-service.js';
+import { machineOperatorRoutes } from './modules/machinery/operator-routes.js';
+import { MachineOperatorService } from './modules/machinery/operator-service.js';
+import { machineWorkReportRoutes } from './modules/machinery/work-report-routes.js';
+import { MachineWorkReportService } from './modules/machinery/work-report-service.js';
+import { machineCompletionReviewRoutes } from './modules/machinery/completion-review-routes.js';
+import { MachineCompletionReviewService } from './modules/machinery/completion-review-service.js';
 import { MachineInspectionService } from './modules/machinery/inspection/service.js';
 import { machineInspectionRoutes } from './modules/machinery/inspection/routes.js';
 import { MachineInspectionPlanService } from './modules/machinery/inspection/plan-service.js';
@@ -113,10 +119,18 @@ import { MachineClearanceService } from './modules/machinery/inspection/clearanc
 import { machineClearanceRoutes } from './modules/machinery/inspection/clearance-routes.js';
 import { MachineAvailabilityService } from './modules/machinery/availability-service.js';
 import { machineAvailabilityRoutes } from './modules/machinery/availability-routes.js';
+import { MachineOversightService } from './modules/machinery/oversight-service.js';
+import { machineOversightRoutes } from './modules/machinery/oversight-routes.js';
+import { MachineScheduleGridService } from './modules/machinery/schedule-grid-service.js';
+import { machineScheduleGridRoutes } from './modules/machinery/schedule-grid-routes.js';
 import { MachineRequestService } from './modules/machinery/request-service.js';
 import { machineRequestRoutes } from './modules/machinery/request-routes.js';
 import { MachineAllocationService } from './modules/machinery/allocation-service.js';
 import { machineAllocationRoutes } from './modules/machinery/allocation-routes.js';
+import { MachineBookingMonitoringService } from './modules/machinery/monitoring-service.js';
+import { machineBookingMonitoringRoutes } from './modules/machinery/monitoring-routes.js';
+import { MachineBookingMonitorWorker } from './modules/machinery/monitoring-worker.js';
+import machineBookingMonitorWorkerPlugin from './plugins/machine-booking-monitor-worker.js';
 import { machineInspectionPlanRoutes } from './modules/machinery/inspection/plan-routes.js';
 import { PrismaSafetyUnitOfWork } from './modules/safety/repository.js';
 import { sequenceRoutes } from './modules/sequence/routes.js';
@@ -2464,6 +2478,54 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   });
   const machineCompetencyService = new MachineCompetencyService(app.prisma, machineryAuthorizer);
   await app.register(machineCompetencyRoutes(machineCompetencyService), { prefix: '/api/v1' });
+  // Machine Work Evidence M6 — operator registry. Same operation-access
+  // closure as the allocation/request services; registration never creates
+  // logins, grants operations, or qualifies anyone.
+  const machineOperatorService = new MachineOperatorService(app.prisma, {
+    assertOperationAtDepartment: (actor, cid, deptId, opKey) =>
+      opAssignment.assertOperationAtDepartment(actor, cid, deptId, opKey),
+    effectiveOperationsAtDepartment: (cid, empId, deptId) =>
+      opAssignment.getEffectiveOperationsAtDepartment(cid, empId, deptId),
+    departmentsWhereOperationEffective: (actor, cid, opKey, deptIds) =>
+      opAssignment.departmentsWhereActorOperationEffective(actor, cid, opKey, deptIds),
+    resolveReadableScopes: (pid, key, cid) =>
+      accessControl.resolveReadableScopes(pid, key, cid),
+  });
+  await app.register(machineOperatorRoutes(machineOperatorService), { prefix: '/api/v1' });
+  // M6 — work-evidence reports + requester completion review. Same
+  // operation-access closure; services own all authority resolution.
+  const machineWorkReportService = new MachineWorkReportService(app.prisma, {
+    assertOperationAtDepartment: (actor, cid, deptId, opKey) =>
+      opAssignment.assertOperationAtDepartment(actor, cid, deptId, opKey),
+    effectiveOperationsAtDepartment: (cid, empId, deptId) =>
+      opAssignment.getEffectiveOperationsAtDepartment(cid, empId, deptId),
+    departmentsWhereOperationEffective: (actor, cid, opKey, deptIds) =>
+      opAssignment.departmentsWhereActorOperationEffective(actor, cid, opKey, deptIds),
+    resolveReadableScopes: (pid, key, cid) =>
+      accessControl.resolveReadableScopes(pid, key, cid),
+  },
+  // M7 — scoped oversight read extension, lazily bound: the availability
+  // service (single coverage implementation) is constructed below; the
+  // closure is only ever invoked at request time, after construction.
+  (actor, cid) => machineAvailabilityService.coverageFor(actor, cid, 'MACHINERY_SCHEDULE_VIEW'),
+  );
+  await app.register(machineWorkReportRoutes(machineWorkReportService), { prefix: '/api/v1' });
+  const machineCompletionReviewService = new MachineCompletionReviewService(app.prisma, {
+    assertOperationAtDepartment: (actor, cid, deptId, opKey) =>
+      opAssignment.assertOperationAtDepartment(actor, cid, deptId, opKey),
+    effectiveOperationsAtDepartment: (cid, empId, deptId) =>
+      opAssignment.getEffectiveOperationsAtDepartment(cid, empId, deptId),
+    departmentsWhereOperationEffective: (actor, cid, opKey, deptIds) =>
+      opAssignment.departmentsWhereActorOperationEffective(actor, cid, opKey, deptIds),
+    resolveReadableScopes: (pid, key, cid) =>
+      accessControl.resolveReadableScopes(pid, key, cid),
+  },
+  // M7 — scoped oversight read extension, lazily bound: the availability
+  // service (single coverage implementation) is constructed below; the
+  // closure is only ever invoked at request time, after construction.
+  (actor, cid) => machineAvailabilityService.coverageFor(actor, cid, 'MACHINERY_SCHEDULE_VIEW'),
+  );
+  await app.register(machineCompletionReviewRoutes(machineCompletionReviewService), { prefix: '/api/v1' });
   await app.register(operationAssignmentRoutes(opAssignment), { prefix: '/api/v1' });
   await app.register(
     complianceRoutes(services.complianceService ?? new ComplianceService(app.prisma)),
@@ -2579,6 +2641,24 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   await app.register(machineAvailabilityRoutes(machineAvailabilityService), {
     prefix: '/api/v1',
   });
+  // Machine Booking M7 — scoped machine oversight + composed activity
+  // history (read-only supervision; PI/PD project/site scoped, machinery
+  // department-operation scoped through the shared M1 coverage rule).
+  const machineOversightService = new MachineOversightService(
+    app.prisma,
+    machineAvailabilityService,
+    machineClearanceService,
+  );
+  await app.register(machineOversightRoutes(machineOversightService), { prefix: '/api/v1' });
+  // Machine Booking M7 — seven-day hourly schedule grid + category slot
+  // search. Planning truth at response time; acceptance remains the only
+  // authority for contested slots.
+  const machineScheduleGridService = new MachineScheduleGridService(
+    app.prisma,
+    machineAvailabilityService,
+    machineClearanceService,
+  );
+  await app.register(machineScheduleGridRoutes(machineScheduleGridService), { prefix: '/api/v1' });
   // Machine Booking M2 — requester workflow: draft create/edit, submit,
   // track, cancel. Mutations re-anchor identity + department operations on
   // every call; reviewer notifications flow through the durable outbox.
@@ -2638,6 +2718,37 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   );
   await app.register(machineAllocationRoutes(machineAllocationService), {
     prefix: '/api/v1',
+  });
+  // Machine Booking M5 — monitoring/reminder automation. Same ops closure;
+  // the service owns all decisions, the worker owns scheduling only.
+  const machineBookingMonitorService = new MachineBookingMonitoringService(
+    app.prisma,
+    machineAllocationService,
+    machineRequestService,
+    {
+      assertOperationAtDepartment: (actor, cid, deptId, opKey) =>
+        opAssignment.assertOperationAtDepartment(actor, cid, deptId, opKey),
+      effectiveOperationsAtDepartment: (cid, empId, deptId) =>
+        opAssignment.getEffectiveOperationsAtDepartment(cid, empId, deptId),
+      departmentsWhereOperationEffective: (actor, cid, opKey, deptIds) =>
+        opAssignment.departmentsWhereActorOperationEffective(actor, cid, opKey, deptIds),
+      resolveReadableScopes: (pid, key, cid) =>
+        accessControl.resolveReadableScopes(pid, key, cid),
+    },
+  );
+  app.decorate('machineBookingMonitorService', machineBookingMonitorService);
+  await app.register(machineBookingMonitoringRoutes(machineBookingMonitorService), {
+    prefix: '/api/v1',
+  });
+  await app.register(machineBookingMonitorWorkerPlugin, {
+    worker: new MachineBookingMonitorWorker(
+      app.prisma,
+      machineBookingMonitorService,
+      app.redis.duplicate({ maxRetriesPerRequest: null }),
+      (msg, meta) => {
+        app.log.info(meta ?? {}, msg);
+      },
+    ),
   });
   // Delivery-time revalidation for request notifications — a reviewer who
   // lost effective REQUEST_REVIEW between emit and relay gets no inbox row.
