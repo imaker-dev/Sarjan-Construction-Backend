@@ -214,6 +214,25 @@ const OperatorBody = Type.Object(
   { additionalProperties: false },
 );
 
+const AdjustmentProposeBody = Type.Object(
+  {
+    proposedStartAt: IsoDateTime,
+    proposedEndAt: IsoDateTime,
+    reason: Type.String({ minLength: 10, maxLength: 1000 }),
+    idempotencyKey: Idempotency,
+  },
+  { additionalProperties: false },
+);
+
+const AdjustmentDecideBody = Type.Object(
+  {
+    decision: Type.Union([Type.Literal('APPROVED'), Type.Literal('REJECTED')]),
+    notes: Type.String({ minLength: 5, maxLength: 1000 }),
+    idempotencyKey: Idempotency,
+  },
+  { additionalProperties: false },
+);
+
 export function machineAllocationRoutes(service: MachineAllocationService) {
   return async function routes(app: FastifyInstance) {
     const portal = {
@@ -483,6 +502,51 @@ export function machineAllocationRoutes(service: MachineAllocationService) {
           }),
         );
       },
+    );
+
+    // ----- M6 — machinery-initiated slot adjustments -----
+    app.post(
+      '/machinery-allocations/:id/adjustments',
+      { schema: { body: AdjustmentProposeBody }, ...portal },
+      async (req, reply) => {
+        const b = req.body as {
+          proposedStartAt: string;
+          proposedEndAt: string;
+          reason: string;
+          idempotencyKey: string;
+        };
+        const result = await service.proposeAdjustment(actorOf(req), companyIdOf(req), idOf(req), {
+          ...b,
+          proposedStartAt: new Date(b.proposedStartAt),
+          proposedEndAt: new Date(b.proposedEndAt),
+        });
+        return reply.code(result.replayed ? 200 : 201).send(result);
+      },
+    );
+
+    app.post(
+      '/machinery-allocations/:id/adjustments/:adjustmentId/consent',
+      { ...portal },
+      async (req) => {
+        const { adjustmentId } = req.params as { id: string; adjustmentId: string };
+        return service.consentAdjustment(actorOf(req), companyIdOf(req), idOf(req), adjustmentId);
+      },
+    );
+
+    app.post(
+      '/machinery-allocations/:id/adjustments/:adjustmentId/decide',
+      { schema: { body: AdjustmentDecideBody }, ...portal },
+      async (req) => {
+        const { adjustmentId } = req.params as { id: string; adjustmentId: string };
+        const b = req.body as { decision: 'APPROVED' | 'REJECTED'; notes: string; idempotencyKey: string };
+        return service.decideAdjustment(actorOf(req), companyIdOf(req), idOf(req), adjustmentId, b);
+      },
+    );
+
+    app.get(
+      '/machinery-allocations/:id/adjustments',
+      { ...portal },
+      async (req) => service.listAdjustments(actorOf(req), companyIdOf(req), idOf(req)),
     );
   };
 }

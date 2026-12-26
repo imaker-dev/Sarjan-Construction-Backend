@@ -23,6 +23,7 @@ import type { Prisma, PrismaClient } from '@prisma/client';
 import type { ActorContext } from '../organization/types.js';
 import type { BatchMachineOperationEvaluator } from './types.js';
 import { MachineryEntityNotFoundError, MachineryValidationError } from './errors.js';
+import { deriveMachineFacts } from './availability-derive.js';
 import type { ReadableScopes } from '../access-control/service.js';
 import {
   MACHINERY_REQUESTER_ROLE_KEY,
@@ -141,6 +142,8 @@ const ALLOCATION_SELECT = {
   returnConfirmedAt: true,
   actualReleaseAt: true,
   lateReturnFlaggedAt: true,
+  workReportRequired: true,
+  workAcceptedAt: true,
 } satisfies Prisma.MachineAllocationSelect;
 
 type AllocationRow = Prisma.MachineAllocationGetPayload<{ select: typeof ALLOCATION_SELECT }>;
@@ -162,6 +165,7 @@ export type AvailabilityNow =
   | 'SAFETY_HOLD'
   | 'NOT_READY'
   | 'UNKNOWN_CONFIGURATION'
+  | 'AWAITING_REQUESTER_REVIEW'
   | 'UNAVAILABLE';
 
 const OWNERSHIP_TYPES = new Set([
@@ -224,6 +228,19 @@ export class MachineAvailabilityService {
     private readonly batchEvaluator: BatchMachineOperationEvaluator,
     private readonly readiness: AvailabilityReadinessEvaluator,
   ) {}
+
+  /**
+   * M7 — shared scoped-coverage resolution, exposed read-only for the
+   * oversight and schedule-grid services so the authorization rule exists
+   * in exactly one implementation. Never mutated by callers.
+   */
+  async coverageFor(
+    actor: ActorContext,
+    companyId: string,
+    opKey: string,
+  ): Promise<{ allSites: boolean; siteIds: Set<string> }> {
+    return this.resolveCoverage(actor, companyId, opKey);
+  }
 
   // ------------------------------------------------------------------
   // Coverage: sites the caller may browse for the required operation.
@@ -384,7 +401,22 @@ export class MachineAvailabilityService {
   private async loadContext(companyId: string, machineIds: string[]) {
     const [allocations, placements, episodes, holds] = await Promise.all([
       this.prisma.machineAllocation.findMany({
-        where: { companyId, machineId: { in: machineIds }, status: { in: [...BUSY_STATUSES] } },
+        where: {
+          companyId,
+          machineId: { in: machineIds },
+          OR: [
+            { status: { in: [...BUSY_STATUSES] } },
+            // M6 — physically returned but requester acceptance outstanding.
+            // Custody is closed (COMPLETED) yet the machine is not bookable;
+            // these rows must participate in the derivation so availability
+            // never falsely advertises them as free.
+            {
+              workReportRequired: true,
+              returnConfirmedAt: { not: null },
+              workAcceptedAt: null,
+            },
+          ],
+        },
         select: ALLOCATION_SELECT,
       }),
       this.prisma.machinePlacement.findMany({
@@ -429,143 +461,9 @@ export class MachineAvailabilityService {
     now: Date,
     slot?: { from: Date; to: Date },
   ) {
-    const flags: string[] = [];
-    // Custody = status only. `returnedAt` records a return SUBMISSION — the
-    // machine remains in custody until an authorized confirmation flips the
-    // status to COMPLETED (the DB custody indexes agree).
-    const inCustody = allocations.find((a) =>
-      CUSTODY_STATUSES.includes(a.status as never),
-    );
-    const awaitingConfirm = inCustody !== undefined && inCustody.returnedAt !== null;
-    const late =
-      inCustody !== undefined && inCustody.effectiveEndAt < now && !awaitingConfirm;
-    const workFinishedPendingReturn =
-      inCustody?.status === 'IN_USE' &&
-      inCustody.workFinishedAt !== null &&
-      inCustody.returnedAt === null;
-    const coveringReservation = allocations.find(
-      (a) =>
-        a.status === 'RESERVED' &&
-        a.handoverAt === null &&
-        a.effectiveStartAt <= now &&
-        now < a.effectiveEndAt,
-    );
-    const futureReservations = allocations
-      .filter((a) => a.status === 'RESERVED' && a.effectiveStartAt > now)
-      .sort((a, b) => a.effectiveStartAt.getTime() - b.effectiveStartAt.getTime());
-
-    if (late) flags.push('LATE_RETURN');
-    if (awaitingConfirm) flags.push('AWAITING_RETURN_CONFIRMATION');
-    if (workFinishedPendingReturn) flags.push('WORK_FINISHED_PENDING_RETURN');
-    if (inCustody !== undefined && !late) {
-      flags.push(inCustody.status === 'HANDED_OVER' ? 'HANDED_OVER' : 'IN_USE');
-    }
-    if (coveringReservation !== undefined) flags.push('RESERVED_NOW');
-    if (futureReservations.length > 0) flags.push('RESERVED_FUTURE');
-    if (placement !== null) flags.push('IN_GARAGE_OR_WORKSHOP');
-    if (openEpisodeCount > 0) flags.push('MAINTENANCE_OPEN');
-    if (readiness !== null && readiness.activeHoldCount > 0) flags.push('SAFETY_HOLD');
-    if (readiness !== null && readiness.openCriticalDefects > 0) flags.push('CRITICAL_DEFECT');
-    if (machine.registerState !== 'ACTIVE_ENTRY') {
-      flags.push(`REGISTER_${machine.registerState ?? 'NONE'}`);
-    }
-
-    // Primary label — precedence keeps the most actionable state first;
-    // the full fact set stays in `flags` so nothing is hidden.
-    const availabilityNow: AvailabilityNow =
-      machine.registerState !== 'ACTIVE_ENTRY' || machine.status !== 'REGISTERED'
-        ? 'UNAVAILABLE'
-        : readiness === null
-          ? 'UNKNOWN_CONFIGURATION'
-          : readiness.state === 'NOT_READY'
-            ? readiness.activeHoldCount > 0
-              ? 'SAFETY_HOLD'
-              : placement !== null
-                ? 'IN_GARAGE'
-                : 'NOT_READY'
-            : readiness.state === 'UNKNOWN_CONFIGURATION_GAP'
-              ? 'UNKNOWN_CONFIGURATION'
-              : late
-                ? 'LATE_RETURN'
-                : awaitingConfirm
-                  ? 'AWAITING_RETURN_CONFIRM'
-                  : inCustody !== undefined
-                    ? inCustody.status === 'HANDED_OVER'
-                      ? 'HANDED_OVER'
-                      : 'IN_USE'
-                  : coveringReservation !== undefined
-                    ? 'RESERVED_NOW'
-                    : placement !== null
-                      ? 'IN_GARAGE'
-                      : openEpisodeCount > 0
-                        ? 'UNDER_MAINTENANCE'
-                        : 'AVAILABLE';
-
-    // Busy interval estimate — effective range only; scheduled end never
-    // proves return, and overdue open custody reports `null` (unknown
-    // expected release is genuinely unknown — never advertise availability
-    // merely because the planned interval ended).
-    const busyAllocation = inCustody ?? coveringReservation;
-    const estimatedNextAvailableAt =
-      availabilityNow === 'UNAVAILABLE'
-        ? null
-        : busyAllocation === undefined
-          ? null
-          : inCustody !== undefined && inCustody.effectiveEndAt < now
-            ? null
-            : busyAllocation.effectiveEndAt.toISOString();
-
-    // Requested-slot evaluation — planned overlaps plus live custody and
-    // readiness are independent blockers.
-    let requestedSlot: {
-      from: string;
-      to: string;
-      available: boolean;
-      conflicts: { code: string; from: string; to: string }[];
-    } | null = null;
-    if (slot !== undefined) {
-      const conflicts: { code: string; from: string; to: string }[] = [];
-      for (const a of allocations) {
-        if (overlaps(a.effectiveStartAt, a.effectiveEndAt, slot.from, slot.to)) {
-          conflicts.push({
-            code:
-              a.status === 'RESERVED'
-                ? 'RESERVATION_OVERLAP'
-                : 'ALLOCATION_ACTIVE_IN_WINDOW',
-            from: a.effectiveStartAt.toISOString(),
-            to: a.effectiveEndAt.toISOString(),
-          });
-        }
-      }
-      if (readiness !== null && readiness.state === 'NOT_READY') {
-        conflicts.push({ code: 'READINESS_NOT_READY', from: '', to: '' });
-      } else if (readiness !== null && readiness.state === 'UNKNOWN_CONFIGURATION_GAP') {
-        conflicts.push({ code: 'READINESS_CONFIGURATION_GAP', from: '', to: '' });
-      }
-      if (
-        machine.registerState !== 'ACTIVE_ENTRY' ||
-        machine.status !== 'REGISTERED'
-      ) {
-        conflicts.push({ code: 'REGISTER_NOT_ACTIVE', from: '', to: '' });
-      }
-      requestedSlot = {
-        from: slot.from.toISOString(),
-        to: slot.to.toISOString(),
-        available: conflicts.length === 0,
-        conflicts,
-      };
-    }
-
-    return {
-      availabilityNow,
-      flags,
-      late,
-      custody: inCustody ?? null,
-      coveringReservation: coveringReservation ?? null,
-      futureReservation: futureReservations[0] ?? null,
-      estimatedNextAvailableAt,
-      requestedSlot,
-    };
+    // Delegates to the shared derivation (availability-derive.ts) — one
+    // source of truth across availability, oversight, and the schedule grid.
+    return deriveMachineFacts(machine, allocations, placement, openEpisodeCount, readiness, now, slot);
   }
 
   // ------------------------------------------------------------------

@@ -51,6 +51,8 @@ import {
   MachineryVersionConflictError,
 } from './errors.js';
 import { resolveSequenceCode } from '../sequence/service.js';
+import { SYSTEM_PRINCIPAL_ID } from '../setup/bootstrap.js';
+import { resolveEvidencePolicy } from './evidence-policy.js';
 
 const OP_REQUEST_VIEW = 'MACHINERY_REQUEST_VIEW';
 const OP_REQUEST_CREATE = 'MACHINERY_REQUEST_CREATE';
@@ -1467,6 +1469,101 @@ export class MachineRequestService {
     }
   }
 
+  /** M5 — system request expiry. Only unattended review-side states are
+   *  eligible: SUBMITTED/UNDER_REVIEW await a Machinery decision, while
+   *  ON_HOLD/CLARIFICATION_REQUIRED/ALTERNATIVE_PROPOSED have the ball in
+   *  one side's court indefinitely. DRAFT is never expired (it is the
+   *  requester's own working copy, nothing committed) and ACCEPTED never
+   *  expires (it carries a live allocation — release paths own it).
+   *  The guarded update races safely with acceptance/cancel/requester
+   *  responses; a stale candidate just no-ops. */
+  async systemExpire(
+    companyId: string,
+    requestId: string,
+  ): Promise<{ expired: boolean }> {
+    const actor: ActorContext = { actorId: SYSTEM_PRINCIPAL_ID, actorType: 'SYSTEM' };
+    const expirable = new Set<MachineRequestStatus>([
+      'SUBMITTED',
+      'UNDER_REVIEW',
+      'ON_HOLD',
+      'CLARIFICATION_REQUIRED',
+      'ALTERNATIVE_PROPOSED',
+    ]);
+    return this.prisma.$transaction(async (tx) => {
+      const current = await tx.machineRequest.findFirst({
+        where: { id: requestId, companyId },
+        select: {
+          id: true, code: true, status: true, siteId: true, headOfficeId: true,
+          machineryDepartmentId: true, requestingDepartmentId: true,
+          requesterPrincipalId: true,
+        },
+      });
+      if (current === null || !expirable.has(current.status)) return { expired: false };
+      // Never expire when a live allocation somehow exists — the guarded
+      // status set above already excludes ACCEPTED, and there is no other
+      // path to an allocation, but the invariant is re-checked cheaply.
+      const liveAlloc = await tx.machineAllocation.findFirst({
+        where: {
+          companyId, requestId,
+          status: { in: ['RESERVED', 'HANDED_OVER', 'IN_USE'] },
+        },
+        select: { id: true },
+      });
+      if (liveAlloc !== null) return { expired: false };
+      const updated = await tx.machineRequest.updateMany({
+        where: { id: requestId, companyId, status: { in: [...expirable] } },
+        data: { status: 'EXPIRED', version: { increment: 1 } },
+      });
+      if (updated.count === 0) return { expired: false };
+      await tx.machineRequestAlternative.updateMany({
+        where: { companyId, requestId, status: 'PENDING' },
+        data: { status: 'SUPERSEDED' },
+      });
+      await tx.machineRequestEvent.create({
+        data: {
+          companyId,
+          requestId,
+          headOfficeId: current.headOfficeId,
+          actorPrincipalId: SYSTEM_PRINCIPAL_ID,
+          action: 'EXPIRED',
+          fromStatus: current.status,
+          toStatus: 'EXPIRED',
+          payloadJson: { code: current.code, via: 'AUTO_EXPIRE' },
+        },
+      });
+      await tx.auditLog.create({
+        data: auditEntry(actor, {
+          companyId,
+          action: 'MACHINE_REQUEST_EXPIRED',
+          entityType: 'MACHINE_REQUEST',
+          entityId: requestId,
+          statusBefore: current.status,
+          statusAfter: 'EXPIRED',
+          metadata: { code: current.code },
+        }) as never,
+      });
+      const recipients = await this.reviewerPrincipals(tx, companyId, current.machineryDepartmentId);
+      const audience = [...new Set([current.requesterPrincipalId, ...recipients])];
+      await this.emitOutbox(tx, {
+        companyId,
+        eventType: 'MACHINE_REQUEST_EXPIRED',
+        aggregateId: requestId,
+        eventKey: `mreq:${requestId}:expired`,
+        payload: {
+          recipientPrincipalIds: audience,
+          summary: {
+            requestId,
+            requestCode: current.code,
+            siteId: current.siteId,
+            machineryDepartmentId: current.machineryDepartmentId,
+            appPath: `/machinery-requests/${requestId}`,
+          },
+        },
+      });
+      return { expired: true };
+    });
+  }
+
   // ==================================================================
   // M3 — Machinery review: inbox, decision actions, alternatives,
   // acceptance pipeline. Every decision re-checks authority live, guards
@@ -2255,6 +2352,34 @@ export class MachineRequestService {
     // (FOR UPDATE), identical ordering to B1/B3 write paths.
     await tx.$executeRaw`SELECT "id" FROM "Machine" WHERE "id" = ${machineId}::uuid AND "companyId" = ${companyId}::uuid FOR UPDATE`;
 
+    // M6 closure block — concurrency-safe by construction: the probe runs
+    // INSIDE the same machine-row lock that review acceptance takes when
+    // clearing the block, so no acceptance can slip past a pending review
+    // and no review acceptance can race a new booking onto the machine.
+    // The probe keys on the two independent truths directly: physically
+    // returned (returnConfirmedAt set) but work not yet accepted
+    // (workAcceptedAt null). Allocations still in live custody are governed
+    // by the overlap/custody constraints instead — a RESERVED or IN_USE
+    // allocation never false-triggers this block. Legacy allocations
+    // (workReportRequired=false) never appear here at all.
+    const reviewBlocking = await tx.machineAllocation.findFirst({
+      where: {
+        companyId,
+        machineId,
+        workReportRequired: true,
+        returnConfirmedAt: { not: null },
+        workAcceptedAt: null,
+      },
+      select: { id: true, code: true, completionReviewStatus: true },
+    });
+    if (reviewBlocking !== null) {
+      throw new AppError(
+        409,
+        'MACHINE_AWAITING_REVIEW_CLOSURE',
+        `the machine was physically returned but job closure review is still outstanding on ${reviewBlocking.code} — the machine is not bookable until the requesting side accepts the completion report`,
+      );
+    }
+
     // --- guarded request transition -----------------------------------
     const fromStates: MachineRequestStatus[] = decided.consentedByRequester
       ? ['ALTERNATIVE_PROPOSED']
@@ -2312,6 +2437,7 @@ export class MachineRequestService {
         status: true, registerState: true, subcategory: true,
         manufacturer: true, model: true,
         capacityValue: true, capacityUnit: true, specifications: true,
+        hasHourMeter: true, hasOdometer: true,
       },
     });
     if (machine === null) throw new MachineryEntityNotFoundError('MACHINE');
@@ -2460,7 +2586,10 @@ export class MachineRequestService {
     // --- buffers + effective range ---------------------------------------
     const settings = await tx.machineBookingSettings.findUnique({
       where: { companyId },
-      select: { bufferBeforeMinutes: true, bufferAfterMinutes: true },
+      select: {
+        bufferBeforeMinutes: true, bufferAfterMinutes: true,
+        workEvidenceRequired: true, workEvidencePolicyJson: true, workEvidenceEnabledAt: true,
+      },
     });
     const checkBuffer = (v: number | undefined, fallback: number, field: string): number => {
       const out = v ?? fallback;
@@ -2473,6 +2602,20 @@ export class MachineRequestService {
     const bufferAfter = checkBuffer(decided.bufferAfterMinutes, settings?.bufferAfterMinutes ?? 15, 'bufferAfterMinutes');
     const effectiveStartAt = new Date(decided.decidedStartAt.getTime() - bufferBefore * 60000);
     const effectiveEndAt = new Date(decided.decidedEndAt.getTime() + bufferAfter * 60000);
+
+    // --- M6 evidence-policy pinning --------------------------------------
+    // Per-company enablement: workEvidenceRequired pins the resolved policy
+    // verbatim onto the allocation. Legacy companies (flag off) create
+    // allocations with workReportRequired=false — M4 release semantics are
+    // byte-for-byte unchanged for them. A malformed configured template
+    // fails acceptance CLOSED (resolveEvidencePolicy throws).
+    const workEvidenceEnabled = settings?.workEvidenceRequired === true;
+    const pinnedPolicy = workEvidenceEnabled
+      ? resolveEvidencePolicy(settings.workEvidencePolicyJson, {
+          hasHourMeter: machine.hasHourMeter === true,
+          hasOdometer: machine.hasOdometer === true,
+        })
+      : null;
 
     // --- the reservation — exclusion constraints are the final arbiter ---
     const { code } = await resolveSequenceCode(tx, companyId, 'MACHINE_ALLOCATION', undefined);
@@ -2502,6 +2645,15 @@ export class MachineRequestService {
         approvedAt: now,
         status: 'RESERVED',
         decisionIdempotencyKey: decided.decisionKey,
+        ...(pinnedPolicy !== null
+          ? {
+              workReportRequired: true,
+              // NONE until a completion report is submitted — the review
+              // lifecycle starts at submission, not at reservation.
+              completionReviewStatus: 'NONE',
+              evidencePolicyPinnedJson: pinnedPolicy as never,
+            }
+          : {}),
       },
     });
     // Alternative consent lands only when the reservation exists.
@@ -3011,6 +3163,87 @@ export class MachineRequestService {
     throw e;
   }
 
+  /**
+   * M7 — refreshed safe availability for conflict responses: the machine's
+   *  occupancy over the seven days following the requested start, projected
+   *  to the SAFE tier (state + exact UTC interval only — never allocation
+   *  codes, departments, people, work titles). Bounded; clients should
+   *  refetch GET /machinery/schedule/week for the full picture, but a
+   *  conflicted reviewer can re-plan immediately from this envelope.
+   */
+  private async refreshedSafeAvailability(
+    companyId: string,
+    machineId: string,
+    from: Date,
+  ): Promise<{ intervals: { state: string; startUtc: string; endUtc: string | null }[]; windowEndUtc: string; hint: string }> {
+    const windowEnd = new Date(from.getTime() + 7 * 24 * 3600 * 1000);
+    const rows = await this.prisma.machineAllocation.findMany({
+      where: {
+        companyId,
+        machineId,
+        OR: [
+          {
+            status: { in: ['RESERVED', 'HANDED_OVER', 'IN_USE'] as MachineAllocationStatus[] },
+            effectiveStartAt: { lt: windowEnd },
+            effectiveEndAt: { gt: from },
+          },
+          { status: { in: ['HANDED_OVER', 'IN_USE'] as MachineAllocationStatus[] } },
+          { workReportRequired: true, returnConfirmedAt: { not: null }, workAcceptedAt: null },
+        ],
+      },
+      select: {
+        status: true,
+        effectiveStartAt: true,
+        effectiveEndAt: true,
+        handoverAt: true,
+        returnedAt: true,
+        returnConfirmedAt: true,
+        workReportRequired: true,
+        workAcceptedAt: true,
+      },
+      orderBy: [{ effectiveStartAt: 'asc' }],
+      take: 25,
+    });
+    const now = new Date();
+    const intervals = rows.map((a) => {
+      const returnConfirmedAt = a.returnConfirmedAt;
+      const reviewPending =
+        a.workReportRequired && returnConfirmedAt !== null && a.workAcceptedAt === null;
+      if (reviewPending && a.status !== 'HANDED_OVER' && a.status !== 'IN_USE') {
+        return {
+          state: 'awaiting_requester_review',
+          startUtc: returnConfirmedAt.toISOString(),
+          endUtc: null,
+        };
+      }
+      if (a.status === 'HANDED_OVER' || a.status === 'IN_USE') {
+        const awaitingConfirm = a.returnedAt !== null;
+        const overdue = a.effectiveEndAt < now && !awaitingConfirm;
+        return {
+          state: awaitingConfirm
+            ? 'awaiting_return_confirmation'
+            : overdue
+              ? 'overdue'
+              : a.status === 'HANDED_OVER'
+                ? 'handed_over'
+                : 'in_use',
+          startUtc: (a.handoverAt ?? a.effectiveStartAt).toISOString(),
+          endUtc: awaitingConfirm || overdue ? null : a.effectiveEndAt.toISOString(),
+        };
+      }
+      return {
+        state: 'reserved',
+        startUtc: a.effectiveStartAt.toISOString(),
+        endUtc: a.effectiveEndAt.toISOString(),
+      };
+    });
+    return {
+      intervals,
+      windowEndUtc: windowEnd.toISOString(),
+      hint: 'planning truth at response time — refetch GET /machinery/schedule/week before choosing a replacement slot; acceptance revalidates everything',
+    };
+  }
+
   /** Post-rollback conflict detail: the overlapping reservation — code and
    *  interval ONLY (error privacy: never work title, purpose, requester). */
   private async slotConflictError(
@@ -3041,6 +3274,11 @@ export class MachineRequestService {
           conflictingAllocationCode: machineHit.code,
           from: machineHit.effectiveStartAt.toISOString(),
           to: machineHit.effectiveEndAt.toISOString(),
+          refreshedAvailability: await this.refreshedSafeAvailability(
+            companyId,
+            machineId,
+            effectiveStartAt,
+          ),
         },
         409,
       );
@@ -3058,6 +3296,11 @@ export class MachineRequestService {
             conflictingAllocationCode: opHit.code,
             from: opHit.effectiveStartAt.toISOString(),
             to: opHit.effectiveEndAt.toISOString(),
+            refreshedAvailability: await this.refreshedSafeAvailability(
+              companyId,
+              machineId,
+              effectiveStartAt,
+            ),
           },
           409,
         );

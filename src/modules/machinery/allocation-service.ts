@@ -54,6 +54,7 @@ import type {
   RequestReadinessGate,
 } from './request-service.js';
 import { findingKeyForDamage } from './inspection/validation.js';
+import { SYSTEM_PRINCIPAL_ID } from '../setup/bootstrap.js';
 
 const OP_ALLOCATION_VIEW = 'MACHINERY_ALLOCATION_VIEW';
 const OP_ALLOCATION_CANCEL = 'MACHINERY_ALLOCATION_CANCEL';
@@ -120,6 +121,10 @@ const ALLOCATION_SELECT = {
   returnConfirmedAt: true,
   actualReleaseAt: true,
   requestedEndAtExtension: true,
+  workReportRequired: true,
+  completionReviewStatus: true,
+  workAcceptedAt: true,
+  workAcceptedByPrincipalId: true,
   status: true,
   version: true,
   decisionIdempotencyKey: true,
@@ -266,6 +271,21 @@ export class MachineAllocationService {
         this.ops.effectiveOperationsAtDepartment(companyId, emp.id, a.requestingDepartmentId),
       ]);
       authorized = machOps.includes(OP_ALLOCATION_VIEW) || reqOps.includes(OP_ALLOCATION_VIEW);
+      if (!authorized) {
+        // M6 — an ACTIVE review delegate/replacement on this allocation
+        // reads it by virtue of the grant (they must see the job they are
+        // appointed to review; decision authority is enforced separately).
+        const grant = await this.prisma.machineCompletionReviewDelegate.findFirst({
+          where: {
+            companyId,
+            allocationId: a.id,
+            delegateEmployeeId: emp.id,
+            status: 'ACTIVE',
+          },
+          select: { id: true },
+        });
+        authorized = grant !== null;
+      }
     }
     if (!authorized) return false;
     const site = await this.prisma.site.findFirst({
@@ -848,6 +868,24 @@ export class MachineAllocationService {
         if (a0.operatorEmployeeId !== null) {
           await this.assertOperatorEligible(tx, companyId, a0.operatorEmployeeId, machine, a0.reservedEndAt);
         }
+        // M6 — when the allocation carries a pinned evidence policy whose
+        // pre-work section is mandatory, starting work requires a submitted
+        // pre-work report. The probe runs inside the machine lock — the
+        // submission writes under the same lock, so a start can never race
+        // ahead of an in-flight submission.
+        if (a0.workReportRequired) {
+          const preWork = await tx.machineAllocationWorkReport.findFirst({
+            where: { companyId, allocationId, kind: 'PRE_WORK', status: 'SUBMITTED' },
+            select: { id: true },
+          });
+          if (preWork === null) {
+            throw new AppError(
+              409,
+              'PRE_WORK_REPORT_REQUIRED',
+              'the pinned evidence policy requires a submitted pre-work report before work can start',
+            );
+          }
+        }
         // Readiness failure blocks NEW use — a machine that became unsafe
         // after handover cannot start work.
         await this.assertUsable(tx, companyId, machine, a0.reservedEndAt);
@@ -1208,6 +1246,41 @@ export class MachineAllocationService {
       );
     }
     await this.assertSiteScope(actor, companyId, a0.siteId);
+    return this.terminalizeTx(actor, companyId, a0, input, toStatus);
+  }
+
+  /** M5 — system no-show. The monitor's auto-no-show sweep reuses the exact
+   *  same domain transition as the manual path (lock → replay → guarded
+   *  RESERVED check → request cancel → event/audit/outbox) under the real
+   *  SYSTEM principal — no synthetic user authority, no bypassed invariant.
+   *  HANDED_OVER/IN_USE can never be marked no-show: the guard enforces it
+   *  inside the transaction. */
+  async systemMarkNoShow(
+    companyId: string,
+    allocationId: string,
+    input: { reason: string; idempotencyKey: string },
+  ) {
+    const actor: ActorContext = { actorId: SYSTEM_PRINCIPAL_ID, actorType: 'SYSTEM' };
+    const a0 = await this.loadForMutation(companyId, allocationId);
+    if (a0?.status !== 'RESERVED') {
+      return { allocation: a0 === null ? null : this.toSummary(a0), replayed: false, skipped: true };
+    }
+    const r = await this.terminalizeTx(
+      actor, companyId, a0,
+      { expectedVersion: a0.version, reason: input.reason, idempotencyKey: input.idempotencyKey },
+      'NO_SHOW',
+    );
+    return { ...r, skipped: false };
+  }
+
+  private async terminalizeTx(
+    actor: ActorContext,
+    companyId: string,
+    a0: MutationRow,
+    input: { expectedVersion: number; reason: string; idempotencyKey: string },
+    toStatus: 'RELEASED' | 'NO_SHOW',
+  ) {
+    const allocationId = a0.id;
     const actionName = toStatus === 'RELEASED' ? 'RELEASED' : 'NO_SHOW';
     const commandName = toStatus === 'RELEASED' ? 'release' : 'no-show';
     try {
@@ -1281,6 +1354,248 @@ export class MachineAllocationService {
       });
     } catch (e) {
       throw this.mapConstraintError(e);
+    }
+  }
+
+  /** M5 — mark custody as formally late. Idempotent: only the first
+   *  detection stamps lateReturnFlaggedAt. Custody is preserved — a flag
+   *  never completes or releases the allocation; it only makes the
+   *  lateness durable + auditable. */
+  async flagLateReturn(
+    companyId: string,
+    allocationId: string,
+    now: Date = new Date(),
+  ): Promise<{ flagged: boolean }> {
+    const actor: ActorContext = { actorId: SYSTEM_PRINCIPAL_ID, actorType: 'SYSTEM' };
+    return this.prisma.$transaction(async (tx) => {
+      const updated = await tx.machineAllocation.updateMany({
+        where: {
+          id: allocationId,
+          companyId,
+          status: { in: [...CUSTODY_STATUSES] },
+          lateReturnFlaggedAt: null,
+        },
+        data: { lateReturnFlaggedAt: now, version: { increment: 1 } },
+      });
+      if (updated.count === 0) return { flagged: false };
+      const a = await tx.machineAllocation.findFirstOrThrow({
+        where: { id: allocationId, companyId },
+        select: { id: true, headOfficeId: true, status: true },
+      });
+      await this.writeEvent(tx, companyId, a, SYSTEM_PRINCIPAL_ID, 'LATE_RETURN_FLAGGED', a.status, a.status, {
+        flaggedAt: now.toISOString(),
+      });
+      await this.writeAudit(tx, actor, companyId, 'MACHINE_ALLOCATION_LATE_RETURN_FLAGGED', allocationId, a.status, a.status, {
+        flaggedAt: now.toISOString(),
+      });
+      return { flagged: true };
+    });
+  }
+
+  /** M5 — live recipient resolution for booking automation. kind-scoped:
+   *  handover/upcoming reminders reach machinery staff + requester side;
+   *  return-side reminders reach the requester/responsible/operator;
+   *  confirmation-pending reaches machinery closers ONLY (the operator has
+   *  nothing left to do); late alerts reach everyone above plus the
+   *  genuinely-affected next booking's requester side; safety disruption
+   *  reaches the booking's counterparties. Access is re-checked live —
+   *  ended memberships and revoked ops resolve to empty audiences. */
+  async reminderAudience(
+    companyId: string,
+    allocationId: string,
+    kind: 'HANDOVER_UPCOMING' | 'RETURN_DUE' | 'WORK_FINISHED_PENDING' | 'RETURN_CONFIRM_PENDING' | 'LATE_RETURN' | 'SAFETY_DISRUPTION' | 'REVIEW_PENDING',
+    opts: { escalateToLeadership?: boolean; lateAffectedLeadHours?: number; now?: Date } = {},
+    tx?: Tx,
+  ): Promise<string[]> {
+    const db = tx ?? this.prisma;
+    const a = await db.machineAllocation.findFirst({
+      where: { id: allocationId, companyId },
+      select: {
+        id: true, code: true, machineId: true, siteId: true, projectId: true, status: true,
+        requestingDepartmentId: true, machineryDepartmentId: true,
+        operatorEmployeeId: true,
+        request: {
+          select: {
+            requesterPrincipalId: true, requesterEmployeeId: true,
+            responsibleEmployeeId: true, supervisorEmployeeId: true,
+          },
+        },
+      },
+    });
+    if (a === null) return [];
+    const now = opts.now ?? new Date();
+    const requesterSide = new Set<string>();
+    if (a.request !== null) {
+      const empIds = [
+        a.request.requesterEmployeeId,
+        a.request.responsibleEmployeeId,
+        a.request.supervisorEmployeeId,
+      ].filter((x): x is string => x !== null);
+      const emps = await db.employee.findMany({
+        where: { companyId, id: { in: empIds }, status: 'ACTIVE' },
+        select: { principalId: true },
+      });
+      for (const e of emps) if (e.principalId !== null) requesterSide.add(e.principalId);
+    }
+    const operatorPrincipal = a.operatorEmployeeId === null
+      ? null
+      : (await db.employee.findFirst({
+          where: { id: a.operatorEmployeeId, companyId, status: 'ACTIVE' },
+          select: { principalId: true },
+        }))?.principalId ?? null;
+    const members = await db.departmentMembership.findMany({
+      where: {
+        companyId,
+        departmentId: { in: [a.machineryDepartmentId, a.requestingDepartmentId] },
+        startedAt: { lte: now },
+        OR: [{ endedAt: null }, { endedAt: { gt: now } }],
+      },
+      select: { departmentId: true, employee: { select: { id: true, principalId: true, status: true } } },
+    });
+    const deptOps = async (deptId: string, op: string): Promise<string[]> => {
+      const out: string[] = [];
+      for (const m of members) {
+        if (m.departmentId !== deptId || m.employee.status !== 'ACTIVE' || m.employee.principalId === null) {
+          continue;
+        }
+        const ops = await this.ops.effectiveOperationsAtDepartment(companyId, m.employee.id, deptId);
+        if (ops.includes(op)) out.push(m.employee.principalId);
+      }
+      return out;
+    };
+    switch (kind) {
+      case 'HANDOVER_UPCOMING':
+        return [...new Set([
+          ...requesterSide,
+          ...(await deptOps(a.machineryDepartmentId, OP_ARRIVAL_CONFIRM)),
+        ])];
+      case 'RETURN_DUE':
+      case 'WORK_FINISHED_PENDING':
+        return [...new Set([
+          ...requesterSide,
+          ...(operatorPrincipal !== null ? [operatorPrincipal] : []),
+        ])];
+      case 'RETURN_CONFIRM_PENDING':
+        // The remaining action belongs to Machinery — the operator/
+        // requester must not be nagged after they already submitted.
+        return deptOps(a.machineryDepartmentId, OP_OPERATION_CLOSE);
+      case 'SAFETY_DISRUPTION':
+        return [...new Set([
+          ...requesterSide,
+          ...(await deptOps(a.machineryDepartmentId, OP_ALLOCATION_VIEW)),
+        ])];
+      case 'REVIEW_PENDING': {
+        // M6 — the outstanding action is the requester-side review. The
+        // audience follows the CURRENT authorized reviewer set: requester
+        // and responsible of record plus ACTIVE delegates/replacements,
+        // each filtered live — active employee, current member (or active
+        // delegate), holding the review operation at the requesting
+        // department RIGHT NOW. Submitters/contributors of the current
+        // revision can never act (self-review prohibition) and are
+        // excluded. Machinery staff are deliberately absent — the action
+        // is not theirs.
+        const reviewerOp = 'MACHINERY_COMPLETION_REVIEW';
+        const candidates = new Set<string>();
+        if (a.request !== null) {
+          candidates.add(a.request.requesterEmployeeId);
+          if (a.request.responsibleEmployeeId !== null) candidates.add(a.request.responsibleEmployeeId);
+        }
+        const grants = await db.machineCompletionReviewDelegate.findMany({
+          where: { companyId, allocationId: a.id, status: 'ACTIVE' },
+          select: { delegateEmployeeId: true },
+        });
+        for (const g of grants) candidates.add(g.delegateEmployeeId);
+        if (candidates.size === 0) return [];
+        // Excluded: submitter + contributors of the current revision.
+        const excluded = new Set<string>();
+        const report = await db.machineAllocationWorkReport.findFirst({
+          where: { companyId, allocationId: a.id, kind: 'COMPLETION' },
+          select: { id: true, currentRevision: true },
+        });
+        if (report !== null) {
+          const rev = await db.machineAllocationWorkReportRevision.findFirst({
+            where: { companyId, reportId: report.id, revision: report.currentRevision },
+            select: { submittedByEmployeeId: true, contributorEmployeeIds: true },
+          });
+          if (rev !== null) {
+            excluded.add(rev.submittedByEmployeeId);
+            for (const c of rev.contributorEmployeeIds) excluded.add(c);
+          }
+        }
+        const candidateRows = await db.employee.findMany({
+          where: { companyId, id: { in: [...candidates] }, status: 'ACTIVE' },
+          select: { id: true, principalId: true },
+        });
+        const out = new Set<string>();
+        for (const e of candidateRows) {
+          if (e.principalId === null || excluded.has(e.id)) continue;
+          const ops = await this.ops.effectiveOperationsAtDepartment(
+            companyId, e.id, a.requestingDepartmentId,
+          );
+          if (ops.includes(reviewerOp)) out.add(e.principalId);
+        }
+        return [...out];
+      }
+      case 'LATE_RETURN': {
+        const out = new Set<string>([
+          ...requesterSide,
+          ...(operatorPrincipal !== null ? [operatorPrincipal] : []),
+          ...(await deptOps(a.machineryDepartmentId, OP_ALLOCATION_VIEW)),
+        ]);
+        // Genuinely-affected next bookings: the upcoming RESERVED
+        // allocation(s) on this machine whose handover lands inside the
+        // configured lead window — never every booking on the machine.
+        const leadMs = (opts.lateAffectedLeadHours ?? 24) * 3600 * 1000;
+        const next = await db.machineAllocation.findMany({
+          where: {
+            companyId,
+            machineId: a.machineId,
+            status: 'RESERVED',
+            id: { not: a.id },
+            reservedStartAt: { lte: new Date(now.getTime() + leadMs) },
+          },
+          orderBy: { reservedStartAt: 'asc' },
+          take: 5,
+          select: {
+            requestingDepartmentId: true,
+            request: {
+              select: { requesterEmployeeId: true, responsibleEmployeeId: true, supervisorEmployeeId: true },
+            },
+          },
+        });
+        const nextEmpIds = next.flatMap((n) =>
+          n.request === null
+            ? []
+            : [n.request.requesterEmployeeId, n.request.responsibleEmployeeId, n.request.supervisorEmployeeId]
+                .filter((x): x is string => x !== null));
+        if (nextEmpIds.length > 0) {
+          const emps = await db.employee.findMany({
+            where: { companyId, id: { in: nextEmpIds }, status: 'ACTIVE' },
+            select: { principalId: true },
+          });
+          for (const e of emps) if (e.principalId !== null) out.add(e.principalId);
+        }
+        // Scoped PI/PD escalation — configured only; same scoped-selection
+        // convention as the clearance service.
+        if (opts.escalateToLeadership === true) {
+          const leaders = await db.roleAssignment.findMany({
+            where: {
+              companyId,
+              revokedAt: null,
+              role: { key: { in: ['PROJECT_INCHARGE', 'PROJECT_DIRECTOR'] } },
+              OR: [
+                { scopeType: 'SITE', siteId: a.siteId },
+                { scopeType: 'PROJECT', projectId: a.projectId },
+                { scopeType: 'SITE', site: { projectId: a.projectId } },
+              ],
+            },
+            select: { principalId: true },
+            distinct: ['principalId'],
+          });
+          for (const l of leaders) out.add(l.principalId);
+        }
+        return [...out];
+      }
     }
   }
 
@@ -1956,7 +2271,7 @@ export class MachineAllocationService {
     tx: Tx,
     companyId: string,
     operatorEmployeeId: string,
-    machine: { id: string; categoryId: string; subcategory: string | null; manufacturer: string | null; model: string | null },
+    machine: { id: string; categoryId: string; siteId: string; subcategory: string | null; manufacturer: string | null; model: string | null },
     horizonEnd: Date,
   ) {
     const emp = await tx.employee.findFirst({
@@ -1965,6 +2280,34 @@ export class MachineAllocationService {
     });
     if (emp === null) {
       throw new AppError(409, 'OPERATOR_NOT_QUALIFIED', 'the operator is not an active employee');
+    }
+    // M6 — registry eligibility rechecks at assignment/handover/start/
+    // extension/reschedule: a company-wide INACTIVE profile or an OPEN
+    // per-site suspension blocks use at THIS site only — never other
+    // sites, never the employee record itself. Operators without a
+    // profile row are unaffected (registration is not a qualification
+    // precondition; competency below remains the qualification truth).
+    const profile = await tx.machineOperatorProfile.findFirst({
+      where: { companyId, employeeId: operatorEmployeeId },
+      select: { eligibility: true },
+    });
+    if (profile !== null && profile.eligibility !== 'ACTIVE') {
+      throw new AppError(
+        409,
+        'OPERATOR_NOT_ELIGIBLE',
+        'the operator is not machinery-eligible — reactivate eligibility first',
+      );
+    }
+    const siteSuspension = await tx.machineOperatorSiteSuspension.findFirst({
+      where: { companyId, employeeId: operatorEmployeeId, siteId: machine.siteId, status: 'OPEN' },
+      select: { id: true },
+    });
+    if (siteSuspension !== null) {
+      throw new AppError(
+        409,
+        'OPERATOR_SUSPENDED_AT_SITE',
+        'the operator is suspended at this site — lift the suspension or choose another operator',
+      );
     }
     const evalResult = await this.requireGates().competency.evaluate(companyId, operatorEmployeeId, 'OPERATOR', {
       categoryId: machine.categoryId,
@@ -2475,7 +2818,10 @@ export class MachineAllocationService {
    *  custody past the planned end never advertises availability). */
   private lifecycleSummary(a: AllocationRow) {
     const custodyOpen = (CUSTODY_STATUSES as readonly string[]).includes(a.status);
-    const overdue = custodyOpen && a.effectiveEndAt < new Date() && a.returnedAt === null;
+    // Lateness keys on the APPROVED end (reservedEndAt) — the turnaround
+    // buffer in effectiveEndAt is overlap protection, never an extension
+    // of the user's approved use time.
+    const overdue = custodyOpen && a.reservedEndAt < new Date() && a.returnedAt === null;
     return {
       handoverAt: a.handoverAt?.toISOString() ?? null,
       handoverToEmployeeId: a.handoverToEmployeeId,
@@ -2490,6 +2836,19 @@ export class MachineAllocationService {
       returnPendingConfirmation: custodyOpen && a.returnedAt !== null,
       overdue,
       expectedReleaseAt: a.actualReleaseAt?.toISOString() ?? (overdue ? null : a.effectiveEndAt.toISOString()),
+      // M6 closure truth: requester acceptance is an independent truth
+      // from physical custody. The machine is NEVER falsely shown as held
+      // by the operator after physical return — custodyOpen flips false at
+      // COMPLETED as before — but rebooking stays blocked while acceptance
+      // is outstanding. enforced at booking acceptance under the machine
+      // row lock; this projection merely surfaces the state honestly.
+      workReportRequired: a.workReportRequired,
+      completionReviewStatus: a.completionReviewStatus,
+      workAcceptedAt: a.workAcceptedAt?.toISOString() ?? null,
+      awaitingRequesterReview:
+        a.workReportRequired &&
+        a.returnConfirmedAt !== null &&
+        a.workAcceptedAt === null,
     };
   }
 
@@ -2517,6 +2876,446 @@ export class MachineAllocationService {
       version: a.version,
       createdAt: a.createdAt.toISOString(),
       updatedAt: a.updatedAt.toISOString(),
+    };
+  }
+
+  // ------------------------------------------------------------------
+  // M6 — machinery-initiated slot adjustments. Distinct from reschedule:
+  // reschedule is a pre-handover convenience; the adjustment is the
+  // audited machinery-initiated correction path covering live custody,
+  // with proposer/decider separation, requester consent when terms
+  // change, affected-booking detection, and immutable history. The
+  // approved record is NEVER rewritten to hide an overrun — completed
+  // allocations are final and cannot be adjusted at all; the approved
+  // slot, actual times, and late flag are the truthful record.
+  // ------------------------------------------------------------------
+
+  async proposeAdjustment(
+    actor: ActorContext,
+    companyId: string,
+    allocationId: string,
+    input: {
+      proposedStartAt: Date;
+      proposedEndAt: Date;
+      reason: string;
+      idempotencyKey: string;
+    },
+  ) {
+    this.requireGates();
+    if (input.reason.trim().length < 10) {
+      fail('reason', 'an adjustment reason of at least 10 characters is required');
+    }
+    if (input.proposedEndAt <= input.proposedStartAt) {
+      fail('proposedEndAt', 'the proposed end must be after the proposed start');
+    }
+    await this.requireEmployee(actor, companyId);
+    const a0 = await this.loadForMutation(companyId, allocationId);
+    if (a0 === null) throw new MachineryEntityNotFoundError('MACHINE_ALLOCATION');
+    await this.ops.assertOperationAtDepartment(
+      actor, companyId, a0.machineryDepartmentId, 'MACHINERY_BOOKING_ADJUSTMENT_PROPOSE',
+    );
+    await this.assertSiteScope(actor, companyId, a0.siteId);
+    if (!['RESERVED', 'HANDED_OVER', 'IN_USE'].includes(a0.status)) {
+      throw new AppError(
+        409,
+        'ADJUSTMENT_NOT_ALLOWED',
+        `a ${a0.status} allocation cannot be adjusted — completed records are final; the approved slot, actual times, and late flag are the truthful record`,
+      );
+    }
+    const custodyOpen = (CUSTODY_STATUSES as readonly string[]).includes(a0.status);
+    if (custodyOpen && input.proposedStartAt.getTime() !== a0.reservedStartAt.getTime()) {
+      fail('proposedStartAt', 'the start cannot move once custody is open — handover already happened in real time');
+    }
+    if (
+      input.proposedStartAt.getTime() === a0.reservedStartAt.getTime() &&
+      input.proposedEndAt.getTime() === a0.reservedEndAt.getTime()
+    ) {
+      fail('proposedEndAt', 'the proposed slot is identical to the current approved slot');
+    }
+    return this.prisma.$transaction(async (tx) => {
+      await this.lockMachine(tx, companyId, a0.machineId);
+      // Idempotent replay — the proposal event carrying this exact command
+      // key is the durable receipt; recognized before anything is written.
+      const commandKey = `adjust-propose:${input.idempotencyKey}`;
+      const priorEvents = await tx.machineAllocationEvent.findMany({
+        where: { companyId, allocationId, action: 'ADJUSTMENT_PROPOSED' },
+        select: { payloadJson: true },
+        take: 50,
+      });
+      for (const evt of priorEvents) {
+        const p = evt.payloadJson as { commandKey?: string; adjustmentId?: string } | null;
+        if (p?.commandKey === commandKey) {
+          return { adjustmentId: p.adjustmentId, status: 'PENDING', replayed: true };
+        }
+      }
+      // Affected bookings: other live allocations on this machine whose
+      // effective window overlaps the PROPOSED effective window. Recorded
+      // at proposal for transparency; re-verified under lock at decision.
+      const proposedEffectiveStart = new Date(input.proposedStartAt.getTime() - a0.bufferBeforeMinutes * 60000);
+      const proposedEffectiveEnd = new Date(input.proposedEndAt.getTime() + a0.bufferAfterMinutes * 60000);
+      const affected = await tx.machineAllocation.findMany({
+        where: {
+          companyId,
+          machineId: a0.machineId,
+          id: { not: allocationId },
+          status: { in: ['RESERVED', 'HANDED_OVER', 'IN_USE'] },
+          effectiveStartAt: { lt: proposedEffectiveEnd },
+          effectiveEndAt: { gt: proposedEffectiveStart },
+        },
+        select: { id: true, code: true, status: true, effectiveStartAt: true, effectiveEndAt: true },
+      });
+      // New proposals supersede outstanding PENDING ones — the latest
+      // proposal is the only actionable one; history keeps them all.
+      await tx.machineAllocationAdjustment.updateMany({
+        where: { companyId, allocationId, status: 'PENDING' },
+        data: { status: 'SUPERSEDED' },
+      });
+      const id = randomUUID();
+      const now = new Date();
+      // Terms change for the requester whenever a requester exists — their
+      // consent is required before approval. Direct machinery bookings
+      // without a requester need no consent.
+      const consentRequired = a0.request !== null;
+      await tx.machineAllocationAdjustment.create({
+        data: {
+          id,
+          companyId,
+          allocationId,
+          reason: input.reason.trim(),
+          originalStartAt: a0.reservedStartAt,
+          originalEndAt: a0.reservedEndAt,
+          proposedStartAt: input.proposedStartAt,
+          proposedEndAt: input.proposedEndAt,
+          consentRequired,
+          affectedBookingsJson: affected.map((b) => ({
+            allocationId: b.id,
+            code: b.code,
+            status: b.status,
+            effectiveStartAt: b.effectiveStartAt.toISOString(),
+            effectiveEndAt: b.effectiveEndAt.toISOString(),
+          })) as never,
+          status: 'PENDING',
+          proposedByPrincipalId: actor.actorId,
+          proposedAt: now,
+        },
+      });
+      // Replay recognition: the propose event carries the command key.
+      await tx.machineAllocationEvent.create({
+        data: {
+          companyId,
+          allocationId,
+          headOfficeId: a0.headOfficeId,
+          actorPrincipalId: actor.actorId,
+          action: 'ADJUSTMENT_PROPOSED',
+          fromStatus: a0.status,
+          toStatus: a0.status,
+          payloadJson: {
+            commandKey,
+            adjustmentId: id,
+            proposedStartAt: input.proposedStartAt.toISOString(),
+            proposedEndAt: input.proposedEndAt.toISOString(),
+            reason: input.reason.trim(),
+            consentRequired,
+            affectedCount: affected.length,
+          } as never,
+        },
+      });
+      await this.writeAudit(tx, actor, companyId, 'MACHINE_ALLOCATION_ADJUSTMENT_PROPOSED', allocationId, a0.status, a0.status, {
+        code: a0.code, adjustmentId: id,
+      });
+      await this.notify(tx, companyId, a0, actor.actorId, 'MACHINE_ALLOCATION_ADJUSTMENT_PROPOSED', `malloc:${allocationId}:adjust-propose:${id}`);
+      return { adjustmentId: id, status: 'PENDING', consentRequired, replayed: false };
+    });
+  }
+
+  /** Requester-side consent to a pending adjustment. The consenter must be
+   *  the requester or responsible of record — live employee, never a
+   *  stored-id-only check. */
+  async consentAdjustment(
+    actor: ActorContext,
+    companyId: string,
+    allocationId: string,
+    adjustmentId: string,
+  ) {
+    const emp = await this.requireEmployee(actor, companyId);
+    const a0 = await this.loadForMutation(companyId, allocationId);
+    if (a0 === null) throw new MachineryEntityNotFoundError('MACHINE_ALLOCATION');
+    return this.prisma.$transaction(async (tx) => {
+      const adjustment = await tx.machineAllocationAdjustment.findFirst({
+        where: { id: adjustmentId, companyId, allocationId, status: 'PENDING' },
+        select: { id: true, consentRequired: true, consentedByPrincipalId: true },
+      });
+      if (adjustment === null) throw new MachineryEntityNotFoundError('MACHINE_ALLOCATION_ADJUSTMENT');
+      if (!adjustment.consentRequired) {
+        throw new AppError(409, 'CONSENT_NOT_REQUIRED', 'this adjustment does not require requester consent');
+      }
+      const isRequesterSide =
+        a0.request !== null &&
+        (a0.request.requesterEmployeeId === emp.id || a0.request.responsibleEmployeeId === emp.id);
+      if (!isRequesterSide) {
+        throw new ForbiddenError('CONSENT_NOT_AUTHORIZED', 'only the requester or responsible of record can consent');
+      }
+      if (adjustment.consentedByPrincipalId !== null) {
+        return { adjustmentId, consented: true, replayed: true };
+      }
+      const now = new Date();
+      await tx.machineAllocationAdjustment.updateMany({
+        where: { id: adjustmentId, companyId, status: 'PENDING', consentedByPrincipalId: null },
+        data: { consentedByPrincipalId: actor.actorId, consentedAt: now },
+      });
+      await tx.machineAllocationEvent.create({
+        data: {
+          companyId,
+          allocationId,
+          headOfficeId: a0.headOfficeId,
+          actorPrincipalId: actor.actorId,
+          action: 'ADJUSTMENT_CONSENTED',
+          fromStatus: a0.status,
+          toStatus: a0.status,
+          payloadJson: { adjustmentId, consentedByPrincipalId: actor.actorId } as never,
+        },
+      });
+      await this.writeAudit(tx, actor, companyId, 'MACHINE_ALLOCATION_ADJUSTMENT_CONSENTED', allocationId, a0.status, a0.status, {
+        code: a0.code, adjustmentId,
+      });
+      return { adjustmentId, consented: true, replayed: false };
+    });
+  }
+
+  /** Decision transaction — every check re-runs INSIDE under the machine
+   *  lock: machine usability and operator eligibility through the proposed
+   *  end, live conflicts with other bookings. An overlapping confirmed
+   *  booking makes approval impossible — the adjustment must be rejected;
+   *  the other booking is never moved or cancelled silently. */
+  async decideAdjustment(
+    actor: ActorContext,
+    companyId: string,
+    allocationId: string,
+    adjustmentId: string,
+    input: {
+      decision: 'APPROVED' | 'REJECTED';
+      notes: string;
+      idempotencyKey: string;
+    },
+  ) {
+    this.requireGates();
+    if (input.notes.trim().length < 5) {
+      fail('notes', 'decision notes of at least 5 characters are required');
+    }
+    await this.requireEmployee(actor, companyId);
+    const a0 = await this.loadForMutation(companyId, allocationId);
+    if (a0 === null) throw new MachineryEntityNotFoundError('MACHINE_ALLOCATION');
+    await this.ops.assertOperationAtDepartment(
+      actor, companyId, a0.machineryDepartmentId, 'MACHINERY_BOOKING_ADJUSTMENT_DECIDE',
+    );
+    await this.assertSiteScope(actor, companyId, a0.siteId);
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        await this.lockMachine(tx, companyId, a0.machineId);
+        // Fresh in-lock read — the pre-transaction load is stale-prone:
+        // every schedule writer serializes on this same machine row lock,
+        // so the state below is the committed truth at the decision point.
+        const fresh = await tx.machineAllocation.findFirstOrThrow({
+          where: { id: allocationId, companyId },
+          select: {
+            status: true, reservedStartAt: true, reservedEndAt: true,
+            bufferBeforeMinutes: true, bufferAfterMinutes: true,
+            operatorEmployeeId: true,
+          },
+        });
+        const adjustment = await tx.machineAllocationAdjustment.findFirst({
+          where: { id: adjustmentId, companyId, allocationId },
+          select: {
+            id: true, status: true, consentRequired: true, consentedByPrincipalId: true,
+            proposedByPrincipalId: true, proposedStartAt: true, proposedEndAt: true,
+            originalStartAt: true, originalEndAt: true,
+          },
+        });
+        if (adjustment === null) throw new MachineryEntityNotFoundError('MACHINE_ALLOCATION_ADJUSTMENT');
+        if (adjustment.status !== 'PENDING') {
+          // Replay tolerance: same decision on an already-decided row is a
+          // receipt; a different decision is a conflict.
+          if (adjustment.status === input.decision) {
+            return { adjustmentId, decision: adjustment.status, replayed: true };
+          }
+          throw new AppError(409, 'ADJUSTMENT_ALREADY_DECIDED', `the adjustment is already ${adjustment.status}`);
+        }
+        if (adjustment.proposedByPrincipalId === actor.actorId) {
+          throw new ForbiddenError('SELF_DECISION_DENIED', 'the proposer cannot decide their own adjustment');
+        }
+        if (input.decision === 'APPROVED') {
+          if (adjustment.consentRequired && adjustment.consentedByPrincipalId === null) {
+            throw new AppError(409, 'CONSENT_REQUIRED', 'requester consent is required before approval');
+          }
+          // Allocation must still be live — a completed/cancelled record
+          // is final.
+          if (!['RESERVED', 'HANDED_OVER', 'IN_USE'].includes(fresh.status)) {
+            throw new AppError(409, 'ADJUSTMENT_NOT_ALLOWED', `the allocation is now ${fresh.status} — the adjustment can no longer apply`);
+          }
+          const custodyOpen = (CUSTODY_STATUSES as readonly string[]).includes(fresh.status);
+          if (custodyOpen && adjustment.proposedStartAt.getTime() !== fresh.reservedStartAt.getTime()) {
+            throw new AppError(409, 'ADJUSTMENT_NOT_ALLOWED', 'the start cannot move once custody is open');
+          }
+          // Staleness: the approved slot must still be what the proposal
+          // captured — a reschedule/extension in between makes this
+          // adjustment's premise false. Reject and re-propose against the
+          // current truth; never silently overwrite an intervening change.
+          if (
+            fresh.reservedStartAt.getTime() !== adjustment.originalStartAt.getTime() ||
+            fresh.reservedEndAt.getTime() !== adjustment.originalEndAt.getTime()
+          ) {
+            throw new AppError(
+              409,
+              'ADJUSTMENT_STALE',
+              'the approved slot changed since this adjustment was proposed — reject it and re-propose against the current slot',
+            );
+          }
+          // Readiness + operator validity through the PROPOSED end —
+          // inside this transaction, under the machine lock.
+          const machine = await this.loadMachine(tx, companyId, a0.machineId);
+          await this.assertUsable(tx, companyId, machine, adjustment.proposedEndAt);
+          if (fresh.operatorEmployeeId !== null) {
+            await this.assertOperatorEligible(tx, companyId, fresh.operatorEmployeeId, machine, adjustment.proposedEndAt);
+          }
+          // Live conflict recheck — any OTHER overlapping live booking
+          // blocks approval outright. The conflicting booking is never
+          // moved or cancelled silently: it needs its own separately
+          // authorized change, or this adjustment must be rejected while
+          // the truthful overrun record stands.
+          const proposedEffectiveStart = new Date(adjustment.proposedStartAt.getTime() - fresh.bufferBeforeMinutes * 60000);
+          const proposedEffectiveEnd = new Date(adjustment.proposedEndAt.getTime() + fresh.bufferAfterMinutes * 60000);
+          const conflicts = await tx.machineAllocation.findMany({
+            where: {
+              companyId,
+              machineId: a0.machineId,
+              id: { not: allocationId },
+              status: { in: ['RESERVED', 'HANDED_OVER', 'IN_USE'] },
+              effectiveStartAt: { lt: proposedEffectiveEnd },
+              effectiveEndAt: { gt: proposedEffectiveStart },
+            },
+            select: { id: true, code: true, status: true, effectiveStartAt: true, effectiveEndAt: true },
+          });
+          if (conflicts.length > 0) {
+            await tx.machineAllocationAdjustment.updateMany({
+              where: { id: adjustmentId, companyId, status: 'PENDING' },
+              data: {
+                affectedBookingsJson: conflicts.map((b) => ({
+                  allocationId: b.id,
+                  code: b.code,
+                  status: b.status,
+                  effectiveStartAt: b.effectiveStartAt.toISOString(),
+                  effectiveEndAt: b.effectiveEndAt.toISOString(),
+                })) as never,
+              },
+            });
+            throw new AppError(
+              409,
+              'ADJUSTMENT_CONFLICT',
+              `the proposed slot overlaps ${conflicts.length} other confirmed booking(s) (${conflicts.map((c) => c.code).join(', ')}) — they are never moved silently; change them through their own authorized path or reject this adjustment`,
+            );
+          }
+          // Apply — same buffers; actual timestamps, handover, late flag
+          // are NEVER rewritten (the truthful record stands).
+          await tx.machineAllocation.updateMany({
+            where: { id: allocationId, companyId, status: { in: ['RESERVED', 'HANDED_OVER', 'IN_USE'] } },
+            data: {
+              reservedStartAt: adjustment.proposedStartAt,
+              reservedEndAt: adjustment.proposedEndAt,
+              effectiveStartAt: proposedEffectiveStart,
+              effectiveEndAt: proposedEffectiveEnd,
+              version: { increment: 1 },
+            },
+          });
+        }
+        const now = new Date();
+        const decided = await tx.machineAllocationAdjustment.updateMany({
+          where: { id: adjustmentId, companyId, status: 'PENDING' },
+          data: {
+            status: input.decision,
+            decidedByPrincipalId: actor.actorId,
+            decidedAt: now,
+            decisionNotes: input.notes.trim(),
+          },
+        });
+        if (decided.count === 0) {
+          throw new AppError(409, 'ADJUSTMENT_ALREADY_DECIDED', 'the adjustment was decided concurrently');
+        }
+        await tx.machineAllocationEvent.create({
+          data: {
+            companyId,
+            allocationId,
+            headOfficeId: a0.headOfficeId,
+            actorPrincipalId: actor.actorId,
+            action: 'ADJUSTMENT_DECIDED',
+            fromStatus: a0.status,
+            toStatus: a0.status,
+            payloadJson: {
+              commandKey: `adjust-decide:${input.idempotencyKey}`,
+              adjustmentId,
+              decision: input.decision,
+              notes: input.notes.trim(),
+              ...(input.decision === 'APPROVED'
+                ? {
+                    appliedStartAt: adjustment.proposedStartAt.toISOString(),
+                    appliedEndAt: adjustment.proposedEndAt.toISOString(),
+                  }
+                : {}),
+            } as never,
+          },
+        });
+        await this.writeAudit(tx, actor, companyId, `MACHINE_ALLOCATION_ADJUSTMENT_${input.decision}`, allocationId, a0.status, a0.status, {
+          code: a0.code, adjustmentId,
+        });
+        await this.notify(tx, companyId, a0, actor.actorId, `MACHINE_ALLOCATION_ADJUSTMENT_${input.decision}`, `malloc:${allocationId}:adjust-decide:${adjustmentId}`);
+        return { adjustmentId, decision: input.decision, replayed: false };
+      });
+    } catch (e) {
+      throw this.mapConstraintError(e);
+    }
+  }
+
+  /** Immutable adjustment history — proposal, consent, decision rows are
+   *  never edited after decision. */
+  async listAdjustments(actor: ActorContext, companyId: string, allocationId: string) {
+    await this.requireEmployee(actor, companyId);
+    const a0 = await this.loadForMutation(companyId, allocationId);
+    if (a0 === null) throw new MachineryEntityNotFoundError('MACHINE_ALLOCATION');
+    const emp = await this.prisma.employee.findFirst({
+      where: { companyId, principalId: actor.actorId },
+      select: { id: true },
+    });
+    const [machOps, reqOps] = emp === null
+      ? [[], []]
+      : await Promise.all([
+          this.ops.effectiveOperationsAtDepartment(companyId, emp.id, a0.machineryDepartmentId),
+          this.ops.effectiveOperationsAtDepartment(companyId, emp.id, a0.requestingDepartmentId),
+        ]);
+    const isRequester = a0.request?.requesterPrincipalId === actor.actorId;
+    if (!isRequester && !machOps.includes(OP_ALLOCATION_VIEW) && !reqOps.includes(OP_ALLOCATION_VIEW)) {
+      throw new ForbiddenError('OPERATION_NOT_ASSIGNED', 'allocation read authority is required');
+    }
+    const rows = await this.prisma.machineAllocationAdjustment.findMany({
+      where: { companyId, allocationId },
+      orderBy: { proposedAt: 'asc' },
+    });
+    return {
+      items: rows.map((r) => ({
+        id: r.id,
+        reason: r.reason,
+        originalStartAt: r.originalStartAt.toISOString(),
+        originalEndAt: r.originalEndAt.toISOString(),
+        proposedStartAt: r.proposedStartAt.toISOString(),
+        proposedEndAt: r.proposedEndAt.toISOString(),
+        consentRequired: r.consentRequired,
+        consentedAt: r.consentedAt?.toISOString() ?? null,
+        affectedBookings: r.affectedBookingsJson,
+        status: r.status,
+        proposedByPrincipalId: r.proposedByPrincipalId,
+        proposedAt: r.proposedAt.toISOString(),
+        decidedByPrincipalId: r.decidedByPrincipalId,
+        decidedAt: r.decidedAt?.toISOString() ?? null,
+        decisionNotes: r.decisionNotes,
+      })),
     };
   }
 }

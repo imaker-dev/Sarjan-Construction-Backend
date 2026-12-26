@@ -23,7 +23,8 @@
     "db:migrate:deploy": "prisma migrate deploy",
     "db:seed": "tsx prisma/seed.ts",
     "db:bootstrap": "tsx prisma/bootstrap.ts",
-    "db:reconcile": "tsx prisma/reconcile-owner-permissions.ts"
+    "db:reconcile": "tsx prisma/reconcile-owner-permissions.ts",
+    "db:migrate:test": "node scripts/migrate-test-db.mjs"
   },
   "dependencies": {
     "@fastify/cors": "^11.4.0",
