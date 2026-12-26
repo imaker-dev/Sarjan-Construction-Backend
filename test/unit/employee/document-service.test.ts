@@ -34,6 +34,7 @@ describe('EmployeeDocumentService', () => {
   const repoDeleteSpy = vi.fn();
   const repoFindExpiringSpy = vi.fn();
   const employeeFindFirstSpy = vi.fn();
+  const membershipFindManySpy = vi.fn();
   const documentFindFirstSpy = vi.fn();
   const auditLogCreateSpy = vi.fn();
 
@@ -127,6 +128,7 @@ describe('EmployeeDocumentService', () => {
       status: 'AVAILABLE',
     });
     auditLogCreateSpy.mockResolvedValue({ id: 'audit-1' });
+    membershipFindManySpy.mockResolvedValue([]);
 
     const mockRepo: EmployeeDocumentRepository = {
       create: repoCreateSpy,
@@ -146,6 +148,7 @@ describe('EmployeeDocumentService', () => {
 
     const mockPrisma = {
       employee: { findFirst: employeeFindFirstSpy },
+      departmentMembership: { findMany: membershipFindManySpy },
       document: { findFirst: documentFindFirstSpy },
       auditLog: { create: auditLogCreateSpy },
     } as unknown as PrismaClient;
@@ -365,6 +368,59 @@ describe('EmployeeDocumentService', () => {
         expect.anything(),
       );
       expect(download.fileName).toBe('aadhaar.pdf');
+    });
+  });
+
+  describe('scoped PI/PD access', () => {
+    it('allows site/project-scoped caller to list documents when employee is in covered scope', async () => {
+      const piActor: ActorContext = { actorId: 'pi-principal', actorType: 'USER' };
+      membershipFindManySpy.mockResolvedValue([
+        {
+          department: {
+            scopeType: 'SITE',
+            projectId: 'proj-1',
+            siteId: 'site-1',
+            baseHeadOfficeId: null,
+          },
+        },
+      ]);
+      assertPermissionSpy.mockImplementation(
+        (_principalId: string, perm: string, target: { scopeType: string; scopeId: string }) => {
+          if (perm === EMPLOYEE_READ && target.scopeType === 'SITE' && target.scopeId === 'site-1') {
+            return Promise.resolve(undefined);
+          }
+          return Promise.reject(Object.assign(new Error('Insufficient permission for this scope'), { statusCode: 403 }));
+        },
+      );
+
+      const docs = await service.listDocuments(piActor, companyId, employeeId, {});
+      expect(docs).toHaveLength(1);
+    });
+
+    it('denies site/project-scoped caller when employee is outside covered scope', async () => {
+      const piActor: ActorContext = { actorId: 'pi-principal', actorType: 'USER' };
+      membershipFindManySpy.mockResolvedValue([
+        {
+          department: {
+            scopeType: 'SITE',
+            projectId: 'proj-other',
+            siteId: 'site-other',
+            baseHeadOfficeId: null,
+          },
+        },
+      ]);
+      assertPermissionSpy.mockImplementation(
+        (_principalId: string, _perm: string, target: { scopeType: string; scopeId: string }) => {
+          if (target.scopeType === 'SITE' && target.scopeId === 'site-1') {
+            return Promise.resolve(undefined);
+          }
+          return Promise.reject(Object.assign(new Error('Insufficient permission for this scope'), { statusCode: 403 }));
+        },
+      );
+
+      await expect(service.listDocuments(piActor, companyId, employeeId, {})).rejects.toThrow(
+        'Insufficient permission for this scope',
+      );
     });
   });
 });

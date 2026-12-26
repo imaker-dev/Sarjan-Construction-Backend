@@ -114,6 +114,61 @@ export class EmployeeDocumentService {
     return callerEmp?.id === employeeId;
   }
 
+  private async assertCompanyOrEmployeeScopePermission(
+    actor: ActorContext,
+    companyId: string,
+    employeeId: string,
+    permissionKey: string,
+  ): Promise<void> {
+    try {
+      await this.deps.authorizer.assertPermission(
+        actor.actorId,
+        permissionKey,
+        companyTarget(companyId),
+      );
+      return;
+    } catch (companyErr) {
+      const memberships = await this.deps.prisma.departmentMembership.findMany({
+        where: { companyId, employeeId, endedAt: null },
+        select: {
+          department: {
+            select: {
+              scopeType: true,
+              projectId: true,
+              siteId: true,
+              baseHeadOfficeId: true,
+            },
+          },
+        },
+      });
+      const seen = new Set<string>();
+      const targets: ScopeTarget[] = [];
+      const addTarget = (scopeType: ScopeTarget['scopeType'], scopeId: string | null) => {
+        if (!scopeId) return;
+        const key = `${scopeType}:${scopeId}`;
+        if (seen.has(key)) return;
+        seen.add(key);
+        targets.push({ companyId, scopeType, scopeId });
+      };
+      for (const m of memberships) {
+        const d = m.department;
+        if (!d) continue;
+        if (d.scopeType === 'SITE') addTarget('SITE', d.siteId);
+        if (d.projectId) addTarget('PROJECT', d.projectId);
+        if (d.scopeType === 'HEAD_OFFICE') addTarget('HEAD_OFFICE', d.baseHeadOfficeId);
+      }
+      for (const target of targets) {
+        try {
+          await this.deps.authorizer.assertPermission(actor.actorId, permissionKey, target);
+          return;
+        } catch {
+          // Try next active scope of the employee.
+        }
+      }
+      throw companyErr;
+    }
+  }
+
   private async checkReadAccess(
     actor: ActorContext,
     companyId: string,
@@ -121,10 +176,11 @@ export class EmployeeDocumentService {
   ): Promise<void> {
     const self = await this.isSelf(actor, companyId, employeeId);
     if (!self) {
-      await this.deps.authorizer.assertPermission(
-        actor.actorId,
+      await this.assertCompanyOrEmployeeScopePermission(
+        actor,
+        companyId,
+        employeeId,
         EMPLOYEE_READ,
-        companyTarget(companyId),
       );
     }
   }
@@ -136,10 +192,11 @@ export class EmployeeDocumentService {
   ): Promise<void> {
     const self = await this.isSelf(actor, companyId, employeeId);
     if (!self) {
-      await this.deps.authorizer.assertPermission(
-        actor.actorId,
+      await this.assertCompanyOrEmployeeScopePermission(
+        actor,
+        companyId,
+        employeeId,
         EMPLOYEE_MANAGE,
-        companyTarget(companyId),
       );
     }
   }
