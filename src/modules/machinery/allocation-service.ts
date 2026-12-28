@@ -2794,14 +2794,24 @@ export class MachineAllocationService {
       ...new Set(rows.flatMap((r) => [r.machineryDepartmentId, r.requestingDepartmentId])),
     ];
     const empIds = [
-      ...new Set(rows.flatMap((r) => (r.operatorEmployeeId === null ? [] : [r.operatorEmployeeId]))),
+      ...new Set(
+        rows.flatMap((r) => [
+          ...(r.operatorEmployeeId === null ? [] : [r.operatorEmployeeId]),
+          ...(r.handoverToEmployeeId === null ? [] : [r.handoverToEmployeeId]),
+        ]),
+      ),
     ];
+    const siteIds = [...new Set(rows.map((r) => r.siteId))];
     const requestIds = [
       ...new Set(rows.flatMap((r) => (r.requestId === null ? [] : [r.requestId]))),
     ];
-    const [machines, depts, emps, requests] = await Promise.all([
+    const [machines, sites, depts, emps, requests] = await Promise.all([
       this.prisma.machine.findMany({
         where: { companyId, id: { in: machineIds } },
+        select: { id: true, code: true, name: true },
+      }),
+      this.prisma.site.findMany({
+        where: { companyId, id: { in: siteIds } },
         select: { id: true, code: true, name: true },
       }),
       this.prisma.department.findMany({
@@ -2827,6 +2837,7 @@ export class MachineAllocationService {
           }),
     ]);
     const machineBy = new Map(machines.map((m) => [m.id, m]));
+    const siteBy = new Map(sites.map((s) => [s.id, s]));
     const deptBy = new Map(depts.map((d) => [d.id, d]));
     const empBy = new Map(emps.map((e) => [e.id, e]));
     const reqBy = new Map(requests.map((r) => [r.id, r]));
@@ -2857,6 +2868,7 @@ export class MachineAllocationService {
         machineId: a.machineId,
         machine: machineBy.get(a.machineId) ?? null,
         siteId: a.siteId,
+        site: siteBy.get(a.siteId) ?? null,
         projectId: a.projectId,
         requestingDepartment: deptBy.get(a.requestingDepartmentId) ?? null,
         machineryDepartment: deptBy.get(a.machineryDepartmentId) ?? null,
@@ -2868,6 +2880,8 @@ export class MachineAllocationService {
         effectiveStartAt: a.effectiveStartAt.toISOString(),
         effectiveEndAt: a.effectiveEndAt.toISOString(),
         ...this.lifecycleSummary(a),
+        handoverToEmployee:
+          a.handoverToEmployeeId === null ? null : (empBy.get(a.handoverToEmployeeId) ?? null),
         operatorEmployeeId: a.operatorEmployeeId,
         operator:
           a.operatorEmployeeId === null ? null : (empBy.get(a.operatorEmployeeId) ?? null),

@@ -29,6 +29,7 @@ import {
   MachineryVersionConflictError,
 } from '../errors.js';
 import { MATERIALIZATION_LIMITS } from './plan-materialization.js';
+import { DESC_ORDER_BY, descCursorWhere, encodeDescCursor } from './cursor.js';
 import { MachineHealthResolution } from '../health/resolution.js';
 import type { HealthPurpose } from '../health/types.js';
 import {
@@ -1583,15 +1584,31 @@ export class MachineInspectionPlanService {
           ? { siteId: filter.siteId }
           : {}),
         ...(filter.purpose !== undefined ? { purpose: filter.purpose } : {}),
-        ...(filter.cursor !== undefined ? { id: { gt: filter.cursor } } : {}),
+        ...descCursorWhere(filter.cursor),
       },
-      orderBy: { id: 'asc' },
+      orderBy: DESC_ORDER_BY,
       take: limit + 1,
     });
     const page = rows.slice(0, limit);
+    const lastOfPage = page[page.length - 1];
+    const siteIds = [...new Set(page.map((p) => p.siteId))];
+    const sites =
+      siteIds.length === 0
+        ? []
+        : await this.prisma.site.findMany({
+            where: { companyId, id: { in: siteIds } },
+            select: { id: true, code: true, name: true },
+          });
+    const siteBy = new Map(sites.map((s) => [s.id, s]));
     return {
-      plans: page,
-      nextCursor: rows.length > limit ? (page[page.length - 1]?.id ?? null) : null,
+      plans: page.map((p) => ({
+        ...p,
+        site: siteBy.get(p.siteId) ?? null,
+      })),
+      nextCursor:
+        rows.length > limit && lastOfPage !== undefined
+          ? encodeDescCursor(lastOfPage.createdAt, lastOfPage.id)
+          : null,
     };
   }
 
@@ -1783,12 +1800,13 @@ export class MachineInspectionPlanService {
         companyId,
         planId: plan.id,
         ...(filter.status !== undefined ? { status: filter.status as never } : {}),
-        ...(filter.cursor !== undefined ? { id: { gt: filter.cursor } } : {}),
+        ...descCursorWhere(filter.cursor),
       },
-      orderBy: { id: 'asc' },
+      orderBy: DESC_ORDER_BY,
       take: limit + 1,
     });
     const page = rows.slice(0, limit);
+    const lastOfPage = page[page.length - 1];
     const suspensionThreshold = MATERIALIZATION_LIMITS.fanoutSuspensionThreshold;
     return {
       occurrences: page.map((o) => ({
@@ -1813,7 +1831,10 @@ export class MachineInspectionPlanService {
         fanoutSuspended: o.fanoutSuspendedAt !== null,
         createdAt: o.createdAt,
       })),
-      nextCursor: rows.length > limit ? page[page.length - 1]?.id : null,
+      nextCursor:
+        rows.length > limit && lastOfPage !== undefined
+          ? encodeDescCursor(lastOfPage.createdAt, lastOfPage.id)
+          : null,
       suspensionThreshold,
     };
   }

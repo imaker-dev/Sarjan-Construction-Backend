@@ -2,7 +2,7 @@
 -- constraint-tightening; no rows are deleted or rewritten:
 --
 --   1. MachineAllocationReminder: composite tenant FK
---      (allocationId, companyId) → MachineAllocation(id, companyId) so a
+--      (allocationId, companyId) -> MachineAllocation(id, companyId) so a
 --      reminder can never reference another tenant's allocation even when
 --      both individual ids exist. Pre-checked: the migration refuses to
 --      run if any existing row is inconsistent instead of dropping it.

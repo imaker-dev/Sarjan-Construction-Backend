@@ -80,6 +80,10 @@ export interface HealthReadScope {
    *  OP_CHECKLIST_CONFIGURE on a machinery department — lets PI/PD view and
    *  publish COMMON/CATEGORY/MODEL DRAFT templates they imported. */
   canConfigureCompanyTemplates?: boolean;
+  /** True when caller holds MACHINERY_CATEGORY_CONFIGURE (any scope) plus
+   *  MACHINERY_DOCUMENT_REQUIREMENTS_CONFIGURE on a machinery department —
+   *  lets PI/PD view and activate company-level DRAFT document requirements. */
+  canConfigureDocRequirements?: boolean;
 }
 
 export type OpAssert = (
@@ -394,11 +398,20 @@ export class MachineHealthService {
     const effectiveConfig = hasConfigPerm
       ? await this.batchEvaluator(actor, companyId, OP_CHECKLIST_CONFIGURE, deptIds)
       : new Set<string>();
+    const effectiveDocReqConfig = hasConfigPerm
+      ? await this.batchEvaluator(
+          actor,
+          companyId,
+          'MACHINERY_DOCUMENT_REQUIREMENTS_CONFIGURE',
+          deptIds,
+        )
+      : new Set<string>();
     return {
       companyWide: scopes?.companyWide === true,
       siteIds,
       libraryBrowse: effective.size > 0,
       canConfigureCompanyTemplates: hasConfigPerm && effectiveConfig.size > 0,
+      canConfigureDocRequirements: hasConfigPerm && effectiveDocReqConfig.size > 0,
     };
   }
 
@@ -541,8 +554,22 @@ export class MachineHealthService {
     });
     const hasMore = rows.length > limit;
     const page = hasMore ? rows.slice(0, limit) : rows;
+    const categoryIds = [
+      ...new Set(page.map((r) => r.categoryId).filter((id): id is string => id !== null)),
+    ];
+    const categories =
+      categoryIds.length === 0
+        ? []
+        : await this.prisma.machineryCategory.findMany({
+            where: { companyId, id: { in: categoryIds } },
+            select: { id: true, key: true, name: true },
+          });
+    const categoryBy = new Map(categories.map((c) => [c.id, c]));
     return {
-      items: page,
+      items: page.map((r) => ({
+        ...r,
+        category: r.categoryId !== null ? (categoryBy.get(r.categoryId) ?? null) : null,
+      })),
       nextCursor: hasMore ? encodeCursor(page[page.length - 1]?.id ?? '') : null,
     };
   }
@@ -2534,8 +2561,11 @@ export class MachineHealthService {
           : {
               OR: [
                 // ACTIVE company-level rows are reference configuration every
-                // legitimate reader may apply in previews; drafts stay private.
-                { siteId: null, status: 'ACTIVE' },
+                // legitimate reader may apply in previews; drafts stay private
+                // unless the caller holds document-requirements configure authority.
+                scope.canConfigureDocRequirements
+                  ? { siteId: null }
+                  : { siteId: null, status: 'ACTIVE' },
                 ...(scope.siteIds.size > 0 ? [{ siteId: { in: [...scope.siteIds] } }] : []),
               ],
             }),
@@ -2561,8 +2591,22 @@ export class MachineHealthService {
     });
     const hasMore = rows.length > limit;
     const page = hasMore ? rows.slice(0, limit) : rows;
+    const categoryIds = [
+      ...new Set(page.map((r) => r.categoryId).filter((id): id is string => id !== null)),
+    ];
+    const categories =
+      categoryIds.length === 0
+        ? []
+        : await this.prisma.machineryCategory.findMany({
+            where: { companyId, id: { in: categoryIds } },
+            select: { id: true, key: true, name: true },
+          });
+    const categoryBy = new Map(categories.map((c) => [c.id, c]));
     return {
-      items: page,
+      items: page.map((r) => ({
+        ...r,
+        category: r.categoryId !== null ? (categoryBy.get(r.categoryId) ?? null) : null,
+      })),
       nextCursor: hasMore ? encodeCursor(page[page.length - 1]?.id ?? '') : null,
     };
   }

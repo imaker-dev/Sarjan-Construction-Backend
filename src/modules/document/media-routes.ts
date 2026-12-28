@@ -6,7 +6,8 @@ import {
   UnauthorizedError,
 } from '../../common/errors/app-error.js';
 import type { ActorContext } from '../organization/types.js';
-import type { DocumentService } from './service.js';
+import { DOCUMENT_UPLOAD, type DocumentService } from './service.js';
+import type { AccessControlService, ScopeTarget } from '../access-control/service.js';
 import { ALLOWED_CONTENT_TYPES, type SniffedType } from './sniff.js';
 import type { DocumentScope } from './types.js';
 import {
@@ -51,6 +52,7 @@ function companyIdOf(req: FastifyRequest): string {
 
 export interface MediaRoutesDeps {
   documentService: DocumentService;
+  authorizer: Pick<AccessControlService, 'assertPermission'>;
   baseUrl: string;
   signingSecret: string;
   assertCompanyMember: (actorId: string, companyId: string) => Promise<void>;
@@ -101,17 +103,26 @@ export function mediaRoutes(deps: MediaRoutesDeps) {
         const projectId = q.projectId ?? fields.projectId?.value?.trim();
 
         let scope: DocumentScope = { scopeType: 'COMPANY' };
+        let scopeTarget: ScopeTarget = {
+          companyId,
+          scopeType: 'COMPANY',
+          scopeId: companyId,
+        };
         if (siteId && siteId.length > 0) {
           if (!UUID_RE.test(siteId)) {
             throw new DomainValidationError('INVALID_SITE_ID', 'siteId must be a valid UUID');
           }
           scope = { scopeType: 'SITE', siteId };
+          scopeTarget = { companyId, scopeType: 'SITE', scopeId: siteId };
         } else if (projectId && projectId.length > 0) {
           if (!UUID_RE.test(projectId)) {
             throw new DomainValidationError('INVALID_PROJECT_ID', 'projectId must be a valid UUID');
           }
           scope = { scopeType: 'PROJECT', projectId };
+          scopeTarget = { companyId, scopeType: 'PROJECT', scopeId: projectId };
         }
+
+        await deps.authorizer.assertPermission(actor.actorId, DOCUMENT_UPLOAD, scopeTarget);
 
         const doc = await deps.documentService.uploadPreAuthorized(actor, companyId, {
           body: buffer,
@@ -172,6 +183,7 @@ export function mediaRoutes(deps: MediaRoutesDeps) {
         };
 
         let companyId: string;
+        let res: Awaited<ReturnType<DocumentService['getRawStream']>>;
         if (q.sig && q.exp && q.companyId && q.doc) {
           const valid =
             q.doc === id &&
@@ -186,17 +198,18 @@ export function mediaRoutes(deps: MediaRoutesDeps) {
             throw new ForbiddenError('INVALID_SIGNATURE', 'Invalid or expired media URL');
           }
           companyId = q.companyId;
+          res = await deps.documentService.getRawStream(companyId, id);
         } else {
           await app.authenticate(req);
           await app.tenantCompanyGuard(req);
           companyId = companyIdOf(req);
-          await deps.assertCompanyMember(actorOf(req).actorId, companyId);
+          res = await deps.documentService.getDownload(actorOf(req), companyId, id);
         }
 
-        const res = await deps.documentService.getRawStream(companyId, id);
         return reply
           .header('content-type', res.contentType)
           .header('content-disposition', `inline; filename="${res.fileName}"`)
+          .header('x-content-type-options', 'nosniff')
           .header('cache-control', 'private, max-age=300')
           .send(res.stream);
       },

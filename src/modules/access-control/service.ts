@@ -5,11 +5,7 @@ import { AccessDeniedError } from './errors.js';
 import { HO_ADMIN_ROLE_KEY, PLACEMENT_ROLE_CATEGORY } from '../setup/role-templates.js';
 
 const TOP_APPROVER_ROLE_KEYS: ReadonlySet<string> = new Set(['COMPANY_OWNER', HO_ADMIN_ROLE_KEY]);
-const UNRESTRICTED_TENANT_ROLE_KEYS: ReadonlySet<string> = new Set([
-  'COMPANY_OWNER',
-  HO_ADMIN_ROLE_KEY,
-  'FINANCE_MANAGER',
-]);
+const UNRESTRICTED_TENANT_ROLE_KEYS: ReadonlySet<string> = new Set(['COMPANY_OWNER']);
 
 function hasUnrestrictedTenantRole(
   assignments: readonly { role: { key: string } }[],

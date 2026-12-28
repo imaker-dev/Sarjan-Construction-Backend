@@ -6,7 +6,7 @@
 -- ==========================================================================
 -- 1. MachineAllocation — closure track decoupled from physical custody.
 --    Legacy rows keep workReportRequired=false / completionReviewStatus=NONE
---    → M4 release semantics unchanged (backward compatibility).
+--    -> M4 release semantics unchanged (backward compatibility).
 -- ==========================================================================
 
 ALTER TABLE "MachineAllocation"

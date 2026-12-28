@@ -61,12 +61,22 @@ async function makeApp(overrides: Partial<DocumentService> = {}) {
       fileName: 'site.png',
       stream: Readable.from(Buffer.from('PNG_DATA')),
     }),
+    getDownload: vi.fn().mockResolvedValue({
+      contentType: 'image/png',
+      fileName: 'site.png',
+      stream: Readable.from(Buffer.from('PNG_DATA')),
+    }),
     ...overrides,
   } as unknown as DocumentService;
+
+  const authorizer = {
+    assertPermission: vi.fn().mockResolvedValue(undefined),
+  };
 
   await app.register(
     mediaRoutes({
       documentService,
+      authorizer,
       baseUrl: 'https://api.example.com',
       signingSecret: SECRET,
       assertCompanyMember: vi.fn().mockResolvedValue(undefined),

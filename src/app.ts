@@ -2672,6 +2672,16 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   // Machine Health Phase B1 — inspection execution: scoped assignments,
   // reports, damage, protective holds, placements. No hold-release or
   // return-to-service endpoints exist in B1 by design.
+  const signMachineMediaUrl = (companyId: string, documentId: string) =>
+    buildSignedLabourDocumentUrl(
+      {
+        baseUrl: app.config.APP_BASE_URL,
+        secret: app.config.JWT_SECRET,
+        ttlSeconds: 7 * 24 * 60 * 60,
+      },
+      `/api/v1/media/${documentId}`,
+      { companyId, targetId: documentId, documentId },
+    );
   const machineInspectionService = new MachineInspectionService(
     app.prisma,
     machineryAuthorizer,
@@ -2679,6 +2689,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     (companyId, employeeId, departmentId) =>
       opAssignment.getEffectiveOperationsAtDepartment(companyId, employeeId, departmentId),
     selfApprovalPolicyService,
+    signMachineMediaUrl,
   );
   const machineryScopedCategoryService = new MachineryScopedCategoryService(
     app.prisma,
@@ -2741,6 +2752,30 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     'MACHINE_PLACEMENT',
   ]) {
     notificationService.registerAccessRevalidator(aggType, async (companyId, aggregateId, pid) => {
+      if (aggType === 'MACHINE_INSPECTION_TASK' || aggType === 'MACHINE_HEALTH_REPORT') {
+        const taskId =
+          aggType === 'MACHINE_INSPECTION_TASK'
+            ? aggregateId
+            : (
+                await app.prisma.machineHealthReport.findFirst({
+                  where: { id: aggregateId, companyId },
+                  select: { taskId: true },
+                })
+              )?.taskId ?? null;
+        if (taskId !== null) {
+          const emp = await app.prisma.employee.findFirst({
+            where: { companyId, principalId: pid, status: 'ACTIVE' },
+            select: { id: true },
+          });
+          if (emp !== null) {
+            const member = await app.prisma.machineInspectionTaskMember.findFirst({
+              where: { companyId, taskId, employeeId: emp.id, active: true },
+              select: { id: true },
+            });
+            if (member !== null) return true;
+          }
+        }
+      }
       const machineId = await machineInspectionService.machineIdForAggregate(
         companyId,
         aggType,
@@ -3355,6 +3390,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   await app.register(
     mediaRoutes({
       documentService,
+      authorizer: accessControl,
       baseUrl: app.config.APP_BASE_URL,
       signingSecret: app.config.JWT_SECRET,
       assertCompanyMember: async (actorId, companyId) => {
