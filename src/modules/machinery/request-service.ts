@@ -329,7 +329,20 @@ export class MachineRequestService {
       readiness: RequestReadinessGate;
       competency: RequestCompetencyEvaluator;
     },
+    /** Company self-approval policy — absent means self-decision is always
+     *  denied (fail-closed, identical to an all-off policy). */
+    private readonly selfApproval?: import('../policy/self-approval-service.js').SelfApprovalPolicyService,
   ) {}
+
+  /** Audit/event enrichment for a policy-authorized self-decision — empty
+   *  object for ordinary (non-self) decisions. */
+  private sapPayload(
+    grant: import('../policy/self-approval-service.js').SelfApprovalGrant | null,
+    creatorPrincipalId: string | null,
+  ): Record<string, Prisma.InputJsonValue> {
+    if (grant === null || this.selfApproval === undefined) return {};
+    return this.selfApproval.auditEnrichment(grant, creatorPrincipalId);
+  }
 
   // ------------------------------------------------------------------
   // Authority
@@ -1587,22 +1600,35 @@ export class MachineRequestService {
 
   /** Reviewer decision authority: the operation must be effective at the
    *  routed Machinery department AND the decision-maker must not be the
-   *  requester (self-approval is impossible regardless of authority
-   *  source). API-permission scope must cover the request site. */
+   *  requester — unless the company self-approval policy authorizes this
+   *  actor type for MACHINERY_BOOKING, live at decision time. API-permission
+   *  scope must cover the request site. Returns the self-approval grant for
+   *  audit enrichment when the decider is the requester (null otherwise). */
   private async assertDecisionAccess(
     actor: ActorContext,
     companyId: string,
     r: RequestRow,
     opKey: string,
-  ): Promise<void> {
+  ): Promise<import('../policy/self-approval-service.js').SelfApprovalGrant | null> {
     await this.requireOp(actor, companyId, r.machineryDepartmentId, opKey);
+    let grant: import('../policy/self-approval-service.js').SelfApprovalGrant | null = null;
     if (r.requesterPrincipalId === actor.actorId) {
-      throw new ForbiddenError(
+      const err = new ForbiddenError(
         'SELF_DECISION_DENIED',
         'the requester cannot decide their own request',
       );
+      if (this.selfApproval === undefined) throw err;
+      grant = await this.selfApproval.enforceSelfApproval(
+        this.prisma,
+        actor,
+        companyId,
+        'MACHINERY_BOOKING',
+        { projectId: r.projectId, siteId: r.siteId },
+        err,
+      );
     }
     await this.assertApiSiteScope(actor, companyId, r.siteId);
+    return grant;
   }
 
   /** Guarded status transition with decision-idempotency replay. Returns
@@ -1803,7 +1829,7 @@ export class MachineRequestService {
   ) {
     await this.requireEmployee(actor, companyId);
     const r0 = await this.loadForReview(this.prisma, companyId, requestId);
-    await this.assertDecisionAccess(actor, companyId, r0, OP_REQUEST_REVIEW);
+    const selfGrant = await this.assertDecisionAccess(actor, companyId, r0, OP_REQUEST_REVIEW);
     return this.prisma.$transaction(async (tx) => {
       const key = `review-start:${idempotencyKey}`;
       const { row, replayed } = await this.guardTransition(
@@ -1814,6 +1840,7 @@ export class MachineRequestService {
           action: 'REVIEW_STARTED',
           auditAction: 'MACHINE_REQUEST_REVIEW_STARTED',
           toStatus: 'UNDER_REVIEW',
+          payload: { ...this.sapPayload(selfGrant, r0.requesterPrincipalId) },
         });
       }
       return { request: await this.toDetail(tx, companyId, row), replayed };
@@ -1830,7 +1857,7 @@ export class MachineRequestService {
     if (input.reason.trim().length < 10) fail('reason', 'a rejection reason of at least 10 characters is required');
     await this.requireEmployee(actor, companyId);
     const r0 = await this.loadForReview(this.prisma, companyId, requestId);
-    await this.assertDecisionAccess(actor, companyId, r0, OP_REQUEST_REJECT);
+    const selfGrant = await this.assertDecisionAccess(actor, companyId, r0, OP_REQUEST_REJECT);
     return this.prisma.$transaction(async (tx) => {
       const key = `reject:${input.idempotencyKey}`;
       const { row, replayed } = await this.guardTransition(
@@ -1847,7 +1874,7 @@ export class MachineRequestService {
           action: 'REJECTED',
           auditAction: 'MACHINE_REQUEST_REJECTED',
           toStatus: 'REJECTED',
-          payload: { reason: input.reason.trim() },
+          payload: { reason: input.reason.trim(), ...this.sapPayload(selfGrant, r0.requesterPrincipalId) },
         });
         const recipients = await this.requesterSidePrincipals(tx, companyId, r0, actor.actorId);
         await this.emitOutbox(tx, {
@@ -1880,7 +1907,7 @@ export class MachineRequestService {
     if (input.reason.trim().length < 10) fail('reason', 'a hold reason of at least 10 characters is required');
     await this.requireEmployee(actor, companyId);
     const r0 = await this.loadForReview(this.prisma, companyId, requestId);
-    await this.assertDecisionAccess(actor, companyId, r0, OP_REQUEST_HOLD);
+    const selfGrant = await this.assertDecisionAccess(actor, companyId, r0, OP_REQUEST_HOLD);
     return this.prisma.$transaction(async (tx) => {
       const key = `hold:${input.idempotencyKey}`;
       const { row, replayed } = await this.guardTransition(
@@ -1892,7 +1919,7 @@ export class MachineRequestService {
           action: 'ON_HOLD',
           auditAction: 'MACHINE_REQUEST_ON_HOLD',
           toStatus: 'ON_HOLD',
-          payload: { reason: input.reason.trim(), reviewAt: input.reviewAt.toISOString() },
+          payload: { reason: input.reason.trim(), reviewAt: input.reviewAt.toISOString(), ...this.sapPayload(selfGrant, r0.requesterPrincipalId) },
         });
         await this.notifyRequesterSide(tx, companyId, r0, actor, {
           eventType: 'MACHINE_REQUEST_ON_HOLD',
@@ -1912,7 +1939,7 @@ export class MachineRequestService {
   ) {
     await this.requireEmployee(actor, companyId);
     const r0 = await this.loadForReview(this.prisma, companyId, requestId);
-    await this.assertDecisionAccess(actor, companyId, r0, OP_REQUEST_RESUME);
+    const selfGrant = await this.assertDecisionAccess(actor, companyId, r0, OP_REQUEST_RESUME);
     return this.prisma.$transaction(async (tx) => {
       const key = `resume:${input.idempotencyKey}`;
       const { row, replayed } = await this.guardTransition(
@@ -1923,6 +1950,7 @@ export class MachineRequestService {
           action: 'RESUMED',
           auditAction: 'MACHINE_REQUEST_RESUMED',
           toStatus: 'UNDER_REVIEW',
+          payload: { ...this.sapPayload(selfGrant, r0.requesterPrincipalId) },
         });
         await this.notifyRequesterSide(tx, companyId, r0, actor, {
           eventType: 'MACHINE_REQUEST_RESUMED',
@@ -1943,7 +1971,7 @@ export class MachineRequestService {
     if (input.question.trim().length < 10) fail('question', 'a clarification question of at least 10 characters is required');
     await this.requireEmployee(actor, companyId);
     const r0 = await this.loadForReview(this.prisma, companyId, requestId);
-    await this.assertDecisionAccess(actor, companyId, r0, OP_CLARIFICATION_REQUEST);
+    const selfGrant = await this.assertDecisionAccess(actor, companyId, r0, OP_CLARIFICATION_REQUEST);
     return this.prisma.$transaction(async (tx) => {
       const key = `clarify:${input.idempotencyKey}`;
       const { row, replayed } = await this.guardTransition(
@@ -1955,7 +1983,7 @@ export class MachineRequestService {
           action: 'CLARIFICATION_REQUIRED',
           auditAction: 'MACHINE_REQUEST_CLARIFICATION_REQUESTED',
           toStatus: 'CLARIFICATION_REQUIRED',
-          payload: { question: input.question.trim() },
+          payload: { question: input.question.trim(), ...this.sapPayload(selfGrant, r0.requesterPrincipalId) },
         });
         await this.notifyRequesterSide(tx, companyId, r0, actor, {
           eventType: 'MACHINE_REQUEST_CLARIFICATION_REQUIRED',
@@ -2058,7 +2086,7 @@ export class MachineRequestService {
     this.validateRequirementDelta(input.requirementDelta);
     await this.requireEmployee(actor, companyId);
     const r0 = await this.loadForReview(this.prisma, companyId, requestId);
-    await this.assertDecisionAccess(actor, companyId, r0, OP_ALTERNATIVE_PROPOSE);
+    const selfGrant = await this.assertDecisionAccess(actor, companyId, r0, OP_ALTERNATIVE_PROPOSE);
     return this.prisma.$transaction(async (tx) => {
       const site = await this.loadSite(tx, companyId, r0.siteId);
       // A proposed machine must sit at the request site and belong to the
@@ -2115,6 +2143,7 @@ export class MachineRequestService {
             proposedStartAt: input.proposedStartAt.toISOString(),
             proposedEndAt: input.proposedEndAt.toISOString(),
             note: input.note.trim(),
+            ...this.sapPayload(selfGrant, r0.requesterPrincipalId),
           },
         });
         await this.notifyRequesterSide(tx, companyId, r0, actor, {
@@ -2263,7 +2292,7 @@ export class MachineRequestService {
   ) {
     await this.requireEmployee(actor, companyId);
     const r0 = await this.loadForReview(this.prisma, companyId, requestId);
-    await this.assertDecisionAccess(actor, companyId, r0, OP_REQUEST_ACCEPT);
+    const selfGrant = await this.assertDecisionAccess(actor, companyId, r0, OP_REQUEST_ACCEPT);
     // Ordinary acceptance takes the request as-is — a differing machine or
     // interval is a material change that MUST go through alternatives.
     if (
@@ -2301,6 +2330,7 @@ export class MachineRequestService {
           expectedVersion: input.expectedVersion,
           consentedByRequester: false,
           note: input.note,
+          selfApprovalEnrichment: this.sapPayload(selfGrant, r0.requesterPrincipalId),
         }),
       );
     } catch (e) {
@@ -2338,6 +2368,7 @@ export class MachineRequestService {
       expectedVersion: number;
       consentedByRequester: boolean;
       note?: string | undefined;
+      selfApprovalEnrichment?: Record<string, unknown> | undefined;
     },
   ) {
     if (this.gates === undefined) {
@@ -2695,6 +2726,7 @@ export class MachineRequestService {
             ? { advisoryExpiring: forward.advisoryExpiring.map((e) => e.code) }
             : {}),
           ...(decided.note !== undefined ? { note: decided.note.trim() } : {}),
+          ...(decided.selfApprovalEnrichment ?? {}),
         },
       },
     });

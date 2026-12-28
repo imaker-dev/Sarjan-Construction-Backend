@@ -15,6 +15,8 @@ import {
   MACHINERY_BUNDLE_V6_ADDITIONS,
   MACHINERY_OPERATION_BUNDLE_V7,
   MACHINERY_BUNDLE_V7_ADDITIONS,
+  MACHINERY_OPERATION_BUNDLE_V8,
+  MACHINERY_BUNDLE_V8_ADDITIONS,
   MACHINERY_REQUESTER_SEEDED_KEYS,
   MACHINERY_BUNDLE_CURRENT_KEY_SET,
   MACHINERY_BUNDLE_VERSION,
@@ -194,7 +196,6 @@ describe('Machinery bundle integrity', () => {
   });
 
   it('bundle V7 adds exactly the eight work-evidence M6 keys, preserving V6 immutably', () => {
-    expect(MACHINERY_BUNDLE_CURRENT_VERSION).toBe(7);
     expect(MACHINERY_OPERATION_BUNDLE_V7).toHaveLength(299);
     expect(new Set(MACHINERY_OPERATION_BUNDLE_V7).size).toBe(299);
     expect([...MACHINERY_OPERATION_BUNDLE_V7].slice(0, 291)).toEqual([
@@ -210,7 +211,7 @@ describe('Machinery bundle integrity', () => {
       'MACHINERY_BOOKING_ADJUSTMENT_PROPOSE',
       'MACHINERY_BOOKING_ADJUSTMENT_DECIDE',
     ]);
-    expect(MACHINERY_OPERATION_BUNDLE_CURRENT).toBe(MACHINERY_OPERATION_BUNDLE_V7);
+    // CURRENT advanced to V8 with fuel F1 — the V7 bundle itself is immutable.
     for (const key of MACHINERY_BUNDLE_V7_ADDITIONS) {
       expect(MACHINERY_BUNDLE_CURRENT_KEY_SET.has(key)).toBe(true);
     }
@@ -233,6 +234,47 @@ describe('Machinery bundle integrity', () => {
       expect(MACHINERY_REQUESTER_SEEDED_KEYS).toContain(key);
       expect(MACHINERY_BUNDLE_CURRENT_KEY_SET.has(key)).toBe(false);
     }
+  });
+
+  it('bundle V8 adds exactly the four fuel F1 keys, preserving V7 immutably', () => {
+    expect(MACHINERY_BUNDLE_CURRENT_VERSION).toBe(8);
+    expect(MACHINERY_OPERATION_BUNDLE_CURRENT).toBe(MACHINERY_OPERATION_BUNDLE_V8);
+    expect(MACHINERY_OPERATION_BUNDLE_V8).toHaveLength(303);
+    expect(new Set(MACHINERY_OPERATION_BUNDLE_V8).size).toBe(303);
+    // V7 is never mutated — the first 299 keys are exactly the V7 bundle in order.
+    expect([...MACHINERY_OPERATION_BUNDLE_V8].slice(0, 299)).toEqual([
+      ...MACHINERY_OPERATION_BUNDLE_V7,
+    ]);
+    expect(MACHINERY_BUNDLE_V8_ADDITIONS).toEqual([
+      'MACHINERY_FUEL_STORAGE_MANAGE',
+      'MACHINERY_FUEL_STOCK_RECEIVE',
+      'MACHINERY_FUEL_STOCK_ADJUST',
+      'MACHINERY_FUEL_TRANSFER_RECORD',
+    ]);
+    for (const key of MACHINERY_BUNDLE_V8_ADDITIONS) {
+      expect(MACHINERY_BUNDLE_CURRENT_KEY_SET.has(key)).toBe(true);
+    }
+    // Catalogue rows exist in the fuel F1 migration; all four are recording
+    // class — leadership-inheritable (TRUE). Decision power stays on the
+    // pre-existing VARIANCE_REVIEW / REVERSAL_APPROVE keys, never in V8.
+    const sql = readFileSync(
+      'prisma/migrations/20270302000000_machine_fuel_f1/migration.sql',
+      'utf8',
+    );
+    for (const key of MACHINERY_BUNDLE_V8_ADDITIONS) {
+      expect(sql).toContain(key);
+      const row = sql.split(/\r?\n/).find((l) => l.includes(`'${key}'`)) ?? '';
+      expect(/TRUE\),?$/.test(row.trimEnd())).toBe(true);
+    }
+    for (const decisionKey of [
+      'MACHINERY_FUEL_VARIANCE_REVIEW',
+      'MACHINERY_FUEL_TRANSACTION_REVERSAL_APPROVE',
+    ]) {
+      expect(MACHINERY_BUNDLE_V8_ADDITIONS).not.toContain(decisionKey);
+    }
+    // The migration backfills existing machinery departments additively —
+    // ON CONFLICT DO NOTHING so deliberate disables are never re-activated.
+    expect(sql).toContain('ON CONFLICT ("companyId", "departmentId", "operationKey") DO NOTHING');
   });
 
   it('the machine-onboarding migration seeds the three V2 keys with reviewed inheritance', () => {

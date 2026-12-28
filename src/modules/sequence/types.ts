@@ -19,6 +19,8 @@ export const SEQUENCE_ENTITY_KEYS = [
   'MACHINE_HEALTH_REPORT',
   'MACHINE_REQUEST',
   'MACHINE_ALLOCATION',
+  'MACHINE_FUEL_REQUEST',
+  'MACHINE_FUEL_ISSUE',
 ] as const;
 
 export type SequenceEntityKey = (typeof SEQUENCE_ENTITY_KEYS)[number];
@@ -234,6 +236,28 @@ export const PREDEFINED_SEQUENCES: readonly SequenceDefaults[] = [
     label: 'Machine Allocation',
     domain: 'MACHINERY',
     prefix: 'AL',
+    separator: '-',
+    tokenPattern: null,
+    padding: 5,
+    resetPolicy: 'NEVER',
+    allowManualOverride: false,
+  },
+  {
+    entityKey: 'MACHINE_FUEL_REQUEST',
+    label: 'Machine Fuel Request',
+    domain: 'MACHINERY',
+    prefix: 'FR',
+    separator: '-',
+    tokenPattern: null,
+    padding: 5,
+    resetPolicy: 'NEVER',
+    allowManualOverride: false,
+  },
+  {
+    entityKey: 'MACHINE_FUEL_ISSUE',
+    label: 'Machine Fuel Issue',
+    domain: 'MACHINERY',
+    prefix: 'FI',
     separator: '-',
     tokenPattern: null,
     padding: 5,

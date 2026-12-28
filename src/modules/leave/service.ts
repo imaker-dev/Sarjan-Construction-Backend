@@ -126,6 +126,9 @@ export class LeaveService {
       companyId: string,
       flag: 'leavePolicyManage',
     ) => Promise<boolean>,
+    /** Company self-approval policy — absent means self-approval is always
+     *  denied (fail-closed, identical to an all-off policy). */
+    private readonly selfApproval?: import('../policy/self-approval-service.js').SelfApprovalPolicyService,
   ) {}
 
   private async assertAnyScope(
@@ -1749,8 +1752,21 @@ export class LeaveService {
         (existing.employee.principalId !== null &&
           existing.employee.principalId === actor.actorId) ||
         (callerEmp !== null && callerEmp.id === existing.employeeId);
+      let selfGrant: import('../policy/self-approval-service.js').SelfApprovalGrant | null = null;
       if (isSelf) {
-        throw new SelfApprovalNotAllowedError('Employees cannot approve their own leave requests');
+        const err = new SelfApprovalNotAllowedError('Employees cannot approve their own leave requests');
+        if (this.selfApproval === undefined) throw err;
+        selfGrant = await this.selfApproval.enforceSelfApproval(
+          null,
+          actor,
+          companyId,
+          'LEAVE_APPROVAL',
+          {
+            siteId: target.scopeType === 'SITE' ? target.scopeId : null,
+            projectId: target.scopeType === 'PROJECT' ? target.scopeId : null,
+          },
+          err,
+        );
       }
 
       // Scoped approvers do not judge their own management layer: when the
@@ -1844,7 +1860,12 @@ export class LeaveService {
           companyId,
           statusBefore: 'PENDING',
           statusAfter: newStatus,
-          metadata: { remarks: input.remarks },
+          metadata: {
+            remarks: input.remarks,
+            ...(selfGrant !== null && this.selfApproval !== undefined
+              ? this.selfApproval.auditEnrichment(selfGrant, existing.employee.principalId)
+              : {}),
+          },
         }),
       );
 

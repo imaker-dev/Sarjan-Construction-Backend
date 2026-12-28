@@ -170,6 +170,9 @@ export class SafetyRecordService {
       employeeId: string,
     ) => Promise<string[]>,
     private readonly documentService?: DocumentService,
+    /** Company self-approval policy — absent means self-verification is
+     *  always denied (fail-closed, identical to an all-off policy). */
+    private readonly selfApproval?: import('../../policy/self-approval-service.js').SelfApprovalPolicyService,
   ) {}
 
   /** Scope resolver for route-level requirePermission — site from body/query,
@@ -1924,10 +1927,20 @@ export class SafetyRecordService {
           : [OP_SAFETY_RECORD_REVIEW, OP_SAFETY_RECORD_VERIFY],
         !requireVerification,
       );
+      let recordSelfGrant: import('../../policy/self-approval-service.js').SelfApprovalGrant | null = null;
       if (record.submittedByPrincipalId === actor.actorId) {
-        throw new ForbiddenError(
+        const err = new ForbiddenError(
           'SEPARATION_OF_DUTIES',
           'the submitter cannot verify/accept their own record',
+        );
+        if (this.selfApproval === undefined) throw err;
+        recordSelfGrant = await this.selfApproval.enforceSelfApproval(
+          null,
+          actor,
+          companyId,
+          'SAFETY_SIGNOFF',
+          { siteId: record.siteId, projectId: null },
+          err,
         );
       }
       const updated = await this.transitionOrThrow(
@@ -1946,6 +1959,9 @@ export class SafetyRecordService {
       await this.recordEvent(repos, actor, companyId, id, 'ACCEPTED', {
         verification: requireVerification,
         submissionRevision: record.latestSubmissionRevision,
+        ...(recordSelfGrant !== null && this.selfApproval !== undefined
+          ? this.selfApproval.auditEnrichment(recordSelfGrant, record.submittedByPrincipalId)
+          : {}),
       });
       await repos.audit.record(
         auditEntry(actor, {
@@ -2305,9 +2321,7 @@ export class SafetyRecordService {
         } else {
           existing.documentCount += 1;
           existing.siteDocumentCount = (existing.siteDocumentCount ?? 0) + 1;
-          if (!existing.latestSiteDocumentLinkId) {
-            existing.latestSiteDocumentLinkId = doc.id;
-          }
+          existing.latestSiteDocumentLinkId ??= doc.id;
         }
       }
 

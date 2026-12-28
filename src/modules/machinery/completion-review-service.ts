@@ -67,7 +67,18 @@ export class MachineCompletionReviewService {
     private readonly prisma: PrismaClient,
     private readonly ops: OperatorOperationAccess,
     private readonly oversightCoverage?: import('./work-report-service.js').SiteOversightCoverage,
+    /** Company self-approval policy — absent means self-review is always
+     *  denied (fail-closed, identical to an all-off policy). */
+    private readonly selfApproval?: import('../policy/self-approval-service.js').SelfApprovalPolicyService,
   ) {}
+
+  private sapMeta(
+    grant: import('../policy/self-approval-service.js').SelfApprovalGrant | null,
+    creatorPrincipalId: string | null,
+  ): Record<string, Prisma.InputJsonValue> {
+    if (grant === null || this.selfApproval === undefined) return {};
+    return this.selfApproval.auditEnrichment(grant, creatorPrincipalId);
+  }
 
   private tx<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
     return this.prisma.$transaction((tx) => fn(tx as Tx));
@@ -378,13 +389,23 @@ export class MachineCompletionReviewService {
         }
 
         // --- self-review prohibition: submitter + every contributor -----
+        let selfGrant: import('../policy/self-approval-service.js').SelfApprovalGrant | null = null;
         if (
           revision.submittedByEmployeeId === emp.id ||
           revision.contributorEmployeeIds.includes(emp.id)
         ) {
-          throw new ForbiddenError(
+          const err = new ForbiddenError(
             'REVIEW_SELF_PROHIBITED',
             'no reviewer may approve their own submitted report or any revision to which they contributed',
+          );
+          if (this.selfApproval === undefined) throw err;
+          selfGrant = await this.selfApproval.enforceSelfApproval(
+            tx,
+            actor,
+            companyId,
+            'MACHINERY_WORK_REPORT',
+            { projectId: a0.projectId, siteId: a0.siteId },
+            err,
           );
         }
 
@@ -451,6 +472,13 @@ export class MachineCompletionReviewService {
               reviewerBasis: basis.basis,
               remarks: input.remarks?.trim() ?? null,
               workAcceptedAt: input.decision === 'ACCEPT_AND_CLOSE' ? now.toISOString() : null,
+              ...(selfGrant !== null
+                ? {
+                    ...this.sapMeta(selfGrant, null),
+                    creatorEmployeeId: revision.submittedByEmployeeId,
+                    deciderPrincipalId: actor.actorId,
+                  }
+                : {}),
             } as never,
           },
         });

@@ -121,6 +121,8 @@ import { MachineAvailabilityService } from './modules/machinery/availability-ser
 import { machineAvailabilityRoutes } from './modules/machinery/availability-routes.js';
 import { MachineOversightService } from './modules/machinery/oversight-service.js';
 import { machineOversightRoutes } from './modules/machinery/oversight-routes.js';
+import { SelfApprovalPolicyService } from './modules/policy/self-approval-service.js';
+import { selfApprovalPolicyRoutes } from './modules/policy/self-approval-routes.js';
 import { MachineScheduleGridService } from './modules/machinery/schedule-grid-service.js';
 import { machineScheduleGridRoutes } from './modules/machinery/schedule-grid-routes.js';
 import { MachineRequestService } from './modules/machinery/request-service.js';
@@ -130,6 +132,13 @@ import { machineAllocationRoutes } from './modules/machinery/allocation-routes.j
 import { MachineBookingMonitoringService } from './modules/machinery/monitoring-service.js';
 import { machineBookingMonitoringRoutes } from './modules/machinery/monitoring-routes.js';
 import { MachineBookingMonitorWorker } from './modules/machinery/monitoring-worker.js';
+import { MachineFuelService } from './modules/machinery/fuel/service.js';
+import { MachineFuelConsumptionService } from './modules/machinery/fuel/consumption-service.js';
+import { MachineFuelReconciliationService } from './modules/machinery/fuel/reconciliation-service.js';
+import { machineFuelRoutes } from './modules/machinery/fuel/routes.js';
+import { machineFuelConsumptionRoutes } from './modules/machinery/fuel/consumption-routes.js';
+import { MachineFuelAlertWorker } from './modules/machinery/fuel/worker.js';
+import { MachineFuelRecomputeWorker } from './modules/machinery/fuel/recompute-worker.js';
 import machineBookingMonitorWorkerPlugin from './plugins/machine-booking-monitor-worker.js';
 import { machineInspectionPlanRoutes } from './modules/machinery/inspection/plan-routes.js';
 import { PrismaSafetyUnitOfWork } from './modules/safety/repository.js';
@@ -229,6 +238,317 @@ const OPERATION_DOCS: Record<
       'isPrimary is NOT client-controlled — the first head office is always the company primary.',
   },
   'GET /org/company': { summary: 'Read own company profile', permission: 'ORG_COMPANY_READ' },
+  // Diesel/Fuel F1 — storage, stock accounting, transfers, low-stock alerts.
+  'POST /machinery/fuel/storages': {
+    summary: 'Create diesel storage at an authorized site',
+    permission: 'MACHINERY_FUEL_MANAGE + MACHINERY_FUEL_STORAGE_MANAGE',
+  },
+  'GET /machinery/fuel/storages': {
+    summary: 'List fuel storages visible to the caller (scoped + operation-filtered)',
+    permission: 'MACHINERY_FUEL_READ',
+  },
+  'GET /machinery/fuel/storages/{storageId}': {
+    summary: 'Fuel storage detail',
+    permission: 'MACHINERY_FUEL_READ',
+  },
+  'PATCH /machinery/fuel/storages/{storageId}': {
+    summary: 'Update storage configuration incl. low-stock thresholds (re-evaluates alert state)',
+    permission: 'MACHINERY_FUEL_MANAGE + MACHINERY_FUEL_STORAGE_MANAGE',
+  },
+  'POST /machinery/fuel/storages/{storageId}/deactivate': {
+    summary:
+      'Deactivate storage — blocked by nonzero balance, pending decisions, or unresolved transfers',
+    permission: 'MACHINERY_FUEL_MANAGE + MACHINERY_FUEL_STORAGE_MANAGE',
+  },
+  'POST /machinery/fuel/storages/{storageId}/reactivate': {
+    summary: 'Reactivate a deactivated storage',
+    permission: 'MACHINERY_FUEL_MANAGE + MACHINERY_FUEL_STORAGE_MANAGE',
+  },
+  'POST /machinery/fuel/storages/{storageId}/opening-balance': {
+    summary: 'Count-backed opening initialization (exactly once; zero is a valid explicit opening)',
+    permission: 'MACHINERY_FUEL_MANAGE + MACHINERY_FUEL_STOCK_RECEIVE',
+  },
+  'GET /machinery/fuel/storages/{storageId}/position': {
+    summary: 'Stock position — current, asPosted(seq/time) and asObserved(physical-time) flavours',
+    permission: 'MACHINERY_FUEL_READ + MACHINERY_FUEL_LEDGER_VIEW',
+  },
+  'GET /machinery/fuel/storages/{storageId}/ledger': {
+    summary: 'Immutable stock ledger, newest-first cursor pagination',
+    permission: 'MACHINERY_FUEL_READ + MACHINERY_FUEL_LEDGER_VIEW',
+  },
+  'GET /machinery/fuel/storages/{storageId}/summary': {
+    summary: 'Bounded period summary aggregated by entry type',
+    permission: 'MACHINERY_FUEL_READ + MACHINERY_FUEL_LEDGER_VIEW',
+  },
+  'GET /machinery/fuel/ledger-entries/{entryId}': {
+    summary: 'Single ledger entry with reversal linkage',
+    permission: 'MACHINERY_FUEL_READ + MACHINERY_FUEL_LEDGER_VIEW',
+  },
+  'POST /machinery/fuel/storages/{storageId}/receipts': {
+    summary: 'Create supplier receipt draft (actual quantity separate from supplier-stated)',
+    permission: 'MACHINERY_FUEL_MANAGE + MACHINERY_FUEL_STOCK_RECEIVE',
+  },
+  'GET /machinery/fuel/storages/{storageId}/receipts': {
+    summary: 'List receipts for a storage',
+    permission: 'MACHINERY_FUEL_READ',
+  },
+  'GET /machinery/fuel/receipts/{receiptId}': {
+    summary: 'Receipt detail',
+    permission: 'MACHINERY_FUEL_READ',
+  },
+  'PATCH /machinery/fuel/receipts/{receiptId}': {
+    summary: 'Edit receipt draft — full replacement of editable fields',
+    permission: 'MACHINERY_FUEL_MANAGE + MACHINERY_FUEL_STOCK_RECEIVE',
+  },
+  'POST /machinery/fuel/receipts/{receiptId}/post': {
+    summary: 'Post receipt — stock increases by exactly the actual quantity, atomically',
+    permission: 'MACHINERY_FUEL_MANAGE + MACHINERY_FUEL_STOCK_RECEIVE',
+  },
+  'POST /machinery/fuel/receipts/{receiptId}/discard': {
+    summary: 'Discard a receipt draft — never affects stock',
+    permission: 'MACHINERY_FUEL_MANAGE + MACHINERY_FUEL_STOCK_RECEIVE',
+  },
+  'POST /machinery/fuel/storages/{storageId}/counts': {
+    summary: 'Record a physical stock count pinned to the current ledger version',
+    permission: 'MACHINERY_FUEL_MANAGE + MACHINERY_FUEL_STOCK_ADJUST',
+  },
+  'GET /machinery/fuel/storages/{storageId}/counts': {
+    summary: 'List stock counts for a storage',
+    permission: 'MACHINERY_FUEL_READ',
+  },
+  'GET /machinery/fuel/counts/{countId}': {
+    summary: 'Count detail incl. movements-after-pin staleness exposure',
+    permission: 'MACHINERY_FUEL_READ',
+  },
+  'POST /machinery/fuel/counts/{countId}/review': {
+    summary: 'Accept or reject a count — never the counter themselves',
+    permission: 'MACHINERY_FUEL_MANAGE + MACHINERY_FUEL_VARIANCE_REVIEW',
+  },
+  'POST /machinery/fuel/storages/{storageId}/adjustments': {
+    summary: 'Propose a gain/loss adjustment with reason and evidence — never moves stock',
+    permission: 'MACHINERY_FUEL_MANAGE + MACHINERY_FUEL_STOCK_ADJUST',
+  },
+  'GET /machinery/fuel/storages/{storageId}/adjustments': {
+    summary: 'List adjustment proposals for a storage',
+    permission: 'MACHINERY_FUEL_READ',
+  },
+  'GET /machinery/fuel/adjustments/{adjustmentId}': {
+    summary: 'Adjustment detail',
+    permission: 'MACHINERY_FUEL_READ',
+  },
+  'POST /machinery/fuel/adjustments/{adjustmentId}/decide': {
+    summary:
+      'Approve/reject an adjustment — independent reviewer only; approval posts exactly one movement',
+    permission: 'MACHINERY_FUEL_MANAGE + MACHINERY_FUEL_VARIANCE_REVIEW',
+  },
+  'POST /machinery/fuel/storages/{storageId}/reversals': {
+    summary: 'Propose a compensating reversal of an erroneous ledger entry',
+    permission: 'MACHINERY_FUEL_MANAGE + MACHINERY_FUEL_TRANSACTION_REVERSAL_REQUEST',
+  },
+  'GET /machinery/fuel/storages/{storageId}/reversals': {
+    summary: 'List reversal proposals for a storage',
+    permission: 'MACHINERY_FUEL_READ',
+  },
+  'GET /machinery/fuel/reversals/{reversalId}': {
+    summary: 'Reversal detail',
+    permission: 'MACHINERY_FUEL_READ',
+  },
+  'POST /machinery/fuel/reversals/{reversalId}/decide': {
+    summary: 'Approve/reject a reversal — machinery membership required, proposer excluded',
+    permission: 'MACHINERY_FUEL_MANAGE + MACHINERY_FUEL_TRANSACTION_REVERSAL_APPROVE',
+  },
+  'POST /machinery/fuel/transfers': {
+    summary: 'Create a storage-to-storage transfer draft',
+    permission: 'MACHINERY_FUEL_MANAGE + MACHINERY_FUEL_TRANSFER_RECORD',
+  },
+  'GET /machinery/fuel/transfers': {
+    summary: 'List transfers touching caller-visible storages',
+    permission: 'MACHINERY_FUEL_READ',
+  },
+  'GET /machinery/fuel/transfers/{transferId}': {
+    summary: 'Transfer detail with received/returned/loss conservation fields',
+    permission: 'MACHINERY_FUEL_READ',
+  },
+  'POST /machinery/fuel/transfers/{transferId}/dispatch': {
+    summary: 'Dispatch — source stock decreases now, transfer goes in-transit',
+    permission: 'MACHINERY_FUEL_MANAGE + MACHINERY_FUEL_TRANSFER_RECORD',
+  },
+  'POST /machinery/fuel/transfers/{transferId}/receive': {
+    summary: 'Record destination receipt — destination stock increases by actual quantity only',
+    permission: 'MACHINERY_FUEL_MANAGE + MACHINERY_FUEL_STOCK_RECEIVE',
+  },
+  'POST /machinery/fuel/transfers/{transferId}/return-to-source': {
+    summary: 'Record dispatched fuel physically returning to the source storage',
+    permission: 'MACHINERY_FUEL_MANAGE + MACHINERY_FUEL_TRANSFER_RECORD',
+  },
+  'POST /machinery/fuel/transfers/{transferId}/close': {
+    summary:
+      'Close a transfer — every litre must be received, returned, or accepted as documented loss',
+    permission: 'MACHINERY_FUEL_MANAGE + MACHINERY_FUEL_TRANSFER_RECORD',
+  },
+  'POST /machinery/fuel/transfers/{transferId}/cancel': {
+    summary: 'Cancel a transfer draft before dispatch',
+    permission: 'MACHINERY_FUEL_MANAGE + MACHINERY_FUEL_TRANSFER_RECORD',
+  },
+  'GET /machinery/fuel/alerts': {
+    summary: 'List low-stock alert episodes (one durable OPEN episode per storage)',
+    permission: 'MACHINERY_FUEL_READ',
+  },
+  'POST /machinery/fuel/alerts/{episodeId}/acknowledge': {
+    summary: 'Acknowledge a low-stock episode — recorded, not a resolution',
+    permission: 'MACHINERY_FUEL_READ',
+  },
+  'GET /machinery/fuel/settings': {
+    summary: 'Read company fuel settings',
+    permission: 'MACHINERY_FUEL_READ',
+  },
+  'PUT /machinery/fuel/settings': {
+    summary:
+      'Update company fuel settings (direct-issue policy, totalizer tolerance, auto-approval threshold, email opt-in)',
+    permission: 'MACHINERY_FUEL_MANAGE + MACHINERY_FUEL_RULES_CONFIGURE',
+  },
+  // Diesel/Fuel F2 — machine requests, dispensing, acknowledgement, returns, disputes.
+  'POST /machinery/fuel/requests': {
+    summary:
+      'Create a machine diesel request (draft or submitted); machine mandatory and diesel-compatible',
+    permission: 'MACHINERY_FUEL_MANAGE + MACHINERY_FUEL_REQUEST_CREATE',
+  },
+  'GET /machinery/fuel/requests': {
+    summary: 'List fuel requests — requester view (mine), reviewer inbox, or scoped filters',
+    permission: 'MACHINERY_FUEL_READ + MACHINERY_FUEL_REQUEST_VIEW',
+  },
+  'GET /machinery/fuel/requests/{requestId}': {
+    summary: 'Fuel request detail incl. issue history and remaining issuable balance',
+    permission: 'MACHINERY_FUEL_READ + MACHINERY_FUEL_REQUEST_VIEW (or requester)',
+  },
+  'PATCH /machinery/fuel/requests/{requestId}': {
+    summary: 'Edit a DRAFT request — requester only',
+    permission: 'MACHINERY_FUEL_MANAGE + MACHINERY_FUEL_REQUEST_UPDATE (requester)',
+  },
+  'POST /machinery/fuel/requests/{requestId}/submit': {
+    summary: 'Submit a DRAFT request for review — requester only',
+    permission: 'MACHINERY_FUEL_MANAGE + MACHINERY_FUEL_REQUEST_SUBMIT (requester)',
+  },
+  'POST /machinery/fuel/requests/{requestId}/decide': {
+    summary: 'Approve / partially approve / reject a submitted request — never the requester',
+    permission: 'MACHINERY_FUEL_MANAGE + decision-specific op (APPROVE|PARTIALLY_APPROVE|REJECT)',
+  },
+  'POST /machinery/fuel/requests/{requestId}/cancel': {
+    summary: 'Cancel a request before any issue has posted — requester only',
+    permission: 'MACHINERY_FUEL_MANAGE + MACHINERY_FUEL_REQUEST_CANCEL (requester)',
+  },
+  'POST /machinery/fuel/requests/{requestId}/close-remainder': {
+    summary: 'Relinquish the unissued approved remainder — posted issues stay posted',
+    permission: 'MACHINERY_FUEL_MANAGE + MACHINERY_FUEL_REQUEST_CANCEL (requester)',
+  },
+  'POST /machinery/fuel/issues': {
+    summary:
+      'Post a dispense — stock debit + issue + machine fill + request total, one transaction',
+    permission: 'MACHINERY_FUEL_MANAGE + MACHINERY_FUEL_ISSUE_RECORD',
+  },
+  'GET /machinery/fuel/issues/{issueId}': {
+    summary: 'Issue detail with fill evidence and dispute linkage',
+    permission: 'MACHINERY_FUEL_READ + MACHINERY_FUEL_LEDGER_VIEW',
+  },
+  'GET /machinery/fuel/issues/{issueId}/voucher': {
+    summary: 'Printable voucher payload assembled server-side',
+    permission: 'MACHINERY_FUEL_READ + MACHINERY_FUEL_VOUCHER_PRINT',
+  },
+  'POST /machinery/fuel/issues/{issueId}/acknowledge': {
+    summary: 'Recipient/operator confirms or disputes physical receipt — never a stock movement',
+    permission:
+      'authenticated recipient/operator, or MACHINERY_FUEL_MANAGE + MACHINERY_FUEL_RECEIPT_CONFIRM (witnessed)',
+  },
+  'GET /machinery/fuel/storages/{storageId}/issues': {
+    summary: 'Storage dispensing history',
+    permission: 'MACHINERY_FUEL_READ + MACHINERY_FUEL_LEDGER_VIEW',
+  },
+  'GET /machinery/fuel/machines/{machineId}/fills': {
+    summary: 'Machine fill and level-observation history',
+    permission: 'MACHINERY_FUEL_READ + MACHINERY_FUEL_LEDGER_VIEW',
+  },
+  'POST /machinery/fuel/returns': {
+    summary: 'Record a measured physical return — machine-to-store or storage-to-supplier',
+    permission: 'MACHINERY_FUEL_MANAGE + MACHINERY_FUEL_RETURN_RECORD',
+  },
+  'GET /machinery/fuel/storages/{storageId}/returns': {
+    summary: 'List physical returns for a storage',
+    permission: 'MACHINERY_FUEL_READ + MACHINERY_FUEL_LEDGER_VIEW',
+  },
+  'GET /machinery/fuel/returns/{returnId}': {
+    summary: 'Return detail with ledger linkage',
+    permission: 'MACHINERY_FUEL_READ + MACHINERY_FUEL_LEDGER_VIEW',
+  },
+  'GET /machinery/fuel/disputes': {
+    summary: 'List acknowledgement disputes (raiser or ledger-view authority)',
+    permission: 'MACHINERY_FUEL_READ + MACHINERY_FUEL_LEDGER_VIEW',
+  },
+  'GET /machinery/fuel/disputes/{disputeId}': {
+    summary: 'Dispute detail with issue linkage',
+    permission: 'MACHINERY_FUEL_READ + MACHINERY_FUEL_LEDGER_VIEW (or raiser)',
+  },
+  'POST /machinery/fuel/disputes/{disputeId}/resolve': {
+    summary:
+      'Resolve a dispute — link an approved adjustment/reversal, a posted return, or a documented no-movement acceptance',
+    permission: 'MACHINERY_FUEL_MANAGE + MACHINERY_FUEL_VARIANCE_REVIEW',
+  },
+  // Diesel/Fuel F3 — observations, external fills, consumption cycles.
+  'POST /machinery/fuel/machines/{machineId}/level-observations': {
+    summary: 'Record an independent measured/estimated fuel-level observation with evidence',
+    permission: 'MACHINERY_FUEL_MANAGE + MACHINERY_FUEL_LEVEL_RECORD',
+  },
+  'GET /machinery/fuel/machines/{machineId}/level-observations': {
+    summary: 'Machine level-observation history (cursor-paginated)',
+    permission: 'MACHINERY_FUEL_READ + MACHINERY_FUEL_LEDGER_VIEW',
+  },
+  'POST /machinery/fuel/machines/{machineId}/external-fills': {
+    summary: 'Record an external/vendor fill — never debits site stock, no ledger movement',
+    permission: 'MACHINERY_FUEL_MANAGE + MACHINERY_FUEL_ISSUE_RECORD',
+  },
+  'POST /machinery/fuel/machines/{machineId}/consumption-cycles': {
+    summary: 'Compute a consumption cycle — immutable revision in a supersession chain',
+    permission: 'MACHINERY_FUEL_MANAGE + MACHINERY_FUEL_CONSUMPTION_RECORD',
+  },
+  'GET /machinery/fuel/machines/{machineId}/consumption-cycles': {
+    summary: 'List consumption cycles for a machine (currentOnly filter, cursor)',
+    permission: 'MACHINERY_FUEL_READ + MACHINERY_FUEL_LEDGER_VIEW',
+  },
+  'GET /machinery/fuel/consumption-cycles/{cycleId}': {
+    summary: 'Consumption cycle detail with full inputsJson provenance + revision chain',
+    permission: 'MACHINERY_FUEL_READ + MACHINERY_FUEL_LEDGER_VIEW',
+  },
+  'POST /machinery/fuel/consumption-cycles/{cycleId}/review': {
+    summary:
+      'Review a cycle — REVIEWED or VARIANCE_FLAGGED (an investigation trigger, never an accusation)',
+    permission: 'MACHINERY_FUEL_MANAGE + MACHINERY_FUEL_CONSUMPTION_REVIEW',
+  },
+  'GET /machinery/fuel/machines/{machineId}/consumption-summary': {
+    summary:
+      'Aggregate consumption — total litres / total qualifying hours over non-overlapping current cycles',
+    permission: 'MACHINERY_FUEL_READ + MACHINERY_FUEL_CONSUMPTION_REPORT_VIEW',
+  },
+  // Diesel/Fuel F4 — offline reconciliation cases.
+  'POST /machinery/fuel/reconciliation-cases': {
+    summary: 'Capture physically dispensed fuel whose posting failed — durable evidence case',
+    permission: 'MACHINERY_FUEL_MANAGE + MACHINERY_FUEL_ISSUE_RECORD',
+  },
+  'GET /machinery/fuel/reconciliation-cases': {
+    summary: 'List reconciliation cases (status/storage/machine filters, cursor)',
+    permission: 'MACHINERY_FUEL_READ + MACHINERY_FUEL_LEDGER_VIEW',
+  },
+  'GET /machinery/fuel/reconciliation-cases/{caseId}': {
+    summary: 'Reconciliation case detail with declared payload + retry history',
+    permission: 'MACHINERY_FUEL_READ + MACHINERY_FUEL_LEDGER_VIEW',
+  },
+  'POST /machinery/fuel/reconciliation-cases/{caseId}/retry': {
+    summary: 'Re-execute the exact declared posting — stock is never invented to permit a retry',
+    permission: 'MACHINERY_FUEL_MANAGE + MACHINERY_FUEL_ISSUE_RECORD',
+  },
+  'POST /machinery/fuel/reconciliation-cases/{caseId}/resolve': {
+    summary:
+      'Resolve a case — link an approved adjustment or document why posting is no longer required (creator cannot resolve)',
+    permission: 'MACHINERY_FUEL_MANAGE + MACHINERY_FUEL_VARIANCE_REVIEW',
+  },
   'GET /sequences': {
     summary: 'List company code sequences and next formatted previews',
     permission: 'COMPANY_OWNER | HO_ADMIN',
@@ -1912,6 +2232,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           ['/safety', 'safety'],
           ['/machinery/health', 'machinery'],
           ['/machinery/inspection', 'machinery'],
+          ['/machinery/fuel', 'machinery'],
           ['/machines', 'machinery'],
           ['/machinery-providers', 'machinery'],
           ['/machinery-categories', 'machinery'],
@@ -2173,6 +2494,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
         ),
       ],
     });
+  const selfApprovalPolicyService = new SelfApprovalPolicyService(app.prisma);
   const financeService =
     services.financeService ??
     new FinanceService(
@@ -2184,6 +2506,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           accessControl.hasPermission(pid, key, target),
       },
       (companyId, employeeId) => opAssignment.getEffectiveOperations(companyId, employeeId),
+      selfApprovalPolicyService,
     );
   const sequenceService =
     services.sequenceService ?? new SequenceService(new PrismaSequenceUnitOfWork(app.prisma));
@@ -2355,6 +2678,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     machineryOpAssert,
     (companyId, employeeId, departmentId) =>
       opAssignment.getEffectiveOperationsAtDepartment(companyId, employeeId, departmentId),
+    selfApprovalPolicyService,
   );
   const machineryScopedCategoryService = new MachineryScopedCategoryService(
     app.prisma,
@@ -2399,6 +2723,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           `/api/v1/media/${documentId}`,
           { companyId, targetId: documentId, documentId },
         ),
+      selfApprovalPolicyService,
     );
   // Same delivery-time revocation guard as safety records: a recipient whose
   // machinery read authority was revoked after emit never receives the row.
@@ -2441,6 +2766,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     machineryAuthorizer,
     machineryOpAssert,
     machineryBatchEvaluator,
+    selfApprovalPolicyService,
   );
   const machineLibraryProvisioning = new MachineLibraryProvisioningService(
     app.prisma,
@@ -2476,7 +2802,11 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   await app.register(machineInspectionPlanRoutes(machineInspectionPlanService), {
     prefix: '/api/v1',
   });
-  const machineCompetencyService = new MachineCompetencyService(app.prisma, machineryAuthorizer);
+  const machineCompetencyService = new MachineCompetencyService(
+    app.prisma,
+    machineryAuthorizer,
+    selfApprovalPolicyService,
+  );
   await app.register(machineCompetencyRoutes(machineCompetencyService), { prefix: '/api/v1' });
   // Machine Work Evidence M6 — operator registry. Same operation-access
   // closure as the allocation/request services; registration never creates
@@ -2488,44 +2818,49 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
       opAssignment.getEffectiveOperationsAtDepartment(cid, empId, deptId),
     departmentsWhereOperationEffective: (actor, cid, opKey, deptIds) =>
       opAssignment.departmentsWhereActorOperationEffective(actor, cid, opKey, deptIds),
-    resolveReadableScopes: (pid, key, cid) =>
-      accessControl.resolveReadableScopes(pid, key, cid),
+    resolveReadableScopes: (pid, key, cid) => accessControl.resolveReadableScopes(pid, key, cid),
   });
   await app.register(machineOperatorRoutes(machineOperatorService), { prefix: '/api/v1' });
   // M6 — work-evidence reports + requester completion review. Same
   // operation-access closure; services own all authority resolution.
-  const machineWorkReportService = new MachineWorkReportService(app.prisma, {
-    assertOperationAtDepartment: (actor, cid, deptId, opKey) =>
-      opAssignment.assertOperationAtDepartment(actor, cid, deptId, opKey),
-    effectiveOperationsAtDepartment: (cid, empId, deptId) =>
-      opAssignment.getEffectiveOperationsAtDepartment(cid, empId, deptId),
-    departmentsWhereOperationEffective: (actor, cid, opKey, deptIds) =>
-      opAssignment.departmentsWhereActorOperationEffective(actor, cid, opKey, deptIds),
-    resolveReadableScopes: (pid, key, cid) =>
-      accessControl.resolveReadableScopes(pid, key, cid),
-  },
-  // M7 — scoped oversight read extension, lazily bound: the availability
-  // service (single coverage implementation) is constructed below; the
-  // closure is only ever invoked at request time, after construction.
-  (actor, cid) => machineAvailabilityService.coverageFor(actor, cid, 'MACHINERY_SCHEDULE_VIEW'),
+  const machineWorkReportService = new MachineWorkReportService(
+    app.prisma,
+    {
+      assertOperationAtDepartment: (actor, cid, deptId, opKey) =>
+        opAssignment.assertOperationAtDepartment(actor, cid, deptId, opKey),
+      effectiveOperationsAtDepartment: (cid, empId, deptId) =>
+        opAssignment.getEffectiveOperationsAtDepartment(cid, empId, deptId),
+      departmentsWhereOperationEffective: (actor, cid, opKey, deptIds) =>
+        opAssignment.departmentsWhereActorOperationEffective(actor, cid, opKey, deptIds),
+      resolveReadableScopes: (pid, key, cid) => accessControl.resolveReadableScopes(pid, key, cid),
+    },
+    // M7 — scoped oversight read extension, lazily bound: the availability
+    // service (single coverage implementation) is constructed below; the
+    // closure is only ever invoked at request time, after construction.
+    (actor, cid) => machineAvailabilityService.coverageFor(actor, cid, 'MACHINERY_SCHEDULE_VIEW'),
+    selfApprovalPolicyService,
   );
   await app.register(machineWorkReportRoutes(machineWorkReportService), { prefix: '/api/v1' });
-  const machineCompletionReviewService = new MachineCompletionReviewService(app.prisma, {
-    assertOperationAtDepartment: (actor, cid, deptId, opKey) =>
-      opAssignment.assertOperationAtDepartment(actor, cid, deptId, opKey),
-    effectiveOperationsAtDepartment: (cid, empId, deptId) =>
-      opAssignment.getEffectiveOperationsAtDepartment(cid, empId, deptId),
-    departmentsWhereOperationEffective: (actor, cid, opKey, deptIds) =>
-      opAssignment.departmentsWhereActorOperationEffective(actor, cid, opKey, deptIds),
-    resolveReadableScopes: (pid, key, cid) =>
-      accessControl.resolveReadableScopes(pid, key, cid),
-  },
-  // M7 — scoped oversight read extension, lazily bound: the availability
-  // service (single coverage implementation) is constructed below; the
-  // closure is only ever invoked at request time, after construction.
-  (actor, cid) => machineAvailabilityService.coverageFor(actor, cid, 'MACHINERY_SCHEDULE_VIEW'),
+  const machineCompletionReviewService = new MachineCompletionReviewService(
+    app.prisma,
+    {
+      assertOperationAtDepartment: (actor, cid, deptId, opKey) =>
+        opAssignment.assertOperationAtDepartment(actor, cid, deptId, opKey),
+      effectiveOperationsAtDepartment: (cid, empId, deptId) =>
+        opAssignment.getEffectiveOperationsAtDepartment(cid, empId, deptId),
+      departmentsWhereOperationEffective: (actor, cid, opKey, deptIds) =>
+        opAssignment.departmentsWhereActorOperationEffective(actor, cid, opKey, deptIds),
+      resolveReadableScopes: (pid, key, cid) => accessControl.resolveReadableScopes(pid, key, cid),
+    },
+    // M7 — scoped oversight read extension, lazily bound: the availability
+    // service (single coverage implementation) is constructed below; the
+    // closure is only ever invoked at request time, after construction.
+    (actor, cid) => machineAvailabilityService.coverageFor(actor, cid, 'MACHINERY_SCHEDULE_VIEW'),
+    selfApprovalPolicyService,
   );
-  await app.register(machineCompletionReviewRoutes(machineCompletionReviewService), { prefix: '/api/v1' });
+  await app.register(machineCompletionReviewRoutes(machineCompletionReviewService), {
+    prefix: '/api/v1',
+  });
   await app.register(operationAssignmentRoutes(opAssignment), { prefix: '/api/v1' });
   await app.register(
     complianceRoutes(services.complianceService ?? new ComplianceService(app.prisma)),
@@ -2570,6 +2905,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
         assertApprovalHierarchy: (params) => accessControl.assertApprovalHierarchy(params),
       },
       { scheduleResolver: scheduleService },
+      selfApprovalPolicyService,
     );
   await app.register(attendanceRoutes(attendanceService), { prefix: '/api/v1' });
   const tvtReminderService = new TvtReminderService(new PrismaTvtReminderUnitOfWork(app.prisma), {
@@ -2625,6 +2961,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     app.prisma,
     machineryAuthorizer,
     machineryOpAssert,
+    selfApprovalPolicyService,
   );
   await app.register(machineClearanceRoutes(machineClearanceService), { prefix: '/api/v1' });
   // Machine Booking M1 — read-only availability browse (request/decision/
@@ -2632,8 +2969,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   const machineAvailabilityService = new MachineAvailabilityService(
     app.prisma,
     {
-      resolveReadableScopes: (pid, key, cid) =>
-        accessControl.resolveReadableScopes(pid, key, cid),
+      resolveReadableScopes: (pid, key, cid) => accessControl.resolveReadableScopes(pid, key, cid),
     },
     machineryBatchEvaluator,
     machineClearanceService,
@@ -2649,6 +2985,10 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     machineAvailabilityService,
     machineClearanceService,
   );
+  // Company self-approval policy — versioned, audited configuration gating
+  // PI/PD/Admin self-decision authority across domains. Evaluated live at
+  // decision time; every action defaults OFF.
+  await app.register(selfApprovalPolicyRoutes(selfApprovalPolicyService), { prefix: '/api/v1' });
   await app.register(machineOversightRoutes(machineOversightService), { prefix: '/api/v1' });
   // Machine Booking M7 — seven-day hourly schedule grid + category slot
   // search. Planning truth at response time; acceptance remains the only
@@ -2671,8 +3011,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
         opAssignment.getEffectiveOperationsAtDepartment(cid, empId, deptId),
       departmentsWhereOperationEffective: (actor, cid, opKey, deptIds) =>
         opAssignment.departmentsWhereActorOperationEffective(actor, cid, opKey, deptIds),
-      resolveReadableScopes: (pid, key, cid) =>
-        accessControl.resolveReadableScopes(pid, key, cid),
+      resolveReadableScopes: (pid, key, cid) => accessControl.resolveReadableScopes(pid, key, cid),
     },
     {
       readiness: {
@@ -2686,6 +3025,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           machineCompetencyService.evaluate(cid, empId, competency, machine),
       },
     },
+    selfApprovalPolicyService,
   );
   await app.register(machineRequestRoutes(machineRequestService), { prefix: '/api/v1' });
   // Machine Booking M3 — reservation surfaces share the operation-access
@@ -2700,8 +3040,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
         opAssignment.getEffectiveOperationsAtDepartment(cid, empId, deptId),
       departmentsWhereOperationEffective: (actor, cid, opKey, deptIds) =>
         opAssignment.departmentsWhereActorOperationEffective(actor, cid, opKey, deptIds),
-      resolveReadableScopes: (pid, key, cid) =>
-        accessControl.resolveReadableScopes(pid, key, cid),
+      resolveReadableScopes: (pid, key, cid) => accessControl.resolveReadableScopes(pid, key, cid),
     },
     {
       readiness: {
@@ -2715,6 +3054,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           machineCompetencyService.evaluate(cid, empId, competency, machine),
       },
     },
+    selfApprovalPolicyService,
   );
   await app.register(machineAllocationRoutes(machineAllocationService), {
     prefix: '/api/v1',
@@ -2732,8 +3072,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
         opAssignment.getEffectiveOperationsAtDepartment(cid, empId, deptId),
       departmentsWhereOperationEffective: (actor, cid, opKey, deptIds) =>
         opAssignment.departmentsWhereActorOperationEffective(actor, cid, opKey, deptIds),
-      resolveReadableScopes: (pid, key, cid) =>
-        accessControl.resolveReadableScopes(pid, key, cid),
+      resolveReadableScopes: (pid, key, cid) => accessControl.resolveReadableScopes(pid, key, cid),
     },
   );
   app.decorate('machineBookingMonitorService', machineBookingMonitorService);
@@ -2752,10 +3091,8 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   });
   // Delivery-time revalidation for request notifications — a reviewer who
   // lost effective REQUEST_REVIEW between emit and relay gets no inbox row.
-  notificationService.registerAccessRevalidator(
-    'MACHINE_REQUEST',
-    async (cid, requestId, pid) =>
-      machineRequestService.canPrincipalReadRequest(cid, requestId, pid),
+  notificationService.registerAccessRevalidator('MACHINE_REQUEST', async (cid, requestId, pid) =>
+    machineRequestService.canPrincipalReadRequest(cid, requestId, pid),
   );
   // Reservation notifications re-check CURRENT allocation read authority —
   // ownership recorded on the request is not sufficient.
@@ -2776,6 +3113,84 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
       return machineService.canPrincipalAccessMachine(companyId, exam.machineId, pid);
     },
   );
+  // Diesel/Fuel F1 — storage, stock accounting, receipts, counts,
+  // adjustments, reversals, transfers, low-stock alerts. Same operation-access
+  // closure as the other machinery services; the service owns all authority
+  // resolution and the posting core.
+  const machineFuelService = new MachineFuelService(app.prisma, {
+    assertOperationAtDepartment: (actor, cid, deptId, opKey) =>
+      opAssignment.assertOperationAtDepartment(actor, cid, deptId, opKey),
+    effectiveOperationsAtDepartment: (cid, empId, deptId) =>
+      opAssignment.getEffectiveOperationsAtDepartment(cid, empId, deptId),
+    departmentsWhereOperationEffective: (actor, cid, opKey, deptIds) =>
+      opAssignment.departmentsWhereActorOperationEffective(actor, cid, opKey, deptIds),
+    resolveReadableScopes: (pid, key, cid) => accessControl.resolveReadableScopes(pid, key, cid),
+  });
+  await app.register(machineFuelRoutes(machineFuelService), { prefix: '/api/v1' });
+  // Diesel/Fuel F3 — machine level observations, external fills (never a
+  // stock movement), consumption cycles with supersession provenance;
+  // F4 — offline reconciliation cases. Same operation-access closure.
+  const fuelOpsClosure = {
+    assertOperationAtDepartment: (actor: never, cid: string, deptId: string, opKey: string) =>
+      opAssignment.assertOperationAtDepartment(actor, cid, deptId, opKey),
+    resolveReadableScopes: (pid: string, key: string, cid: string) =>
+      accessControl.resolveReadableScopes(pid, key, cid),
+  };
+  const machineFuelConsumptionService = new MachineFuelConsumptionService(
+    app.prisma,
+    fuelOpsClosure as never,
+  );
+  const machineFuelReconciliationService = new MachineFuelReconciliationService(
+    app.prisma,
+    fuelOpsClosure as never,
+    (actor, cid, input) => machineFuelService.postIssue(actor, cid, input as never),
+  );
+  await app.register(
+    machineFuelConsumptionRoutes(machineFuelConsumptionService, machineFuelReconciliationService),
+    { prefix: '/api/v1' },
+  );
+  // Delivery-time revalidation for every fuel aggregate — recipients whose
+  // fuel read authority was revoked after emit never receive the inbox row.
+  for (const aggType of [
+    'MACHINE_FUEL_STORAGE',
+    'MACHINE_FUEL_ALERT',
+    'MACHINE_FUEL_RECEIPT',
+    'MACHINE_FUEL_COUNT',
+    'MACHINE_FUEL_ADJUSTMENT',
+    'MACHINE_FUEL_REVERSAL',
+    'MACHINE_FUEL_TRANSFER',
+    'MACHINE_FUEL_REQUEST',
+    'MACHINE_FUEL_ISSUE',
+    'MACHINE_FUEL_FILL',
+    'MACHINE_FUEL_RETURN',
+    'MACHINE_FUEL_DISPUTE',
+    'MACHINE_FUEL_CONSUMPTION_CYCLE',
+    'MACHINE_FUEL_LEVEL_OBSERVATION',
+    'MACHINE_FUEL_RECONCILIATION_CASE',
+  ]) {
+    notificationService.registerAccessRevalidator(aggType, (cid, aggregateId, pid) =>
+      machineFuelService.canPrincipalReadFuelAggregate(cid, aggType, aggregateId, pid),
+    );
+  }
+  // Low-stock reminder sweep — simple durable-interval worker; episodes are
+  // database rows so a restart never loses state.
+  const machineFuelAlertWorker = new MachineFuelAlertWorker(app.prisma);
+  // Durable consumption-recalculation intents — every evidence posting writes
+  // its job row in the same transaction; this worker drains the queue.
+  const machineFuelRecomputeWorker = new MachineFuelRecomputeWorker(
+    app.prisma,
+    machineFuelConsumptionService,
+  );
+  // In tests the timers stay off — suites drive tick() explicitly so worker
+  // passes are deterministic and never race a serializable API transaction.
+  if (app.config.NODE_ENV !== 'test') {
+    machineFuelAlertWorker.start();
+    machineFuelRecomputeWorker.start();
+    app.addHook('onClose', async () => {
+      machineFuelAlertWorker.stop();
+      machineFuelRecomputeWorker.stop();
+    });
+  }
   await app.register(machineInspectionWorkerPlugin, {
     worker: new MachineInspectionWorker(
       app.prisma,
@@ -2806,6 +3221,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           },
           (companyId: string, flag: 'leavePolicyManage') =>
             delegationService.isEnabled(companyId, flag),
+          selfApprovalPolicyService,
         ),
     ),
     { prefix: '/api/v1' },
@@ -2825,6 +3241,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           undefined,
           // Domain completion hooks — run inside the decision's unit of work.
           [walletFundingDecisionHook()],
+          selfApprovalPolicyService,
         ),
     ),
     { prefix: '/api/v1' },
@@ -2859,6 +3276,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           `/api/v1/media/${documentId}`,
           { companyId, targetId: documentId, documentId },
         ),
+      selfApprovalPolicyService,
     );
   await app.register(safetyRoutes(safetyService), { prefix: '/api/v1' });
   const safetyRecordService =
@@ -2867,6 +3285,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
       new PrismaSafetyUnitOfWork(app.prisma),
       (companyId, employeeId) => opAssignment.getEffectiveOperations(companyId, employeeId),
       documentService,
+      selfApprovalPolicyService,
     );
   // Delivery-time revocation guard: a recipient who lost boundary/audience/
   // leadership since the record event was emitted never receives the pending

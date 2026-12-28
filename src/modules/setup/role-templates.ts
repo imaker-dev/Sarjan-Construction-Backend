@@ -210,6 +210,8 @@ export const MACHINERY_STAFF_API_PERMISSIONS: readonly string[] = [
   // Portal browse is part of the staff surface — requesters hold ONLY this
   // portal key; staff hold it alongside the wider onboarding keys.
   'MACHINERY_REQUEST_PORTAL',
+  'MACHINERY_FUEL_READ',
+  'MACHINERY_FUEL_MANAGE',
 ];
 
 /**
@@ -228,6 +230,8 @@ export const MACHINERY_API_PERMISSIONS: readonly string[] = [
   'MACHINERY_MACHINE_MANAGE',
   'MACHINERY_MACHINE_REVIEW',
   'MACHINERY_REQUEST_PORTAL',
+  'MACHINERY_FUEL_READ',
+  'MACHINERY_FUEL_MANAGE',
 ];
 
 export const PROJECT_DIRECTOR_PERMISSIONS: readonly string[] = [
@@ -292,6 +296,8 @@ export const PROJECT_DIRECTOR_PERMISSIONS: readonly string[] = [
   'MACHINERY_MACHINE_REVIEW',
   'MACHINERY_PROVIDER_READ',
   'MACHINERY_REQUEST_PORTAL',
+  'MACHINERY_FUEL_READ',
+  'MACHINERY_FUEL_MANAGE',
 ];
 export const PROJECT_INCHARGE_PERMISSIONS: readonly string[] = [
   'ORG_PROJECT_READ',
@@ -371,6 +377,8 @@ export const PROJECT_INCHARGE_PERMISSIONS: readonly string[] = [
   'MACHINERY_MACHINE_REVIEW',
   'MACHINERY_PROVIDER_READ',
   'MACHINERY_REQUEST_PORTAL',
+  'MACHINERY_FUEL_READ',
+  'MACHINERY_FUEL_MANAGE',
 ];
 
 export interface TenantRoleTemplate {

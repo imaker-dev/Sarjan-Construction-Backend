@@ -142,7 +142,31 @@ export class MachineService {
       siteId: string;
     }) => Promise<void>,
     private readonly signDocumentUrl?: (companyId: string, documentId: string) => string,
+    /** Company self-approval policy — when absent, self-decision is always
+     *  denied (fail-closed, identical to a policy with every grant off). */
+    private readonly selfApproval?: import('../policy/self-approval-service.js').SelfApprovalPolicyService,
   ) {}
+
+  /** Policy-aware replacement for the hard-coded submitter block. Returns
+   *  the grant metadata for audit/event enrichment when the policy
+   *  authorizes the self-decision; throws the original error otherwise. */
+  private async enforceRegistrationSelfApproval(
+    tx: import('./types.js').Tx,
+    actor: ActorContext,
+    companyId: string,
+    machine: Machine,
+  ): Promise<import('../policy/self-approval-service.js').SelfApprovalGrant | null> {
+    if (machine.submittedByPrincipalId !== actor.actorId) return null;
+    if (this.selfApproval === undefined) throw new MachinerySelfApprovalError();
+    return this.selfApproval.enforceSelfApproval(
+      tx,
+      actor,
+      companyId,
+      'MACHINERY_REGISTRATION',
+      { projectId: machine.projectId, siteId: machine.siteId },
+      new MachinerySelfApprovalError(),
+    );
+  }
 
   private signUrl(companyId: string, documentId: string): string | null {
     return this.signDocumentUrl ? this.signDocumentUrl(companyId, documentId) : null;
@@ -1706,7 +1730,7 @@ export class MachineService {
         );
       }
       await this.assertReviewer(actor, companyId, machine, OP_REGISTRATION_REVIEW);
-      this.assertNotSelfSubmitted(actor, machine);
+      const selfGrant = await this.enforceRegistrationSelfApproval(repos.tx, actor, companyId, machine);
       const updated = await repos.machines.update(companyId, machineId, input.expectedVersion, {
         status: 'UNDER_REVIEW',
         reviewStartedByPrincipalId: actor.actorId,
@@ -1718,16 +1742,14 @@ export class MachineService {
         machineId,
         type: 'REVIEW_STARTED',
         actorPrincipalId: actor.actorId,
-        payload: {},
+        payload: {
+          ...(selfGrant !== null && this.selfApproval !== undefined
+            ? this.selfApproval.auditEnrichment(selfGrant, machine.submittedByPrincipalId)
+            : {}),
+        },
       });
       return updated;
     });
-  }
-
-  private assertNotSelfSubmitted(actor: ActorContext, machine: Machine): void {
-    if (machine.submittedByPrincipalId === actor.actorId) {
-      throw new MachinerySelfApprovalError();
-    }
   }
 
   /** Review authority: REVIEW API permission at the machine's site + the
@@ -1767,7 +1789,7 @@ export class MachineService {
         );
       }
       await this.assertReviewer(actor, companyId, machine, OP_REGISTRATION_RETURN);
-      this.assertNotSelfSubmitted(actor, machine);
+      const selfGrant = await this.enforceRegistrationSelfApproval(repos.tx, actor, companyId, machine);
       const now = new Date();
       const submission = await repos.submissions.findByRevision(
         companyId,
@@ -1796,7 +1818,12 @@ export class MachineService {
         machineId,
         type: 'RETURNED',
         actorPrincipalId: actor.actorId,
-        payload: { revision: machine.latestSubmissionRevision },
+        payload: {
+          revision: machine.latestSubmissionRevision,
+          ...(selfGrant !== null && this.selfApproval !== undefined
+            ? this.selfApproval.auditEnrichment(selfGrant, machine.submittedByPrincipalId)
+            : {}),
+        },
       });
       await repos.audit.record(
         auditEntry(actor, {
@@ -1841,7 +1868,7 @@ export class MachineService {
         );
       }
       await this.assertReviewer(actor, companyId, machine, OP_REGISTRATION_ACCEPT);
-      this.assertNotSelfSubmitted(actor, machine);
+      const selfGrant = await this.enforceRegistrationSelfApproval(repos.tx, actor, companyId, machine);
       const now = new Date();
       const submission = await repos.submissions.findByRevision(
         companyId,
@@ -1872,7 +1899,12 @@ export class MachineService {
         machineId,
         type: 'REGISTERED',
         actorPrincipalId: actor.actorId,
-        payload: { revision: machine.latestSubmissionRevision },
+        payload: {
+          revision: machine.latestSubmissionRevision,
+          ...(selfGrant !== null && this.selfApproval !== undefined
+            ? this.selfApproval.auditEnrichment(selfGrant, machine.submittedByPrincipalId)
+            : {}),
+        },
       });
       await repos.audit.record(
         auditEntry(actor, {

@@ -408,8 +408,27 @@ export const MACHINERY_OPERATION_BUNDLE_V7 = [
   ...MACHINERY_BUNDLE_V7_ADDITIONS,
 ] as const;
 
-export const MACHINERY_BUNDLE_CURRENT_VERSION = 7 as const;
-export const MACHINERY_OPERATION_BUNDLE_CURRENT = MACHINERY_OPERATION_BUNDLE_V7;
+/**
+ * V8 additions — Diesel/Fuel F1 storage and stock operations. The four
+ * genuinely missing catalogue keys (seeded by migration 20270302000000):
+ * storage administration, supplier-receipt recording, count/adjustment
+ * proposals, and storage-to-storage transfer recording. Decision authority
+ * stays on the pre-existing VARIANCE_REVIEW / TRANSACTION_REVERSAL_APPROVE
+ * keys already in the bundle — V8 adds no decision power.
+ */
+export const MACHINERY_BUNDLE_V8_ADDITIONS = [
+  'MACHINERY_FUEL_STORAGE_MANAGE',
+  'MACHINERY_FUEL_STOCK_RECEIVE',
+  'MACHINERY_FUEL_STOCK_ADJUST',
+  'MACHINERY_FUEL_TRANSFER_RECORD',
+] as const;
+export const MACHINERY_OPERATION_BUNDLE_V8 = [
+  ...MACHINERY_OPERATION_BUNDLE_V7,
+  ...MACHINERY_BUNDLE_V8_ADDITIONS,
+] as const;
+
+export const MACHINERY_BUNDLE_CURRENT_VERSION = 8 as const;
+export const MACHINERY_OPERATION_BUNDLE_CURRENT = MACHINERY_OPERATION_BUNDLE_V8;
 export const MACHINERY_BUNDLE_CURRENT_KEY_SET: ReadonlySet<string> = new Set(
   MACHINERY_OPERATION_BUNDLE_CURRENT,
 );

@@ -137,7 +137,37 @@ export class MachineClearanceService {
     private readonly prisma: PrismaClient,
     private readonly authorizer: ClearanceAuthorizer,
     private readonly assertOperation: ClearanceOpAssert,
+    /** Company self-approval policy — absent means self-decision is always
+     *  denied (fail-closed, identical to an all-off policy). */
+    private readonly selfApproval?: import('../../policy/self-approval-service.js').SelfApprovalPolicyService,
   ) {}
+
+  private async enforceClearanceSeparation(
+    db: Tx | PrismaClient,
+    actor: ActorContext,
+    companyId: string,
+    action: import('../../policy/self-approval-catalogue.js').SelfApprovalAction,
+    machine: { siteId: string; projectId?: string | null },
+    err: Error,
+  ): Promise<import('../../policy/self-approval-service.js').SelfApprovalGrant> {
+    if (this.selfApproval === undefined) throw err;
+    return this.selfApproval.enforceSelfApproval(
+      db,
+      actor,
+      companyId,
+      action,
+      { projectId: machine.projectId ?? null, siteId: machine.siteId },
+      err,
+    );
+  }
+
+  private sapMeta(
+    grant: import('../../policy/self-approval-service.js').SelfApprovalGrant | null,
+    creatorPrincipalId: string | null,
+  ): Record<string, Prisma.InputJsonValue> {
+    if (grant === null || this.selfApproval === undefined) return {};
+    return this.selfApproval.auditEnrichment(grant, creatorPrincipalId);
+  }
 
   // ------------------------------------------------------------------
   // Shared authorization — identical two-layer rule to the inspection
@@ -513,9 +543,17 @@ export class MachineClearanceService {
       });
       if (exam.machineId !== machineId)
         throw new MachineryEntityNotFoundError('EXTERNAL_EXAMINATION');
+      let examSelfGrant: import('../../policy/self-approval-service.js').SelfApprovalGrant | null = null;
       if (exam.submittedByPrincipalId === actor.actorId) {
-        throw new MachineryConflictError(
-          'SELF_VERIFICATION_PROHIBITED — the verifier must be independent of the submitter',
+        examSelfGrant = await this.enforceClearanceSeparation(
+          tx,
+          actor,
+          companyId,
+          'MACHINERY_INSPECTION',
+          machine,
+          new MachineryConflictError(
+            'SELF_VERIFICATION_PROHIBITED — the verifier must be independent of the submitter',
+          ),
         );
       }
       if (exam.verificationStatus !== 'UNVERIFIED') {
@@ -573,7 +611,7 @@ export class MachineClearanceService {
           entityId: examinationId,
           statusBefore: 'UNVERIFIED',
           statusAfter: input.decision,
-          metadata: { machineId, contentHash },
+          metadata: { machineId, contentHash, ...this.sapMeta(examSelfGrant, exam.submittedByPrincipalId) },
         }) as never,
       });
       return {
@@ -1692,9 +1730,17 @@ export class MachineClearanceService {
       if (request?.holdId !== holdId) {
         throw new MachineryEntityNotFoundError('HOLD_RELEASE_REQUEST');
       }
+      let holdSelfGrant: import('../../policy/self-approval-service.js').SelfApprovalGrant | null = null;
       if (request.requestedByPrincipalId === actor.actorId) {
-        throw new MachineryConflictError(
-          'SELF_COUNTERSIGN_PROHIBITED — the decider must be independent of the release requester',
+        holdSelfGrant = await this.enforceClearanceSeparation(
+          tx,
+          actor,
+          companyId,
+          'SAFETY_SIGNOFF',
+          machine,
+          new MachineryConflictError(
+            'SELF_COUNTERSIGN_PROHIBITED — the decider must be independent of the release requester',
+          ),
         );
       }
       if (request.status !== 'PENDING') {
@@ -1823,7 +1869,7 @@ export class MachineClearanceService {
           entityId: holdId,
           statusBefore: 'ACTIVE',
           statusAfter: finalDecision === 'ACCEPTED' ? 'RELEASED' : 'ACTIVE',
-          metadata: { machineId, requestId, gateFailures },
+          metadata: { machineId, requestId, gateFailures, ...this.sapMeta(holdSelfGrant, request.requestedByPrincipalId) },
         }) as never,
       });
       return {
@@ -1920,9 +1966,17 @@ export class MachineClearanceService {
       if (request?.machineId !== machineId) {
         throw new MachineryEntityNotFoundError('RETURN_TO_SERVICE_REQUEST');
       }
+      let rtsSelfGrant: import('../../policy/self-approval-service.js').SelfApprovalGrant | null = null;
       if (request.requestedByPrincipalId === actor.actorId) {
-        throw new MachineryConflictError(
-          'SELF_COUNTERSIGN_PROHIBITED — the return-to-service decider must be independent of the requester',
+        rtsSelfGrant = await this.enforceClearanceSeparation(
+          tx,
+          actor,
+          companyId,
+          'SAFETY_SIGNOFF',
+          machine,
+          new MachineryConflictError(
+            'SELF_COUNTERSIGN_PROHIBITED — the return-to-service decider must be independent of the requester',
+          ),
         );
       }
       if (request.status !== 'PENDING') {
@@ -1983,7 +2037,7 @@ export class MachineClearanceService {
           entityId: requestId,
           statusBefore: 'PENDING',
           statusAfter: finalDecision,
-          metadata: { machineId, gateFailureCount: gateFailures.length },
+          metadata: { machineId, gateFailureCount: gateFailures.length, ...this.sapMeta(rtsSelfGrant, request.requestedByPrincipalId) },
         }) as never,
       });
       return {

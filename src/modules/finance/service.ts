@@ -129,6 +129,9 @@ export class FinanceService {
       companyId: string,
       employeeId: string,
     ) => Promise<string[]>,
+    /** Company self-approval policy — absent means self-decision is always
+     *  denied (fail-closed, identical to an all-off policy). */
+    private readonly selfApproval?: import('../policy/self-approval-service.js').SelfApprovalPolicyService,
   ) {}
 
   private async assertOperation(
@@ -599,7 +602,7 @@ export class FinanceService {
         : undefined;
 
     return this.uow.run(async (repos) => {
-      await this.budgetFor(repos, actor, companyId, budgetId, FINANCE_BUDGET_MANAGE);
+      const budget = await this.budgetFor(repos, actor, companyId, budgetId, FINANCE_BUDGET_MANAGE);
       await this.assertOperation(repos, actor, companyId, OP_BUDGET_APPROVE);
       const revision = await this.revisionFor(repos, companyId, budgetId, revisionId);
 
@@ -623,12 +626,23 @@ export class FinanceService {
           `decide ${input.action}`,
         );
       }
-      // Separation of duties: the submitter may not decide their own revision.
+      // Separation of duties: the submitter may not decide their own revision
+      // unless the company self-approval policy authorizes this actor, live.
+      let finSelfGrant: import('../policy/self-approval-service.js').SelfApprovalGrant | null = null;
       if (revision.submittedByPrincipalId === actor.actorId) {
-        throw new AppError(
+        const err = new AppError(
           403,
           'SELF_APPROVAL_FORBIDDEN',
           'the submitter cannot decide their own budget revision',
+        );
+        if (this.selfApproval === undefined) throw err;
+        finSelfGrant = await this.selfApproval.enforceSelfApproval(
+          null,
+          actor,
+          companyId,
+          'FINANCIAL_APPROVAL',
+          { projectId: budget.projectId, siteId: null },
+          err,
         );
       }
       const toStatus =
@@ -681,6 +695,9 @@ export class FinanceService {
             action: { before: null, after: input.action },
             decisionId: { before: null, after: decision.id },
           },
+          ...(finSelfGrant !== null && this.selfApproval !== undefined
+            ? { metadata: this.selfApproval.auditEnrichment(finSelfGrant, revision.submittedByPrincipalId) }
+            : {}),
         }),
       );
       await repos.outbox.record({

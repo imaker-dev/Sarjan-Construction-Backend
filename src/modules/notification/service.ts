@@ -98,6 +98,65 @@ export function decodeCursor(cursor: string): InboxCursor | null {
 }
 
 const TITLES: Record<string, (s: Record<string, string>) => string> = {
+  MACHINE_FUEL_LOW_STOCK_OPENED: (s) =>
+    `Low diesel stock: ${s.storageName ?? s.storageCode ?? 'storage'} at ${s.balance ?? '?'} L (threshold ${s.threshold ?? '?'} L)`,
+  MACHINE_FUEL_LOW_STOCK_REMINDER: (s) =>
+    `Low diesel stock reminder: ${s.storageName ?? s.storageCode ?? 'storage'} at ${s.balance ?? '?'} L`,
+  MACHINE_FUEL_LOW_STOCK_RESOLVED: (s) =>
+    `Diesel stock recovered: ${s.storageName ?? s.storageCode ?? 'storage'} at ${s.balance ?? '?'} L`,
+  MACHINE_FUEL_RECEIPT_POSTED: (s) =>
+    `Diesel receipt posted: ${s.quantity ?? '?'} L into ${s.storageCode ?? 'storage'}`,
+  MACHINE_FUEL_COUNT_VARIANCE: (s) =>
+    `Diesel count variance ${s.variance ?? '?'} L at ${s.storageCode ?? 'storage'}`,
+  MACHINE_FUEL_ADJUSTMENT_PROPOSED: (s) =>
+    `Diesel ${s.kind ?? 'adjustment'} adjustment proposed: ${s.quantity ?? '?'} L at ${s.storageCode ?? 'storage'}`,
+  MACHINE_FUEL_ADJUSTMENT_APPROVED: (s) =>
+    `Diesel adjustment approved: ${s.kind ?? ''} ${s.quantity ?? '?'} L at ${s.storageCode ?? 'storage'}`,
+  MACHINE_FUEL_ADJUSTMENT_REJECTED: () => 'Diesel adjustment rejected',
+  MACHINE_FUEL_REVERSAL_PROPOSED: (s) =>
+    `Diesel reversal proposed for ${s.targetEntry ?? 'ledger entry'}`,
+  MACHINE_FUEL_REVERSAL_APPROVED: (s) =>
+    `Diesel reversal approved for ${s.targetEntry ?? 'ledger entry'}`,
+  MACHINE_FUEL_REVERSAL_REJECTED: () => 'Diesel reversal rejected',
+  MACHINE_FUEL_TRANSFER_DISPATCHED: (s) =>
+    `Diesel transfer dispatched: ${s.quantity ?? '?'} L from ${s.sourceCode ?? '?'} to ${s.destinationCode ?? '?'}`,
+  MACHINE_FUEL_TRANSFER_RECEIVED: (s) =>
+    `Diesel transfer received: ${s.quantity ?? '?'} L (outstanding ${s.outstanding ?? '0'} L)`,
+  MACHINE_FUEL_TRANSFER_DISPUTED: () => 'Diesel transfer discrepancy recorded',
+  MACHINE_FUEL_TRANSFER_CLOSED: (s) =>
+    `Diesel transfer closed (loss accepted ${s.lossAccepted ?? '0'} L)`,
+  MACHINE_FUEL_TRANSFER_RETURNED: (s) =>
+    `Diesel returned to source: ${s.quantity ?? '?'} L`,
+  MACHINE_FUEL_TRANSFER_CANCELLED: () => 'Diesel transfer cancelled',
+  MACHINE_FUEL_REQUEST_SUBMITTED: (s) =>
+    `Diesel request submitted: ${s.quantity ?? '?'} L for ${s.machineCode ?? 'machine'} at ${s.storageCode ?? 'storage'}`,
+  MACHINE_FUEL_REQUEST_DECIDED: (s) =>
+    `Diesel request ${s.outcome === 'REJECTED' ? 'rejected' : `approved ${s.approvedQuantityLitres ?? '?'} L`}`,
+  MACHINE_FUEL_REQUEST_CANCELLED: () => 'Diesel request cancelled',
+  MACHINE_FUEL_REQUEST_FULFILLED: (s) =>
+    `Diesel request fulfilled: ${s.issuedQuantityLitres ?? '?'} L issued for ${s.machineCode ?? 'machine'}`,
+  MACHINE_FUEL_ISSUE_POSTED: (s) =>
+    `Diesel issued: ${s.quantity ?? '?'} L to ${s.machineCode ?? 'machine'} at ${s.storageCode ?? 'storage'}`,
+  MACHINE_FUEL_ISSUE_CONFIRMED: (s) =>
+    `Diesel receipt confirmed: ${s.acknowledgedQuantityLitres ?? s.issuedQuantityLitres ?? '?'} L for ${s.issueCode ?? 'issue'}`,
+  MACHINE_FUEL_ISSUE_DISPUTED: (s) =>
+    `Diesel receipt disputed: issued ${s.issuedQuantityLitres ?? '?'} L, acknowledged ${s.acknowledgedQuantityLitres || '?'} L`,
+  MACHINE_FUEL_DISPUTE_RESOLVED: (s) =>
+    `Diesel dispute resolved (${s.resolution ?? 'resolution recorded'})`,
+  MACHINE_FUEL_RETURN_RECORDED: (s) =>
+    `Diesel ${s.kind === 'SUPPLIER_RETURN' ? 'return to supplier' : 'machine return'}: ${s.quantity ?? '?'} L at ${s.storageCode ?? 'storage'}`,
+  MACHINE_FUEL_ISSUE_REVERSED: (s) =>
+    `Diesel issue reversed: ${s.issueCode ?? 'issue'}`,
+  MACHINE_FUEL_EXTERNAL_FILL_RECORDED: (s) =>
+    `External diesel fill recorded: ${s.quantityLitres ?? '?'} L for ${s.machineCode ?? 'machine'} (${s.sourceType ?? 'external'})`,
+  MACHINE_FUEL_CONSUMPTION_COMPUTED: (s) =>
+    `Fuel consumption computed for ${s.machineCode ?? 'machine'}: ${s.consumptionLitres != null && s.consumptionLitres !== '' ? s.consumptionLitres + ' L' : 'unavailable'} (${s.method ?? 'cycle'})`,
+  MACHINE_FUEL_CONSUMPTION_VARIANCE_FLAGGED: (s) =>
+    `Fuel consumption variance review requested for ${s.machineCode ?? 'machine'} — an investigation trigger, not an accusation`,
+  MACHINE_FUEL_RECONCILIATION_OPENED: (s) =>
+    `Fuel reconciliation case opened: ${s.quantityLitres ?? '?'} L declared dispensed at ${s.storageCode ?? 'storage'}`,
+  MACHINE_FUEL_RECONCILIATION_RESOLVED: (s) =>
+    `Fuel reconciliation case resolved (${s.resolution ?? 'recorded'}) at ${s.storageCode ?? 'storage'}`,
   WORKFLOW_TRANSITIONED: (s) => `Workflow ${s.action ?? 'moved'} → ${s.toState ?? '?'}`,
   APPROVAL_TASK_OPENED: (s) => `Approval stage ${s.stageKey ?? ''} opened`.trim(),
   APPROVAL_TASK_DECIDED: (s) => `Approval ${s.outcome ?? 'decided'}`,

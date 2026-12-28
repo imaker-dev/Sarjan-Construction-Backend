@@ -19,6 +19,8 @@ import {
   NotTaskAssigneeError,
   SeparationOfDutiesError,
 } from './errors.js';
+import type { SelfApprovalPolicyService, SelfApprovalGrant } from '../policy/self-approval-service.js';
+import { FINANCIAL_WORKFLOW_KEYS } from '../policy/self-approval-catalogue.js';
 import type { ApprovalRepos, ApprovalUnitOfWork } from './repository.js';
 import type {
   ApprovalTaskListFilter,
@@ -59,6 +61,7 @@ export class ApprovalService {
     private readonly authorizer: ApprovalAuthorizer,
     private readonly now: () => Date = () => new Date(),
     private readonly completionHooks: readonly DecisionCompletionHook[] = [],
+    private readonly selfApproval?: SelfApprovalPolicyService,
   ) {}
 
   /**
@@ -142,9 +145,38 @@ export class ApprovalService {
       }
 
       // Separation of duties: the initiator cannot decide unless the pinned
-      // stage explicitly allows self-approval.
+      // stage explicitly allows self-approval — or the company self-approval
+      // policy authorizes this actor type for this action category, live at
+      // decision time. Assignee resolution has already passed above, so a
+      // missing permission never surfaces as a misleading self-approval error.
+      let selfApprovalGrant: SelfApprovalGrant | null = null;
       if (!task.selfApprove && instance.startedByPrincipalId === actor.actorId) {
-        throw new SeparationOfDutiesError();
+        if (this.selfApproval === undefined) throw new SeparationOfDutiesError();
+        // Category: financial workflows (wallet funding) are governed by the
+        // separate FINANCIAL_APPROVAL choice — never the generic one.
+        const workflow = await repos.tx.workflow.findFirst({
+          where: { id: instance.workflowId, companyId },
+          select: { key: true },
+        });
+        const operation = await repos.operations.findById(companyId, instance.operationId);
+        const department =
+          operation !== null
+            ? await repos.departments.findById(companyId, operation.departmentId)
+            : null;
+        const action = FINANCIAL_WORKFLOW_KEYS.has(workflow?.key ?? '')
+          ? 'FINANCIAL_APPROVAL'
+          : 'WORKFLOW_APPROVAL';
+        selfApprovalGrant = await this.selfApproval.enforceSelfApproval(
+          repos.tx,
+          actor,
+          companyId,
+          action,
+          {
+            projectId: department?.projectId ?? null,
+            siteId: department?.siteId ?? null,
+          },
+          new SeparationOfDutiesError(),
+        );
       }
 
       // Resolve the pinned step matching this decision action — destination
@@ -235,6 +267,22 @@ export class ApprovalService {
           changedFields: {
             action: { before: null, after: input.action },
             workflowInstanceId: { before: null, after: instance.id },
+            ...(selfApprovalGrant !== null
+              ? {
+                  selfApproved: { before: null, after: true },
+                  selfApproval: {
+                    before: null,
+                    after: {
+                      policyVersion: selfApprovalGrant.policyVersion,
+                      actorType: selfApprovalGrant.actorType,
+                      actorRoleKey: selfApprovalGrant.actorRoleKey,
+                      actorScope: selfApprovalGrant.actorScope,
+                      creatorPrincipalId: instance.startedByPrincipalId,
+                      deciderPrincipalId: actor.actorId,
+                    },
+                  },
+                }
+              : {}),
           },
         }),
       );
@@ -247,7 +295,12 @@ export class ApprovalService {
         eventKey: `evt:${decision.id}:APPROVAL_TASK_DECIDED`,
         recipientPrincipalIds:
           instance.startedByPrincipalId !== null ? [instance.startedByPrincipalId] : [],
-        summary: { action: input.action, outcome, stageKey: task.stageKey },
+        summary: {
+          action: input.action,
+          outcome,
+          stageKey: task.stageKey,
+          ...(selfApprovalGrant !== null ? { selfApproved: true } : {}),
+        },
       });
       // Domain completion — same transaction: a throwing hook rolls back the
       // decision, transition, task close, audit, and outbox together. Runs

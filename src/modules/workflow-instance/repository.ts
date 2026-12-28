@@ -229,7 +229,7 @@ export interface WorkflowInstanceRepos {
       aggregateId: string;
       eventKey: string;
       recipientPrincipalIds: string[];
-      summary: Record<string, string>;
+      summary: Record<string, string | number | boolean>;
     }): Promise<void>;
   };
 }

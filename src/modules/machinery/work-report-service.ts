@@ -28,10 +28,9 @@ import {
   DetailedValidationError,
   ForbiddenError,
 } from '../../common/errors/app-error.js';
-import {
-  MachineryEntityNotFoundError,
-} from './errors.js';
+import { MachineryEntityNotFoundError } from './errors.js';
 import { fail } from './validation.js';
+import { enqueueFuelRecompute } from './fuel/recompute-worker.js';
 import {
   validateSubmissionAgainstPolicy,
   FUEL_METHODS,
@@ -88,7 +87,10 @@ export interface ObservationPayload {
   engineOilObservation?: Record<string, unknown> | null | undefined;
   hydraulicOilObservation?: Record<string, unknown> | null | undefined;
   coolantObservation?: Record<string, unknown> | null | undefined;
-  fuelObservation?: { level?: number | undefined; unit?: string | undefined; method?: string | undefined } | null | undefined;
+  fuelObservation?:
+    | { level?: number | undefined; unit?: string | undefined; method?: string | undefined }
+    | null
+    | undefined;
   damageObservations?:
     | {
         itemKey?: string | undefined;
@@ -133,11 +135,24 @@ interface AllocationRow {
 }
 
 const ALLOCATION_SELECT = {
-  id: true, code: true, machineId: true, siteId: true, projectId: true,
-  machineryDepartmentId: true, requestingDepartmentId: true,
-  operatorEmployeeId: true, workReportRequired: true, completionReviewStatus: true,
-  evidencePolicyPinnedJson: true, status: true, reservedStartAt: true,
-  reservedEndAt: true, workStartedAt: true, handoverAt: true, version: true, headOfficeId: true,
+  id: true,
+  code: true,
+  machineId: true,
+  siteId: true,
+  projectId: true,
+  machineryDepartmentId: true,
+  requestingDepartmentId: true,
+  operatorEmployeeId: true,
+  workReportRequired: true,
+  completionReviewStatus: true,
+  evidencePolicyPinnedJson: true,
+  status: true,
+  reservedStartAt: true,
+  reservedEndAt: true,
+  workStartedAt: true,
+  handoverAt: true,
+  version: true,
+  headOfficeId: true,
   requestId: true,
 } satisfies Prisma.MachineAllocationSelect;
 
@@ -158,6 +173,9 @@ export class MachineWorkReportService {
     private readonly prisma: PrismaClient,
     private readonly ops: OperatorOperationAccess,
     private readonly oversightCoverage?: SiteOversightCoverage,
+    /** Company self-approval policy — absent means self-decision is always
+     *  denied (fail-closed, identical to an all-off policy). */
+    private readonly selfApproval?: import('../policy/self-approval-service.js').SelfApprovalPolicyService,
   ) {}
 
   private tx<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
@@ -196,7 +214,12 @@ export class MachineWorkReportService {
     allocation: AllocationRow,
     opKey: string,
   ): Promise<void> {
-    await this.ops.assertOperationAtDepartment(actor, companyId, allocation.machineryDepartmentId, opKey);
+    await this.ops.assertOperationAtDepartment(
+      actor,
+      companyId,
+      allocation.machineryDepartmentId,
+      opKey,
+    );
   }
 
   private async assertCanView(
@@ -211,14 +234,19 @@ export class MachineWorkReportService {
     if (emp === null) throw new ForbiddenError('NOT_AN_EMPLOYEE', 'an employee record is required');
     const [machOps, reqOps] = await Promise.all([
       this.ops.effectiveOperationsAtDepartment(companyId, emp.id, allocation.machineryDepartmentId),
-      this.ops.effectiveOperationsAtDepartment(companyId, emp.id, allocation.requestingDepartmentId),
+      this.ops.effectiveOperationsAtDepartment(
+        companyId,
+        emp.id,
+        allocation.requestingDepartmentId,
+      ),
     ]);
-    const requester = allocation.requestId !== null
-      ? await this.prisma.machineRequest.findFirst({
-          where: { id: allocation.requestId, companyId },
-          select: { requesterPrincipalId: true },
-        })
-      : null;
+    const requester =
+      allocation.requestId !== null
+        ? await this.prisma.machineRequest.findFirst({
+            where: { id: allocation.requestId, companyId },
+            select: { requesterPrincipalId: true },
+          })
+        : null;
     const isRequester = requester?.requesterPrincipalId === actor.actorId;
     let authorized =
       isRequester ||
@@ -280,7 +308,15 @@ export class MachineWorkReportService {
     if (site === null) throw new MachineryEntityNotFoundError('SITE');
     const docs = await tx.document.findMany({
       where: { companyId, id: { in: ids } },
-      select: { id: true, status: true, scopeType: true, headOfficeId: true, projectId: true, siteId: true, contentType: true },
+      select: {
+        id: true,
+        status: true,
+        scopeType: true,
+        headOfficeId: true,
+        projectId: true,
+        siteId: true,
+        contentType: true,
+      },
     });
     const byId = new Map(docs.map((d) => [d.id, d]));
     const problems: string[] = [];
@@ -309,7 +345,8 @@ export class MachineWorkReportService {
         (d.scopeType === 'SITE' && d.siteId === site.id) ||
         (d.scopeType === 'PROJECT' && d.projectId === site.projectId) ||
         (d.scopeType === 'HEAD_OFFICE' && d.headOfficeId === site.project.headOfficeId);
-      if (!covers) problems.push(`${entry.documentId}: document scope does not cover the allocation site`);
+      if (!covers)
+        problems.push(`${entry.documentId}: document scope does not cover the allocation site`);
     }
     if (problems.length > 0) fail(field, problems.join('; '));
   }
@@ -330,7 +367,14 @@ export class MachineWorkReportService {
     if (site === null) throw new MachineryEntityNotFoundError('SITE');
     const docs = await tx.document.findMany({
       where: { companyId, id: { in: documentIds } },
-      select: { id: true, status: true, scopeType: true, headOfficeId: true, projectId: true, siteId: true },
+      select: {
+        id: true,
+        status: true,
+        scopeType: true,
+        headOfficeId: true,
+        projectId: true,
+        siteId: true,
+      },
     });
     const byId = new Map(docs.map((d) => [d.id, d]));
     const problems: string[] = [];
@@ -359,7 +403,10 @@ export class MachineWorkReportService {
   // additionally enforces the pinned policy minimums.
   // ------------------------------------------------------------------
 
-  private validatePayloadSemantics(kind: 'PRE_WORK' | 'COMPLETION', payload: ObservationPayload): void {
+  private validatePayloadSemantics(
+    kind: 'PRE_WORK' | 'COMPLETION',
+    payload: ObservationPayload,
+  ): void {
     if (payload.gpsLat !== undefined && (payload.gpsLat < -90 || payload.gpsLat > 90)) {
       fail('gpsLat', 'must be between -90 and 90');
     }
@@ -382,16 +429,27 @@ export class MachineWorkReportService {
         if (!/^\d+(\.\d+)?$/.test(value)) fail(field, 'must be a non-negative decimal string');
       }
     }
-    if (payload.hourMeterReading !== undefined && payload.hourMeterReading !== null && payload.hourMeterUnit === undefined) {
+    if (
+      payload.hourMeterReading !== undefined &&
+      payload.hourMeterReading !== null &&
+      payload.hourMeterUnit === undefined
+    ) {
       fail('hourMeterUnit', 'a unit is required with the reading');
     }
-    if (payload.odometerReading !== undefined && payload.odometerReading !== null && payload.odometerUnit === undefined) {
+    if (
+      payload.odometerReading !== undefined &&
+      payload.odometerReading !== null &&
+      payload.odometerUnit === undefined
+    ) {
       fail('odometerUnit', 'a unit is required with the reading');
     }
     if (payload.fuelObservation !== undefined && payload.fuelObservation !== null) {
       const f = payload.fuelObservation;
       if (typeof f.method !== 'string' || !(FUEL_METHODS as readonly string[]).includes(f.method)) {
-        fail('fuelObservation.method', `must be one of ${FUEL_METHODS.join('|')} — unknown is not zero and a visual estimate is never litres`);
+        fail(
+          'fuelObservation.method',
+          `must be one of ${FUEL_METHODS.join('|')} — unknown is not zero and a visual estimate is never litres`,
+        );
       }
       if (f.level !== undefined && (typeof f.level !== 'number' || f.level < 0)) {
         fail('fuelObservation.level', 'must be a non-negative number in the declared unit');
@@ -401,26 +459,41 @@ export class MachineWorkReportService {
       }
     }
     if (kind === 'PRE_WORK') {
-      if (payload.completionState !== undefined) fail('completionState', 'belongs to completion reports only');
-      if (payload.workDescription !== undefined) fail('workDescription', 'belongs to completion reports only');
+      if (payload.completionState !== undefined)
+        fail('completionState', 'belongs to completion reports only');
+      if (payload.workDescription !== undefined)
+        fail('workDescription', 'belongs to completion reports only');
     }
-    if (kind === 'COMPLETION' && payload.completionState !== undefined && payload.completionState === 'NO_WORK') {
+    if (
+      kind === 'COMPLETION' &&
+      payload.completionState !== undefined &&
+      payload.completionState === 'NO_WORK'
+    ) {
       if (payload.remarks === undefined || payload.remarks.trim().length < 10) {
-        fail('remarks', 'a no-work return requires documented remarks of at least 10 characters explaining why no work was performed');
+        fail(
+          'remarks',
+          'a no-work return requires documented remarks of at least 10 characters explaining why no work was performed',
+        );
       }
     }
     if (payload.completedQuantity !== undefined && payload.completedQuantity !== null) {
       if (!/^\d+(\.\d+)?$/.test(payload.completedQuantity)) {
         fail('completedQuantity', 'must be a non-negative decimal string');
       }
-      if (payload.completedQuantityUnit === undefined || payload.completedQuantityUnit.trim().length === 0) {
+      if (
+        payload.completedQuantityUnit === undefined ||
+        payload.completedQuantityUnit.trim().length === 0
+      ) {
         fail('completedQuantityUnit', 'a unit is required with the quantity');
       }
     }
     if (payload.damageObservations !== undefined && payload.damageObservations !== null) {
       for (const d of payload.damageObservations) {
         if (d.description.trim().length < 10) {
-          fail('damageObservations', 'each damage observation requires a description of at least 10 characters');
+          fail(
+            'damageObservations',
+            'each damage observation requires a description of at least 10 characters',
+          );
         }
       }
     }
@@ -447,17 +520,29 @@ export class MachineWorkReportService {
     const a0 = await this.loadAllocation(companyId, allocationId);
     await this.assertMachineryDeptOp(actor, companyId, a0, OP_WORK_REPORT_DRAFT);
     if (!a0.workReportRequired) {
-      throw new AppError(409, 'WORK_REPORT_NOT_REQUIRED', 'this allocation has no pinned work-evidence policy — reports are not enabled for it');
+      throw new AppError(
+        409,
+        'WORK_REPORT_NOT_REQUIRED',
+        'this allocation has no pinned work-evidence policy — reports are not enabled for it',
+      );
     }
     this.validatePayloadSemantics(kind, payload);
     if (kind === 'PRE_WORK' && a0.status !== 'RESERVED' && a0.status !== 'HANDED_OVER') {
-      throw new AppError(409, 'PRE_WORK_DRAFT_TOO_LATE', 'pre-work evidence must be drafted before work starts');
+      throw new AppError(
+        409,
+        'PRE_WORK_DRAFT_TOO_LATE',
+        'pre-work evidence must be drafted before work starts',
+      );
     }
     // Same handover-truth rule as submission — drafting completion
     // evidence stays possible after physical return confirmation (either
     // ordering is legitimate).
     if (kind === 'COMPLETION' && a0.handoverAt === null) {
-      throw new AppError(409, 'COMPLETION_DRAFT_TOO_EARLY', 'completion evidence requires the machine to have been handed over');
+      throw new AppError(
+        409,
+        'COMPLETION_DRAFT_TOO_EARLY',
+        'completion evidence requires the machine to have been handed over',
+      );
     }
     return this.tx(async (tx) => {
       await this.lockMachine(tx, companyId, a0.machineId);
@@ -474,7 +559,11 @@ export class MachineWorkReportService {
             select: { completionReviewStatus: true },
           });
           if (reviewState?.completionReviewStatus !== 'RETURNED') {
-            throw new AppError(409, 'REPORT_ALREADY_SUBMITTED', 'the report is submitted — corrections require a review return first');
+            throw new AppError(
+              409,
+              'REPORT_ALREADY_SUBMITTED',
+              'the report is submitted — corrections require a review return first',
+            );
           }
         }
       }
@@ -482,8 +571,10 @@ export class MachineWorkReportService {
       // the actor cannot use must fail early, not at submission.
       const sitePhotos = payload.sitePhotos ?? [];
       const conditionPhotos = payload.conditionPhotos ?? [];
-      if (sitePhotos.length > 0) await this.validatePhotoDocs(tx, companyId, a0.siteId, sitePhotos, 'sitePhotos');
-      if (conditionPhotos.length > 0) await this.validatePhotoDocs(tx, companyId, a0.siteId, conditionPhotos, 'conditionPhotos');
+      if (sitePhotos.length > 0)
+        await this.validatePhotoDocs(tx, companyId, a0.siteId, sitePhotos, 'sitePhotos');
+      if (conditionPhotos.length > 0)
+        await this.validatePhotoDocs(tx, companyId, a0.siteId, conditionPhotos, 'conditionPhotos');
       if (payload.supportingDocumentIds !== undefined && payload.supportingDocumentIds.length > 0) {
         await this.validateSupportingDocs(tx, companyId, a0.siteId, payload.supportingDocumentIds);
       }
@@ -538,11 +629,19 @@ export class MachineWorkReportService {
     const a0 = await this.loadAllocation(companyId, allocationId);
     await this.assertMachineryDeptOp(actor, companyId, a0, OP_WORK_REPORT_SUBMIT);
     if (!a0.workReportRequired) {
-      throw new AppError(409, 'WORK_REPORT_NOT_REQUIRED', 'this allocation has no pinned work-evidence policy — reports are not enabled for it');
+      throw new AppError(
+        409,
+        'WORK_REPORT_NOT_REQUIRED',
+        'this allocation has no pinned work-evidence policy — reports are not enabled for it',
+      );
     }
     this.validatePayloadSemantics(kind, input);
     if (kind === 'PRE_WORK' && a0.status !== 'RESERVED' && a0.status !== 'HANDED_OVER') {
-      throw new AppError(409, 'PRE_WORK_TOO_LATE', 'pre-work evidence must be submitted before work starts');
+      throw new AppError(
+        409,
+        'PRE_WORK_TOO_LATE',
+        'pre-work evidence must be submitted before work starts',
+      );
     }
     // Completion evidence keys on the physical handover truth, not the
     // allocation status — reports and return confirmation may legitimately
@@ -551,7 +650,11 @@ export class MachineWorkReportService {
     // The review-lifecycle guard inside the transaction is the final word
     // on whether further submissions are accepted at all.
     if (kind === 'COMPLETION' && a0.handoverAt === null) {
-      throw new AppError(409, 'COMPLETION_TOO_EARLY', 'completion evidence requires the machine to have been handed over');
+      throw new AppError(
+        409,
+        'COMPLETION_TOO_EARLY',
+        'completion evidence requires the machine to have been handed over',
+      );
     }
     try {
       return await this.tx(async (tx) => {
@@ -560,17 +663,34 @@ export class MachineWorkReportService {
         // carrying this exact command key — recognized even after later
         // submissions appended newer revisions (M4 receipt semantics).
         const priorKey = `wreport-submit:${kind}:${input.idempotencyKey}`;
-        const fingerprint = contentHashOf({ action: priorKey, input: stripTransport(input as unknown as Record<string, unknown>) });
+        const fingerprint = contentHashOf({
+          action: priorKey,
+          input: stripTransport(input as unknown as Record<string, unknown>),
+        });
         const priorEvents = await tx.machineAllocationEvent.findMany({
-          where: { companyId, allocationId, action: kind === 'PRE_WORK' ? 'PRE_WORK_REPORT_SUBMITTED' : 'COMPLETION_REPORT_SUBMITTED' },
+          where: {
+            companyId,
+            allocationId,
+            action:
+              kind === 'PRE_WORK' ? 'PRE_WORK_REPORT_SUBMITTED' : 'COMPLETION_REPORT_SUBMITTED',
+          },
           select: { payloadJson: true },
           take: 50,
         });
         for (const evt of priorEvents) {
-          const p = evt.payloadJson as { commandKey?: string; commandFingerprint?: string; revision?: number; reportId?: string } | null;
+          const p = evt.payloadJson as {
+            commandKey?: string;
+            commandFingerprint?: string;
+            revision?: number;
+            reportId?: string;
+          } | null;
           if (p?.commandKey !== priorKey) continue;
           if (p.commandFingerprint !== fingerprint) {
-            throw new AppError(409, 'MACHINERY_IDEMPOTENCY_CONFLICT', 'idempotency key was already used with a different payload');
+            throw new AppError(
+              409,
+              'MACHINERY_IDEMPOTENCY_CONFLICT',
+              'idempotency key was already used with a different payload',
+            );
           }
           return { reportId: p.reportId, revision: p.revision, contentHash: null, replayed: true };
         }
@@ -580,11 +700,26 @@ export class MachineWorkReportService {
         const conditionPhotos = input.conditionPhotos ?? [];
         await this.validatePhotoDocs(tx, companyId, a0.siteId, sitePhotos, 'sitePhotos');
         await this.validatePhotoDocs(tx, companyId, a0.siteId, conditionPhotos, 'conditionPhotos');
-        if (input.hourMeterPhotoDocumentId !== undefined && input.hourMeterPhotoDocumentId !== null) {
-          await this.validatePhotoDocs(tx, companyId, a0.siteId, [{ documentId: input.hourMeterPhotoDocumentId }], 'hourMeterPhotoDocumentId');
+        if (
+          input.hourMeterPhotoDocumentId !== undefined &&
+          input.hourMeterPhotoDocumentId !== null
+        ) {
+          await this.validatePhotoDocs(
+            tx,
+            companyId,
+            a0.siteId,
+            [{ documentId: input.hourMeterPhotoDocumentId }],
+            'hourMeterPhotoDocumentId',
+          );
         }
         if (input.odometerPhotoDocumentId !== undefined && input.odometerPhotoDocumentId !== null) {
-          await this.validatePhotoDocs(tx, companyId, a0.siteId, [{ documentId: input.odometerPhotoDocumentId }], 'odometerPhotoDocumentId');
+          await this.validatePhotoDocs(
+            tx,
+            companyId,
+            a0.siteId,
+            [{ documentId: input.odometerPhotoDocumentId }],
+            'odometerPhotoDocumentId',
+          );
         }
         if (input.supportingDocumentIds !== undefined && input.supportingDocumentIds.length > 0) {
           await this.validateSupportingDocs(tx, companyId, a0.siteId, input.supportingDocumentIds);
@@ -593,7 +728,11 @@ export class MachineWorkReportService {
         // --- pinned-policy minimums ------------------------------------
         const policy = a0.evidencePolicyPinnedJson as PinnedEvidencePolicy | null;
         if (policy === null) {
-          throw new AppError(409, 'EVIDENCE_POLICY_MISSING', 'the allocation has no pinned evidence policy — fail closed');
+          throw new AppError(
+            409,
+            'EVIDENCE_POLICY_MISSING',
+            'the allocation has no pinned evidence policy — fail closed',
+          );
         }
         const section = kind === 'PRE_WORK' ? policy.preWork : policy.completion;
         const problems = validateSubmissionAgainstPolicy(
@@ -635,7 +774,10 @@ export class MachineWorkReportService {
             where: { companyId, id: { in: [...contributorIds] }, status: 'ACTIVE' },
           });
           if (active !== contributorIds.size) {
-            fail('contributorEmployeeIds', 'every contributor must be an active employee of the company');
+            fail(
+              'contributorEmployeeIds',
+              'every contributor must be an active employee of the company',
+            );
           }
         }
 
@@ -674,7 +816,12 @@ export class MachineWorkReportService {
           supportingDocumentIds: input.supportingDocumentIds ?? [],
           contributorEmployeeIds: [...contributorIds].sort(),
         };
-        const hash = contentHashOf({ kind, allocationId, revision: nextRevision, ...revisionContent });
+        const hash = contentHashOf({
+          kind,
+          allocationId,
+          revision: nextRevision,
+          ...revisionContent,
+        });
         if (report === null) {
           await tx.machineAllocationWorkReport.create({
             data: {
@@ -743,6 +890,17 @@ export class MachineWorkReportService {
           },
         });
 
+        // Hour-meter evidence inside a computed fuel-consumption window
+        // changes the hours input — durable recompute intent, same tx.
+        if (input.hourMeterReading !== undefined && input.hourMeterReading !== null) {
+          await enqueueFuelRecompute(
+            tx,
+            companyId,
+            a0.machineId,
+            input.observedAt !== undefined ? new Date(input.observedAt) : now,
+          );
+        }
+
         // --- damage → defect/hold atomically -----------------------------
         const damageIds: string[] = [];
         let protectiveHoldCreated = false;
@@ -752,7 +910,14 @@ export class MachineWorkReportService {
             select: { id: true, code: true, siteId: true, projectId: true, departmentId: true },
           });
           for (const damage of input.damageObservations) {
-            const result = await this.recordReportDamage(tx, actor, companyId, machine, damage, emp.id);
+            const result = await this.recordReportDamage(
+              tx,
+              actor,
+              companyId,
+              machine,
+              damage,
+              emp.id,
+            );
             damageIds.push(result.id);
             protectiveHoldCreated = protectiveHoldCreated || result.holdCreated;
           }
@@ -769,12 +934,17 @@ export class MachineWorkReportService {
             data: { completionReviewStatus: 'PENDING_REVIEW', version: { increment: 1 } },
           });
           if (updated.count === 0) {
-            throw new AppError(409, 'REVIEW_ALREADY_CLOSED', 'the completion review is already closed — further submissions are not accepted');
+            throw new AppError(
+              409,
+              'REVIEW_ALREADY_CLOSED',
+              'the completion review is already closed — further submissions are not accepted',
+            );
           }
         }
 
         // --- event + audit + notification --------------------------------
-        const action = kind === 'PRE_WORK' ? 'PRE_WORK_REPORT_SUBMITTED' : 'COMPLETION_REPORT_SUBMITTED';
+        const action =
+          kind === 'PRE_WORK' ? 'PRE_WORK_REPORT_SUBMITTED' : 'COMPLETION_REPORT_SUBMITTED';
         await tx.machineAllocationEvent.create({
           data: {
             companyId,
@@ -803,12 +973,20 @@ export class MachineWorkReportService {
             entityType: 'MACHINE_WORK_REPORT',
             entityId: reportId,
             statusAfter: 'SUBMITTED',
-            metadata: { allocationId, allocationCode: a0.code, revision: nextRevision, contentHash: hash },
+            metadata: {
+              allocationId,
+              allocationCode: a0.code,
+              revision: nextRevision,
+              contentHash: hash,
+            },
           }) as never,
         });
         await this.emitOutbox(tx, {
           companyId,
-          eventType: kind === 'PRE_WORK' ? 'MACHINE_PRE_WORK_REPORT_SUBMITTED' : 'MACHINE_COMPLETION_REPORT_SUBMITTED',
+          eventType:
+            kind === 'PRE_WORK'
+              ? 'MACHINE_PRE_WORK_REPORT_SUBMITTED'
+              : 'MACHINE_COMPLETION_REPORT_SUBMITTED',
           aggregateType: 'MACHINE_ALLOCATION',
           aggregateId: allocationId,
           eventKey: `malloc:${allocationId}:${kind.toLowerCase()}-submit:${nextRevision}`,
@@ -822,7 +1000,13 @@ export class MachineWorkReportService {
             appPath: `/machinery-allocations/${allocationId}`,
           },
         });
-        return { reportId, revision: nextRevision, contentHash: hash, protectiveHoldCreated, replayed: false };
+        return {
+          reportId,
+          revision: nextRevision,
+          contentHash: hash,
+          protectiveHoldCreated,
+          replayed: false,
+        };
       });
     } catch (e) {
       if (e instanceof AppError) throw e;
@@ -855,12 +1039,14 @@ export class MachineWorkReportService {
         where: { companyId, reportId: preWorkReport.id, revision: preWorkReport.currentRevision },
         select: { hourMeterReading: true, odometerReading: true },
       });
-      hourBaseline = preRevision?.hourMeterReading === null || preRevision?.hourMeterReading === undefined
-        ? null
-        : Number(preRevision.hourMeterReading);
-      odoBaseline = preRevision?.odometerReading === null || preRevision?.odometerReading === undefined
-        ? null
-        : Number(preRevision.odometerReading);
+      hourBaseline =
+        preRevision?.hourMeterReading === null || preRevision?.hourMeterReading === undefined
+          ? null
+          : Number(preRevision.hourMeterReading);
+      odoBaseline =
+        preRevision?.odometerReading === null || preRevision?.odometerReading === undefined
+          ? null
+          : Number(preRevision.odometerReading);
     }
     if (hourBaseline === null || odoBaseline === null) {
       const machine = await tx.machine.findFirstOrThrow({
@@ -880,13 +1066,19 @@ export class MachineWorkReportService {
         label: 'hourMeterReading' as const,
         meterType: 'HOUR_METER' as const,
         baseline: hourBaseline,
-        reading: input.hourMeterReading !== undefined && input.hourMeterReading !== null ? Number(input.hourMeterReading) : null,
+        reading:
+          input.hourMeterReading !== undefined && input.hourMeterReading !== null
+            ? Number(input.hourMeterReading)
+            : null,
       },
       {
         label: 'odometerReading' as const,
         meterType: 'ODOMETER' as const,
         baseline: odoBaseline,
-        reading: input.odometerReading !== undefined && input.odometerReading !== null ? Number(input.odometerReading) : null,
+        reading:
+          input.odometerReading !== undefined && input.odometerReading !== null
+            ? Number(input.odometerReading)
+            : null,
       },
     ]) {
       if (spec.reading === null || spec.baseline === null) continue;
@@ -994,7 +1186,12 @@ export class MachineWorkReportService {
             entityType: 'MACHINE_SAFETY_HOLD',
             entityId: hold.id,
             statusAfter: 'ACTIVE',
-            metadata: { machineId: machine.id, findingKey, source: 'AUTOMATIC_CRITICAL_FINDING', provisional: true },
+            metadata: {
+              machineId: machine.id,
+              findingKey,
+              source: 'AUTOMATIC_CRITICAL_FINDING',
+              provisional: true,
+            },
           }) as never,
         });
       } catch (e) {
@@ -1023,8 +1220,14 @@ export class MachineWorkReportService {
     const report = await this.prisma.machineAllocationWorkReport.findFirst({
       where: { companyId, allocationId, kind },
       select: {
-        id: true, status: true, currentRevision: true, draftJson: true,
-        pinnedPolicyJson: true, submittedByEmployeeId: true, createdAt: true, updatedAt: true,
+        id: true,
+        status: true,
+        currentRevision: true,
+        draftJson: true,
+        pinnedPolicyJson: true,
+        submittedByEmployeeId: true,
+        createdAt: true,
+        updatedAt: true,
       },
     });
     if (report === null) return { report: null };
@@ -1032,18 +1235,36 @@ export class MachineWorkReportService {
       where: { companyId, reportId: report.id },
       orderBy: { revision: 'asc' },
       select: {
-        revision: true, contentHash: true, observedAt: true, serverRecordedAt: true,
-        submittedByEmployeeId: true, contributorEmployeeIds: true,
-        workLocationText: true, gpsLat: true, gpsLng: true,
-        sitePhotosJson: true, conditionPhotosJson: true,
-        hourMeterReading: true, hourMeterUnit: true, hourMeterPhotoDocumentId: true,
-        odometerReading: true, odometerUnit: true, odometerPhotoDocumentId: true,
-        engineOilObservationJson: true, hydraulicOilObservationJson: true,
-        coolantObservationJson: true, fuelObservationJson: true,
-        damageObservationsJson: true, workDescription: true,
-        completedQuantity: true, completedQuantityUnit: true,
-        completionState: true, issuesJson: true, remarks: true,
-        supportingDocumentIds: true, createdAt: true,
+        revision: true,
+        contentHash: true,
+        observedAt: true,
+        serverRecordedAt: true,
+        submittedByEmployeeId: true,
+        contributorEmployeeIds: true,
+        workLocationText: true,
+        gpsLat: true,
+        gpsLng: true,
+        sitePhotosJson: true,
+        conditionPhotosJson: true,
+        hourMeterReading: true,
+        hourMeterUnit: true,
+        hourMeterPhotoDocumentId: true,
+        odometerReading: true,
+        odometerUnit: true,
+        odometerPhotoDocumentId: true,
+        engineOilObservationJson: true,
+        hydraulicOilObservationJson: true,
+        coolantObservationJson: true,
+        fuelObservationJson: true,
+        damageObservationsJson: true,
+        workDescription: true,
+        completedQuantity: true,
+        completedQuantityUnit: true,
+        completionState: true,
+        issuesJson: true,
+        remarks: true,
+        supportingDocumentIds: true,
+        createdAt: true,
       },
     });
     return {
@@ -1065,18 +1286,36 @@ export class MachineWorkReportService {
   }
 
   private revisionSummary(r: {
-    revision: number; contentHash: string; observedAt: Date | null; serverRecordedAt: Date;
-    submittedByEmployeeId: string; contributorEmployeeIds: string[];
-    workLocationText: string | null; gpsLat: unknown; gpsLng: unknown;
-    sitePhotosJson: unknown; conditionPhotosJson: unknown;
-    hourMeterReading: unknown; hourMeterUnit: string | null; hourMeterPhotoDocumentId: string | null;
-    odometerReading: unknown; odometerUnit: string | null; odometerPhotoDocumentId: string | null;
-    engineOilObservationJson: unknown; hydraulicOilObservationJson: unknown;
-    coolantObservationJson: unknown; fuelObservationJson: unknown;
-    damageObservationsJson: unknown; workDescription: string | null;
-    completedQuantity: unknown; completedQuantityUnit: string | null;
-    completionState: string | null; issuesJson: unknown; remarks: string | null;
-    supportingDocumentIds: string[]; createdAt: Date;
+    revision: number;
+    contentHash: string;
+    observedAt: Date | null;
+    serverRecordedAt: Date;
+    submittedByEmployeeId: string;
+    contributorEmployeeIds: string[];
+    workLocationText: string | null;
+    gpsLat: unknown;
+    gpsLng: unknown;
+    sitePhotosJson: unknown;
+    conditionPhotosJson: unknown;
+    hourMeterReading: unknown;
+    hourMeterUnit: string | null;
+    hourMeterPhotoDocumentId: string | null;
+    odometerReading: unknown;
+    odometerUnit: string | null;
+    odometerPhotoDocumentId: string | null;
+    engineOilObservationJson: unknown;
+    hydraulicOilObservationJson: unknown;
+    coolantObservationJson: unknown;
+    fuelObservationJson: unknown;
+    damageObservationsJson: unknown;
+    workDescription: string | null;
+    completedQuantity: unknown;
+    completedQuantityUnit: string | null;
+    completionState: string | null;
+    issuesJson: unknown;
+    remarks: string | null;
+    supportingDocumentIds: string[];
+    createdAt: Date;
   }) {
     return {
       revision: r.revision,
@@ -1090,10 +1329,16 @@ export class MachineWorkReportService {
       gpsLng: r.gpsLng === null ? null : Number(r.gpsLng),
       sitePhotos: r.sitePhotosJson,
       conditionPhotos: r.conditionPhotosJson,
-      hourMeterReading: r.hourMeterReading === null ? null : (r.hourMeterReading as { toString(): string }).toString(),
+      hourMeterReading:
+        r.hourMeterReading === null
+          ? null
+          : (r.hourMeterReading as { toString(): string }).toString(),
       hourMeterUnit: r.hourMeterUnit,
       hourMeterPhotoDocumentId: r.hourMeterPhotoDocumentId,
-      odometerReading: r.odometerReading === null ? null : (r.odometerReading as { toString(): string }).toString(),
+      odometerReading:
+        r.odometerReading === null
+          ? null
+          : (r.odometerReading as { toString(): string }).toString(),
       odometerUnit: r.odometerUnit,
       odometerPhotoDocumentId: r.odometerPhotoDocumentId,
       engineOilObservation: r.engineOilObservationJson,
@@ -1102,7 +1347,10 @@ export class MachineWorkReportService {
       fuelObservation: r.fuelObservationJson,
       damageObservations: r.damageObservationsJson,
       workDescription: r.workDescription,
-      completedQuantity: r.completedQuantity === null ? null : (r.completedQuantity as { toString(): string }).toString(),
+      completedQuantity:
+        r.completedQuantity === null
+          ? null
+          : (r.completedQuantity as { toString(): string }).toString(),
       completedQuantityUnit: r.completedQuantityUnit,
       completionState: r.completionState,
       issues: r.issuesJson,
@@ -1118,7 +1366,11 @@ export class MachineWorkReportService {
 
   /** True when a SUBMITTED pre-work report exists for the allocation.
    *  Called inside the /start transaction under the machine lock. */
-  async hasSubmittedPreWorkReport(tx: Tx, companyId: string, allocationId: string): Promise<boolean> {
+  async hasSubmittedPreWorkReport(
+    tx: Tx,
+    companyId: string,
+    allocationId: string,
+  ): Promise<boolean> {
     const row = await tx.machineAllocationWorkReport.findFirst({
       where: { companyId, allocationId, kind: 'PRE_WORK', status: 'SUBMITTED' },
       select: { id: true },
@@ -1151,7 +1403,11 @@ export class MachineWorkReportService {
     for (const m of members) {
       if (m.employee.status !== 'ACTIVE' || m.employee.principalId === null) continue;
       if (m.employee.principalId === actorId) continue;
-      const ops = await this.ops.effectiveOperationsAtDepartment(companyId, m.employee.id, a0.machineryDepartmentId);
+      const ops = await this.ops.effectiveOperationsAtDepartment(
+        companyId,
+        m.employee.id,
+        a0.machineryDepartmentId,
+      );
       if (ops.includes(OP_WORK_REPORT_VIEW)) out.push(m.employee.principalId);
     }
     if (kind === 'COMPLETION' && a0.requestId !== null) {
@@ -1243,14 +1499,24 @@ export class MachineWorkReportService {
       select: { id: true, departmentId: true },
     });
     if (machine === null) throw new MachineryEntityNotFoundError('MACHINE');
-    await this.ops.assertOperationAtDepartment(actor, companyId, machine.departmentId, 'MACHINERY_METER_CORRECTION_REQUEST');
+    await this.ops.assertOperationAtDepartment(
+      actor,
+      companyId,
+      machine.departmentId,
+      'MACHINERY_METER_CORRECTION_REQUEST',
+    );
     return this.tx(async (tx) => {
       if (input.evidenceDocumentIds !== undefined && input.evidenceDocumentIds.length > 0) {
         const machineRow = await tx.machine.findFirstOrThrow({
           where: { id: machineId, companyId },
           select: { siteId: true },
         });
-        await this.validateSupportingDocs(tx, companyId, machineRow.siteId, input.evidenceDocumentIds);
+        await this.validateSupportingDocs(
+          tx,
+          companyId,
+          machineRow.siteId,
+          input.evidenceDocumentIds,
+        );
       }
       const id = randomUUID();
       const now = new Date();
@@ -1275,7 +1541,11 @@ export class MachineWorkReportService {
           entityType: 'MACHINE_METER_RESET_EXCEPTION',
           entityId: id,
           statusAfter: 'PENDING',
-          metadata: { machineId, meterType: input.meterType, newBaselineReading: input.newBaselineReading },
+          metadata: {
+            machineId,
+            meterType: input.meterType,
+            newBaselineReading: input.newBaselineReading,
+          },
         }) as never,
       });
       return { exceptionId: id, status: 'PENDING' };
@@ -1289,23 +1559,48 @@ export class MachineWorkReportService {
     input: { decision: 'APPROVED' | 'REJECTED'; notes: string },
   ) {
     await this.requireEmployee(actor, companyId);
-    if (input.notes.trim().length < 5) fail('notes', 'decision notes of at least 5 characters are required');
+    if (input.notes.trim().length < 5)
+      fail('notes', 'decision notes of at least 5 characters are required');
     return this.tx(async (tx) => {
       const existing = await tx.machineMeterResetException.findFirst({
         where: { id: exceptionId, companyId },
         select: { id: true, machineId: true, status: true, proposedByPrincipalId: true },
       });
-      if (existing === null) throw new MachineryEntityNotFoundError('MACHINE_METER_RESET_EXCEPTION');
+      if (existing === null)
+        throw new MachineryEntityNotFoundError('MACHINE_METER_RESET_EXCEPTION');
       const machine = await tx.machine.findFirstOrThrow({
         where: { id: existing.machineId, companyId },
-        select: { departmentId: true },
+        select: { departmentId: true, siteId: true, projectId: true },
       });
-      await this.ops.assertOperationAtDepartment(actor, companyId, machine.departmentId, 'MACHINERY_METER_CORRECTION_APPROVE');
+      await this.ops.assertOperationAtDepartment(
+        actor,
+        companyId,
+        machine.departmentId,
+        'MACHINERY_METER_CORRECTION_APPROVE',
+      );
+      let meterSelfGrant: import('../policy/self-approval-service.js').SelfApprovalGrant | null =
+        null;
       if (existing.proposedByPrincipalId === actor.actorId) {
-        throw new ForbiddenError('SELF_DECISION_DENIED', 'the proposer cannot decide their own meter reset exception');
+        const err = new ForbiddenError(
+          'SELF_DECISION_DENIED',
+          'the proposer cannot decide their own meter reset exception',
+        );
+        if (this.selfApproval === undefined) throw err;
+        meterSelfGrant = await this.selfApproval.enforceSelfApproval(
+          tx,
+          actor,
+          companyId,
+          'MACHINERY_BOOKING',
+          { projectId: machine.projectId, siteId: machine.siteId },
+          err,
+        );
       }
       if (existing.status !== 'PENDING') {
-        throw new AppError(409, 'METER_RESET_ALREADY_DECIDED', `the exception is already ${existing.status}`);
+        throw new AppError(
+          409,
+          'METER_RESET_ALREADY_DECIDED',
+          `the exception is already ${existing.status}`,
+        );
       }
       const now = new Date();
       const updated = await tx.machineMeterResetException.updateMany({
@@ -1318,7 +1613,16 @@ export class MachineWorkReportService {
         },
       });
       if (updated.count === 0) {
-        throw new AppError(409, 'METER_RESET_ALREADY_DECIDED', 'the exception was decided concurrently');
+        throw new AppError(
+          409,
+          'METER_RESET_ALREADY_DECIDED',
+          'the exception was decided concurrently',
+        );
+      }
+      if (input.decision === 'APPROVED') {
+        // An approved reset splits every consumption window containing the
+        // decision time — durable recompute intent, same tx as the decision.
+        await enqueueFuelRecompute(tx, companyId, existing.machineId, now);
       }
       await tx.auditLog.create({
         data: auditEntry(actor, {
@@ -1328,7 +1632,13 @@ export class MachineWorkReportService {
           entityId: exceptionId,
           statusBefore: 'PENDING',
           statusAfter: input.decision,
-          metadata: { machineId: existing.machineId, notes: input.notes.trim() },
+          metadata: {
+            machineId: existing.machineId,
+            notes: input.notes.trim(),
+            ...(meterSelfGrant !== null && this.selfApproval !== undefined
+              ? this.selfApproval.auditEnrichment(meterSelfGrant, existing.proposedByPrincipalId)
+              : {}),
+          },
         }) as never,
       });
       return { exceptionId, status: input.decision, decidedAt: now.toISOString() };

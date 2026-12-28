@@ -164,7 +164,18 @@ export class MachineInspectionService {
     private readonly authorizer: InspectionAuthorizer,
     private readonly assertOperation: InspectionOpAssert,
     private readonly effectiveOps: EffectiveOpsResolver,
+    /** Company self-approval policy — absent means self-review is always
+     *  denied (fail-closed, identical to an all-off policy). */
+    private readonly selfApproval?: import('../../policy/self-approval-service.js').SelfApprovalPolicyService,
   ) {}
+
+  private sapMeta(
+    grant: import('../../policy/self-approval-service.js').SelfApprovalGrant | null,
+    creatorPrincipalId: string | null,
+  ): Record<string, Prisma.InputJsonValue> {
+    if (grant === null || this.selfApproval === undefined) return {};
+    return this.selfApproval.auditEnrichment(grant, creatorPrincipalId);
+  }
 
   // ------------------------------------------------------------------
   // Authorization helpers — the independent layers: API permission at the
@@ -2187,20 +2198,28 @@ export class MachineInspectionService {
           throw new MachineryEntityNotFoundError('MACHINE_HEALTH_REPORT_REVISION');
 
         // Self/contribution prohibition — reviewer must be none of: submitter,
-        // lead inspector of record, any contributing answer author.
+        // lead inspector of record, any contributing answer author — unless
+        // the company self-approval policy authorizes this actor, live.
         const reviewerEmployee = await this.employeeOfPrincipal(companyId, actor.actorId);
         const prohibited = new Set<string>(revision.contributorEmployeeIds);
         prohibited.add(revision.inspectorEmployeeId);
-        if (revision.submittedByPrincipalId === actor.actorId) {
-          throw new ForbiddenError(
+        let selfGrant: import('../../policy/self-approval-service.js').SelfApprovalGrant | null = null;
+        const isContributor = reviewerEmployee !== null && prohibited.has(reviewerEmployee.id);
+        if (revision.submittedByPrincipalId === actor.actorId || isContributor) {
+          const err = new ForbiddenError(
             'SELF_REVIEW_PROHIBITED',
-            'the submitter of a revision can never review it',
+            revision.submittedByPrincipalId === actor.actorId
+              ? 'the submitter of a revision can never review it'
+              : 'everyone who supplied inspection answers or contributed to the submitted findings is prohibited from reviewing that revision — not only the final lead',
           );
-        }
-        if (reviewerEmployee !== null && prohibited.has(reviewerEmployee.id)) {
-          throw new ForbiddenError(
-            'SELF_REVIEW_PROHIBITED',
-            'everyone who supplied inspection answers or contributed to the submitted findings is prohibited from reviewing that revision — not only the final lead',
+          if (this.selfApproval === undefined) throw err;
+          selfGrant = await this.selfApproval.enforceSelfApproval(
+            tx,
+            actor,
+            companyId,
+            'MACHINERY_INSPECTION',
+            { projectId: reportTx.projectId, siteId: reportTx.siteId },
+            err,
           );
         }
 
@@ -2323,6 +2342,7 @@ export class MachineInspectionService {
         await this.recordEvent(tx, companyId, task.id, `REVIEW_${input.decision}`, actor.actorId, {
           reportId,
           revision: input.revision,
+          ...this.sapMeta(selfGrant, revision.submittedByPrincipalId),
         });
         await tx.auditLog.create({
           data: auditEntry(actor, {
@@ -2332,7 +2352,11 @@ export class MachineInspectionService {
             companyId,
             statusBefore: 'SUBMITTED',
             statusAfter: reportStatus,
-            metadata: { revision: input.revision, contentHash: revision.contentHash },
+            metadata: {
+              revision: input.revision,
+              contentHash: revision.contentHash,
+              ...this.sapMeta(selfGrant, revision.submittedByPrincipalId),
+            },
           }) as never,
         });
 

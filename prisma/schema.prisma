@@ -234,6 +234,27 @@ model Company {
   machineMeterResetExceptions           MachineMeterResetException[]
   machineAllocationAdjustments          MachineAllocationAdjustment[]
   machineBookingSettings                MachineBookingSettings?
+  selfApprovalPolicyStates              CompanySelfApprovalPolicyState[]
+  selfApprovalPolicyVersions            CompanySelfApprovalPolicyVersion[]
+  machineFuelStorages                   MachineFuelStorage[]
+  machineFuelLedgerEntries              MachineFuelLedgerEntry[]
+  machineFuelReceipts                   MachineFuelReceipt[]
+  machineFuelStockCounts                MachineFuelStockCount[]
+  machineFuelAdjustments                MachineFuelAdjustment[]
+  machineFuelReversals                  MachineFuelReversal[]
+  machineFuelTransfers                  MachineFuelTransfer[]
+  machineFuelAlertEpisodes              MachineFuelAlertEpisode[]
+  companyFuelSettings                   CompanyFuelSettings?
+  machineFuelIdempotencyRecords         MachineFuelIdempotencyRecord[]
+  machineFuelRequests                   MachineFuelRequest[]
+  machineFuelIssues                     MachineFuelIssue[]
+  machineFuelFills                      MachineFuelFill[]
+  machineFuelReturns                    MachineFuelReturn[]
+  machineFuelDisputes                   MachineFuelDispute[]
+  machineFuelLevelObservations          MachineFuelLevelObservation[]
+  machineFuelConsumptionCycles          MachineFuelConsumptionCycle[]
+  machineFuelReconciliationCases        MachineFuelReconciliationCase[]
+  machineFuelRecomputeJobs              MachineFuelRecomputeJob[]
 }
 
 model HeadOffice {
@@ -818,12 +839,12 @@ model Employee {
   machines                         Machine[]
 
   // Employee code is unique within a company.
-  machineRequestsAsRequester     MachineRequest[]    @relation("RequestRequester")
-  machineRequestsAsResponsible   MachineRequest[]    @relation("RequestResponsible")
-  machineRequestsAsSupervisor    MachineRequest[]    @relation("RequestSupervisor")
-  machineAllocationsAsOperator   MachineAllocation[] @relation("AllocationOperator")
+  machineRequestsAsRequester     MachineRequest[]        @relation("RequestRequester")
+  machineRequestsAsResponsible   MachineRequest[]        @relation("RequestResponsible")
+  machineRequestsAsSupervisor    MachineRequest[]        @relation("RequestSupervisor")
+  machineAllocationsAsOperator   MachineAllocation[]     @relation("AllocationOperator")
   machineOperatorProfile         MachineOperatorProfile?
-  machineAllocationsAsHandoverTo MachineAllocation[] @relation("AllocationHandoverTo")
+  machineAllocationsAsHandoverTo MachineAllocation[]     @relation("AllocationHandoverTo")
 
   @@unique([companyId, employeeCode])
   // At most one Employee link per Principal per Company (approved decision).
@@ -5006,6 +5027,8 @@ enum SequenceEntityKey {
   MACHINE_HEALTH_REPORT
   MACHINE_REQUEST
   MACHINE_ALLOCATION
+  MACHINE_FUEL_REQUEST
+  MACHINE_FUEL_ISSUE
 }
 
 enum SequenceResetPolicy {
@@ -6869,77 +6892,77 @@ model MachineRequestEvent {
 // independent of planned times. Scheduled end never proves return: only
 // returnedAt releases custody.
 model MachineAllocation {
-  id                      String                         @id @default(uuid()) @db.Uuid
-  companyId               String                         @db.Uuid
-  code                    String                         @db.VarChar(40)
-  requestId               String?                        @db.Uuid
-  alternativeId           String?                        @db.Uuid
-  machineId               String                         @db.Uuid
-  siteId                  String                         @db.Uuid
-  projectId               String                         @db.Uuid
-  requestingDepartmentId  String                         @db.Uuid
-  machineryDepartmentId   String                         @db.Uuid
-  reservedStartAt         DateTime                       @db.Timestamptz
-  reservedEndAt           DateTime                       @db.Timestamptz
-  bufferBeforeMinutes     Int                            @default(0)
-  bufferAfterMinutes      Int                            @default(0)
-  effectiveStartAt        DateTime                       @db.Timestamptz
-  effectiveEndAt          DateTime                       @db.Timestamptz
-  operatorEmployeeId      String?                        @db.Uuid
-  operatorState           MachineAllocationOperatorState @default(NONE_REQUIRED)
-  approvedByPrincipalId   String?                        @db.Uuid
-  approvedAt              DateTime?                      @db.Timestamptz
-  handoverAt              DateTime?                      @db.Timestamptz
-  handoverByPrincipalId   String?                        @db.Uuid
-  handoverToEmployeeId    String?                        @db.Uuid
-  handoverNotes           String?                        @db.VarChar(1000)
-  workStartedAt           DateTime?                      @db.Timestamptz
-  workFinishedAt          DateTime?                      @db.Timestamptz
-  returnedAt              DateTime?                      @db.Timestamptz
-  returnedByPrincipalId   String?                        @db.Uuid
-  returnConfirmedAt       DateTime?                      @db.Timestamptz
-  actualReleaseAt         DateTime?                      @db.Timestamptz
-  extensionOfAllocationId String?                        @db.Uuid
-  requestedEndAtExtension DateTime?                      @db.Timestamptz
-  noShowAt                DateTime?                      @db.Timestamptz
-  lateReturnFlaggedAt     DateTime?                      @db.Timestamptz
-  safetyBlocked           Boolean                        @default(false)
+  id                        String                         @id @default(uuid()) @db.Uuid
+  companyId                 String                         @db.Uuid
+  code                      String                         @db.VarChar(40)
+  requestId                 String?                        @db.Uuid
+  alternativeId             String?                        @db.Uuid
+  machineId                 String                         @db.Uuid
+  siteId                    String                         @db.Uuid
+  projectId                 String                         @db.Uuid
+  requestingDepartmentId    String                         @db.Uuid
+  machineryDepartmentId     String                         @db.Uuid
+  reservedStartAt           DateTime                       @db.Timestamptz
+  reservedEndAt             DateTime                       @db.Timestamptz
+  bufferBeforeMinutes       Int                            @default(0)
+  bufferAfterMinutes        Int                            @default(0)
+  effectiveStartAt          DateTime                       @db.Timestamptz
+  effectiveEndAt            DateTime                       @db.Timestamptz
+  operatorEmployeeId        String?                        @db.Uuid
+  operatorState             MachineAllocationOperatorState @default(NONE_REQUIRED)
+  approvedByPrincipalId     String?                        @db.Uuid
+  approvedAt                DateTime?                      @db.Timestamptz
+  handoverAt                DateTime?                      @db.Timestamptz
+  handoverByPrincipalId     String?                        @db.Uuid
+  handoverToEmployeeId      String?                        @db.Uuid
+  handoverNotes             String?                        @db.VarChar(1000)
+  workStartedAt             DateTime?                      @db.Timestamptz
+  workFinishedAt            DateTime?                      @db.Timestamptz
+  returnedAt                DateTime?                      @db.Timestamptz
+  returnedByPrincipalId     String?                        @db.Uuid
+  returnConfirmedAt         DateTime?                      @db.Timestamptz
+  actualReleaseAt           DateTime?                      @db.Timestamptz
+  extensionOfAllocationId   String?                        @db.Uuid
+  requestedEndAtExtension   DateTime?                      @db.Timestamptz
+  noShowAt                  DateTime?                      @db.Timestamptz
+  lateReturnFlaggedAt       DateTime?                      @db.Timestamptz
+  safetyBlocked             Boolean                        @default(false)
   // M6 — closure track decoupled from physical custody. workReportRequired
   // is pinned at booking acceptance from the company enablement rule;
   // completionReviewStatus tracks the requester-review lifecycle. For
   // legacy allocations both stay false/NONE → M4 release semantics apply.
-  workReportRequired      Boolean                        @default(false)
-  completionReviewStatus  String                         @default("NONE") @db.VarChar(20) // NONE|PENDING_REVIEW|ACCEPTED|RETURNED|DISPUTED
-  workAcceptedAt          DateTime?                      @db.Timestamptz
-  workAcceptedByPrincipalId String?                      @db.Uuid
-  evidencePolicyPinnedJson Json?
-  status                  MachineAllocationStatus        @default(RESERVED)
-  version                 Int                            @default(0)
-  idempotencyKey          String?                        @db.VarChar(80)
-  decisionIdempotencyKey  String?                        @db.VarChar(80)
-  createdAt               DateTime                       @default(now()) @db.Timestamptz
-  updatedAt               DateTime                       @updatedAt @db.Timestamptz
+  workReportRequired        Boolean                        @default(false)
+  completionReviewStatus    String                         @default("NONE") @db.VarChar(20) // NONE|PENDING_REVIEW|ACCEPTED|RETURNED|DISPUTED
+  workAcceptedAt            DateTime?                      @db.Timestamptz
+  workAcceptedByPrincipalId String?                        @db.Uuid
+  evidencePolicyPinnedJson  Json?
+  status                    MachineAllocationStatus        @default(RESERVED)
+  version                   Int                            @default(0)
+  idempotencyKey            String?                        @db.VarChar(80)
+  decisionIdempotencyKey    String?                        @db.VarChar(80)
+  createdAt                 DateTime                       @default(now()) @db.Timestamptz
+  updatedAt                 DateTime                       @updatedAt @db.Timestamptz
 
-  company              Company                    @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  request              MachineRequest?            @relation(fields: [requestId, companyId], references: [id, companyId], onDelete: Restrict)
-  alternative          MachineRequestAlternative? @relation(fields: [alternativeId, companyId], references: [id, companyId], onDelete: Restrict)
-  machine              Machine                    @relation(fields: [machineId, companyId], references: [id, companyId], onDelete: Restrict)
-  site                 Site                       @relation(fields: [siteId, companyId], references: [id, companyId], onDelete: Restrict)
-  project              Project                    @relation(fields: [projectId, companyId], references: [id, companyId], onDelete: Restrict)
-  requestingDepartment Department                 @relation("AllocationRequestingDept", fields: [requestingDepartmentId, companyId], references: [id, companyId], onDelete: Restrict)
-  machineryDepartment  Department                 @relation("AllocationMachineryDept", fields: [machineryDepartmentId, companyId], references: [id, companyId], onDelete: Restrict)
-  operatorEmployee     Employee?                  @relation("AllocationOperator", fields: [operatorEmployeeId, companyId], references: [id, companyId], onDelete: Restrict)
-  handoverToEmployee   Employee?                  @relation("AllocationHandoverTo", fields: [handoverToEmployeeId, companyId], references: [id, companyId], onDelete: Restrict)
-  extensionOf          MachineAllocation?         @relation("AllocationExtension", fields: [extensionOfAllocationId, companyId], references: [id, companyId], onDelete: Restrict)
-  extensions           MachineAllocation[]        @relation("AllocationExtension")
+  company              Company                           @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  request              MachineRequest?                   @relation(fields: [requestId, companyId], references: [id, companyId], onDelete: Restrict)
+  alternative          MachineRequestAlternative?        @relation(fields: [alternativeId, companyId], references: [id, companyId], onDelete: Restrict)
+  machine              Machine                           @relation(fields: [machineId, companyId], references: [id, companyId], onDelete: Restrict)
+  site                 Site                              @relation(fields: [siteId, companyId], references: [id, companyId], onDelete: Restrict)
+  project              Project                           @relation(fields: [projectId, companyId], references: [id, companyId], onDelete: Restrict)
+  requestingDepartment Department                        @relation("AllocationRequestingDept", fields: [requestingDepartmentId, companyId], references: [id, companyId], onDelete: Restrict)
+  machineryDepartment  Department                        @relation("AllocationMachineryDept", fields: [machineryDepartmentId, companyId], references: [id, companyId], onDelete: Restrict)
+  operatorEmployee     Employee?                         @relation("AllocationOperator", fields: [operatorEmployeeId, companyId], references: [id, companyId], onDelete: Restrict)
+  handoverToEmployee   Employee?                         @relation("AllocationHandoverTo", fields: [handoverToEmployeeId, companyId], references: [id, companyId], onDelete: Restrict)
+  extensionOf          MachineAllocation?                @relation("AllocationExtension", fields: [extensionOfAllocationId, companyId], references: [id, companyId], onDelete: Restrict)
+  extensions           MachineAllocation[]               @relation("AllocationExtension")
   events               MachineAllocationEvent[]
   reminders            MachineAllocationReminder[]
   workReports          MachineAllocationWorkReport[]
   completionReviews    MachineCompletionReview[]
   reviewDelegates      MachineCompletionReviewDelegate[]
   adjustments          MachineAllocationAdjustment[]
-  headOffice           HeadOffice?                @relation(fields: [headOfficeId, companyId], references: [id, companyId], onDelete: Restrict)
-  headOfficeId         String?                    @db.Uuid
+  headOffice           HeadOffice?                       @relation(fields: [headOfficeId, companyId], references: [id, companyId], onDelete: Restrict)
+  headOfficeId         String?                           @db.Uuid
 
   @@unique([id, companyId])
   @@index([companyId, machineId, status, reservedStartAt])
@@ -6974,48 +6997,48 @@ model MachineAllocationEvent {
 // Automation defaults OFF: no automatic expiry or no-show transitions without
 // explicit company configuration.
 model MachineBookingSettings {
-  id                         String   @id @default(uuid()) @db.Uuid
-  companyId                  String   @db.Uuid
-  bufferBeforeMinutes        Int      @default(15)
-  bufferAfterMinutes         Int      @default(15)
-  handoverGraceMinutes       Int?
-  requestRoutingDepartmentId String?  @db.Uuid
-  autoNoShowEnabled          Boolean  @default(false)
-  noShowGraceMinutes         Int?
-  autoExpireEnabled          Boolean  @default(false)
-  requestExpireAfterHours    Int?
-  maxRequestHorizonDays      Int?
+  id                                   String    @id @default(uuid()) @db.Uuid
+  companyId                            String    @db.Uuid
+  bufferBeforeMinutes                  Int       @default(15)
+  bufferAfterMinutes                   Int       @default(15)
+  handoverGraceMinutes                 Int?
+  requestRoutingDepartmentId           String?   @db.Uuid
+  autoNoShowEnabled                    Boolean   @default(false)
+  noShowGraceMinutes                   Int?
+  autoExpireEnabled                    Boolean   @default(false)
+  requestExpireAfterHours              Int?
+  maxRequestHorizonDays                Int?
   // M5 monitoring/reminder automation. remindersEnabled controls ONLY the
   // five ordinary reminder kinds — late detection/flagging always runs,
   // and safety-disruption notifications have their own switch. The auto*
   // transitions stay opt-in and are cut off by their enabledAt stamps so
   // flipping a switch on never sweeps a backlog of long-dead rows.
-  remindersEnabled           Boolean  @default(true)
-  safetyDisruptionNotificationsEnabled Boolean @default(true)
-  handoverReminderOffsets    Int[]    @default([])
-  returnReminderOffsets      Int[]    @default([])
-  workFinishedReminderMinutes Int     @default(120)
-  returnConfirmReminderMinutes Int    @default(60)
-  lateReturnCadenceMinutes   Int      @default(60)
-  lateReturnReminderMaxCount Int      @default(3)
-  lateAffectedLeadHours      Int      @default(24)
-  lateEscalateToLeadership   Boolean  @default(false)
-  reminderCatchupHours       Int      @default(24)
-  autoNoShowEnabledAt        DateTime? @db.Timestamptz
-  autoExpireEnabledAt        DateTime? @db.Timestamptz
+  remindersEnabled                     Boolean   @default(true)
+  safetyDisruptionNotificationsEnabled Boolean   @default(true)
+  handoverReminderOffsets              Int[]     @default([])
+  returnReminderOffsets                Int[]     @default([])
+  workFinishedReminderMinutes          Int       @default(120)
+  returnConfirmReminderMinutes         Int       @default(60)
+  lateReturnCadenceMinutes             Int       @default(60)
+  lateReturnReminderMaxCount           Int       @default(3)
+  lateAffectedLeadHours                Int       @default(24)
+  lateEscalateToLeadership             Boolean   @default(false)
+  reminderCatchupHours                 Int       @default(24)
+  autoNoShowEnabledAt                  DateTime? @db.Timestamptz
+  autoExpireEnabledAt                  DateTime? @db.Timestamptz
   // M6 — work-evidence rollout. Disabled by default; enabling pins the
   // evidence policy snapshot onto allocations accepted AFTER enablement
   // only — never retrospective. The policy Json declares required photos/
   // meter evidence per kind; missing mandatory evidence fails closed.
-  workEvidenceRequired       Boolean  @default(false)
-  workEvidencePolicyJson     Json?
-  workEvidenceEnabledAt      DateTime? @db.Timestamptz
-  reviewOverdueReminderHours Int      @default(24)
-  version                    Int      @default(0)
-  createdAt                  DateTime @default(now()) @db.Timestamptz
-  updatedAt                  DateTime @updatedAt @db.Timestamptz
+  workEvidenceRequired                 Boolean   @default(false)
+  workEvidencePolicyJson               Json?
+  workEvidenceEnabledAt                DateTime? @db.Timestamptz
+  reviewOverdueReminderHours           Int       @default(24)
+  version                              Int       @default(0)
+  createdAt                            DateTime  @default(now()) @db.Timestamptz
+  updatedAt                            DateTime  @updatedAt @db.Timestamptz
 
-  company     Company      @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
 
   @@unique([companyId])
 }
@@ -7027,27 +7050,27 @@ model MachineBookingSettings {
 /// `status` drive the bounded dispatch pass; recipientPrincipalIds and
 /// outboxEventKey record the committed dispatch receipt.
 model MachineAllocationReminder {
-  id                    String   @id @default(uuid()) @db.Uuid
-  companyId             String   @db.Uuid
-  allocationId          String   @db.Uuid
+  id                    String    @id @default(uuid()) @db.Uuid
+  companyId             String    @db.Uuid
+  allocationId          String    @db.Uuid
   kind                  String // HANDOVER_UPCOMING|RETURN_DUE|WORK_FINISHED_PENDING|RETURN_CONFIRM_PENDING|LATE_RETURN|SAFETY_DISRUPTION
   episodeKey            String // schedule-episode identity — e.g. `end:{iso}`; a reschedule/extension starts a new episode
-  sequence              Int      @default(0)
-  scheduledFor          DateTime @db.Timestamptz
-  status                String   @default("QUEUED") // QUEUED|DISPATCHED|SUPPRESSED|FAILED|NO_RECIPIENTS
-  attempts              Int      @default(0)
+  sequence              Int       @default(0)
+  scheduledFor          DateTime  @db.Timestamptz
+  status                String    @default("QUEUED") // QUEUED|DISPATCHED|SUPPRESSED|FAILED|NO_RECIPIENTS
+  attempts              Int       @default(0)
   lastError             String?
-  recipientPrincipalIds String[] @default([])
+  recipientPrincipalIds String[]  @default([])
   outboxEventKey        String?
   dispatchedAt          DateTime? @db.Timestamptz
   suppressedAt          DateTime? @db.Timestamptz
   suppressReason        String?
-  createdAt             DateTime @default(now()) @db.Timestamptz
-  updatedAt             DateTime @updatedAt @db.Timestamptz
+  createdAt             DateTime  @default(now()) @db.Timestamptz
+  updatedAt             DateTime  @updatedAt @db.Timestamptz
 
-  nextAttemptAt         DateTime? @db.Timestamptz
-  retriedByPrincipalId  String?   @db.Uuid
-  retriedAt             DateTime? @db.Timestamptz
+  nextAttemptAt        DateTime? @db.Timestamptz
+  retriedByPrincipalId String?   @db.Uuid
+  retriedAt            DateTime? @db.Timestamptz
 
   company    Company           @relation(fields: [companyId], references: [id], onDelete: Restrict)
   // Composite tenant FK — a reminder can never point at another tenant's
@@ -7119,18 +7142,18 @@ model MachineOperatorProfile {
 /// disables the employee globally and never affects other sites. At most
 /// one OPEN row per (employee, site) — enforced by partial unique index.
 model MachineOperatorSiteSuspension {
-  id                      String    @id @default(uuid()) @db.Uuid
-  companyId               String    @db.Uuid
-  employeeId              String    @db.Uuid
-  siteId                  String    @db.Uuid
-  status                  String    @default("OPEN") @db.VarChar(20) // OPEN|LIFTED
-  reason                  String    @db.VarChar(500)
-  suspendedByPrincipalId  String    @db.Uuid
-  suspendedAt             DateTime  @db.Timestamptz
-  liftedByPrincipalId     String?   @db.Uuid
-  liftedAt                DateTime? @db.Timestamptz
-  liftReason              String?   @db.VarChar(500)
-  createdAt               DateTime  @default(now()) @db.Timestamptz
+  id                     String    @id @default(uuid()) @db.Uuid
+  companyId              String    @db.Uuid
+  employeeId             String    @db.Uuid
+  siteId                 String    @db.Uuid
+  status                 String    @default("OPEN") @db.VarChar(20) // OPEN|LIFTED
+  reason                 String    @db.VarChar(500)
+  suspendedByPrincipalId String    @db.Uuid
+  suspendedAt            DateTime  @db.Timestamptz
+  liftedByPrincipalId    String?   @db.Uuid
+  liftedAt               DateTime? @db.Timestamptz
+  liftReason             String?   @db.VarChar(500)
+  createdAt              DateTime  @default(now()) @db.Timestamptz
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
 
@@ -7160,8 +7183,8 @@ model MachineAllocationWorkReport {
   createdAt             DateTime @default(now()) @db.Timestamptz
   updatedAt             DateTime @updatedAt @db.Timestamptz
 
-  company    Company           @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  allocation MachineAllocation @relation(fields: [allocationId, companyId], references: [id, companyId], onDelete: Cascade)
+  company    Company                               @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  allocation MachineAllocation                     @relation(fields: [allocationId, companyId], references: [id, companyId], onDelete: Cascade)
   revisions  MachineAllocationWorkReportRevision[]
   reviews    MachineCompletionReview[]
 
@@ -7173,42 +7196,42 @@ model MachineAllocationWorkReport {
 /// Immutable submitted revision — content-hash pinned, contributor list
 /// drives the self-review prohibition for EVERY contributor.
 model MachineAllocationWorkReportRevision {
-  id                            String   @id @default(uuid()) @db.Uuid
-  companyId                     String   @db.Uuid
-  reportId                      String   @db.Uuid
-  revision                      Int
-  observedAt                    DateTime? @db.Timestamptz // user-reported observation time
-  serverRecordedAt              DateTime @db.Timestamptz     // server truth
-  submittedByEmployeeId         String   @db.Uuid
-  submittedByPrincipalId        String   @db.Uuid
-  contributorEmployeeIds        String[] @default([]) @db.Uuid
-  workLocationText              String?  @db.VarChar(500)
-  gpsLat                        Decimal? @db.Decimal(9, 6)
-  gpsLng                        Decimal? @db.Decimal(9, 6)
-  sitePhotosJson                Json     @default("[]")
-  conditionPhotosJson           Json     @default("[]")
-  hourMeterReading              Decimal? @db.Decimal(12, 2)
-  hourMeterUnit                 String?  @db.VarChar(20)
-  hourMeterPhotoDocumentId      String?  @db.Uuid
-  odometerReading               Decimal? @db.Decimal(12, 2)
-  odometerUnit                  String?  @db.VarChar(20)
-  odometerPhotoDocumentId       String?  @db.Uuid
-  engineOilObservationJson      Json?
-  hydraulicOilObservationJson   Json?
-  coolantObservationJson        Json?
-  fuelObservationJson           Json? // { level?, unit?, method: VISUAL_PERCENT|GAUGE|MEASURED } — unknown ≠ zero
-  damageObservationsJson        Json?
-  workDescription               String?  @db.VarChar(2000)
-  completedQuantity             Decimal? @db.Decimal(14, 3)
-  completedQuantityUnit         String?  @db.VarChar(30)
-  completionState               String?  @db.VarChar(20) // COMPLETE|PARTIAL|NO_WORK — COMPLETION kind only
-  issuesJson                    Json?
-  remarks                       String?  @db.VarChar(2000)
-  supportingDocumentIds         String[] @default([]) @db.Uuid
-  contentHash                   String   @db.VarChar(64)
-  createdAt                     DateTime @default(now()) @db.Timestamptz
+  id                          String    @id @default(uuid()) @db.Uuid
+  companyId                   String    @db.Uuid
+  reportId                    String    @db.Uuid
+  revision                    Int
+  observedAt                  DateTime? @db.Timestamptz // user-reported observation time
+  serverRecordedAt            DateTime  @db.Timestamptz // server truth
+  submittedByEmployeeId       String    @db.Uuid
+  submittedByPrincipalId      String    @db.Uuid
+  contributorEmployeeIds      String[]  @default([]) @db.Uuid
+  workLocationText            String?   @db.VarChar(500)
+  gpsLat                      Decimal?  @db.Decimal(9, 6)
+  gpsLng                      Decimal?  @db.Decimal(9, 6)
+  sitePhotosJson              Json      @default("[]")
+  conditionPhotosJson         Json      @default("[]")
+  hourMeterReading            Decimal?  @db.Decimal(12, 2)
+  hourMeterUnit               String?   @db.VarChar(20)
+  hourMeterPhotoDocumentId    String?   @db.Uuid
+  odometerReading             Decimal?  @db.Decimal(12, 2)
+  odometerUnit                String?   @db.VarChar(20)
+  odometerPhotoDocumentId     String?   @db.Uuid
+  engineOilObservationJson    Json?
+  hydraulicOilObservationJson Json?
+  coolantObservationJson      Json?
+  fuelObservationJson         Json? // { level?, unit?, method: VISUAL_PERCENT|GAUGE|MEASURED } — unknown ≠ zero
+  damageObservationsJson      Json?
+  workDescription             String?   @db.VarChar(2000)
+  completedQuantity           Decimal?  @db.Decimal(14, 3)
+  completedQuantityUnit       String?   @db.VarChar(30)
+  completionState             String?   @db.VarChar(20) // COMPLETE|PARTIAL|NO_WORK — COMPLETION kind only
+  issuesJson                  Json?
+  remarks                     String?   @db.VarChar(2000)
+  supportingDocumentIds       String[]  @default([]) @db.Uuid
+  contentHash                 String    @db.VarChar(64)
+  createdAt                   DateTime  @default(now()) @db.Timestamptz
 
-  company Company                   @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  company Company                     @relation(fields: [companyId], references: [id], onDelete: Restrict)
   report  MachineAllocationWorkReport @relation(fields: [reportId, companyId], references: [id, companyId], onDelete: Restrict)
 
   @@unique([reportId, revision])
@@ -7273,20 +7296,20 @@ model MachineCompletionReviewDelegate {
 /// reading may decrease against its baseline. Proposal and decision are
 /// separate authorities; history is immutable.
 model MachineMeterResetException {
-  id                     String    @id @default(uuid()) @db.Uuid
-  companyId              String    @db.Uuid
-  machineId              String    @db.Uuid
-  meterType              String    @db.VarChar(20) // HOUR_METER|ODOMETER
-  reason                 String    @db.VarChar(1000)
-  newBaselineReading     Decimal   @db.Decimal(12, 2)
-  evidenceDocumentIds    String[]  @default([]) @db.Uuid
-  status                 String    @default("PENDING") @db.VarChar(20) // PENDING|APPROVED|REJECTED
-  proposedByPrincipalId  String    @db.Uuid
-  proposedAt             DateTime  @db.Timestamptz
-  decidedByPrincipalId   String?   @db.Uuid
-  decidedAt              DateTime? @db.Timestamptz
-  decisionNotes          String?   @db.VarChar(1000)
-  createdAt              DateTime  @default(now()) @db.Timestamptz
+  id                    String    @id @default(uuid()) @db.Uuid
+  companyId             String    @db.Uuid
+  machineId             String    @db.Uuid
+  meterType             String    @db.VarChar(20) // HOUR_METER|ODOMETER
+  reason                String    @db.VarChar(1000)
+  newBaselineReading    Decimal   @db.Decimal(12, 2)
+  evidenceDocumentIds   String[]  @default([]) @db.Uuid
+  status                String    @default("PENDING") @db.VarChar(20) // PENDING|APPROVED|REJECTED
+  proposedByPrincipalId String    @db.Uuid
+  proposedAt            DateTime  @db.Timestamptz
+  decidedByPrincipalId  String?   @db.Uuid
+  decidedAt             DateTime? @db.Timestamptz
+  decisionNotes         String?   @db.VarChar(1000)
+  createdAt             DateTime  @default(now()) @db.Timestamptz
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
 
@@ -7299,29 +7322,770 @@ model MachineMeterResetException {
 /// Never moves or cancels ANOTHER booking silently: overlapping confirmed
 /// bookings are recorded and block the decision unless separately changed.
 model MachineAllocationAdjustment {
-  id                      String    @id @default(uuid()) @db.Uuid
-  companyId               String    @db.Uuid
-  allocationId            String    @db.Uuid
-  reason                  String    @db.VarChar(1000)
-  originalStartAt         DateTime  @db.Timestamptz
-  originalEndAt           DateTime  @db.Timestamptz
-  proposedStartAt         DateTime  @db.Timestamptz
-  proposedEndAt           DateTime  @db.Timestamptz
-  consentRequired         Boolean   @default(false)
-  consentedByPrincipalId  String?   @db.Uuid
-  consentedAt             DateTime? @db.Timestamptz
-  affectedBookingsJson    Json      @default("[]")
-  status                  String    @default("PENDING") @db.VarChar(20) // PENDING|APPROVED|REJECTED|SUPERSEDED
-  proposedByPrincipalId   String    @db.Uuid
-  proposedAt              DateTime  @db.Timestamptz
-  decidedByPrincipalId    String?   @db.Uuid
-  decidedAt               DateTime? @db.Timestamptz
-  decisionNotes           String?   @db.VarChar(1000)
-  createdAt               DateTime  @default(now()) @db.Timestamptz
+  id                     String    @id @default(uuid()) @db.Uuid
+  companyId              String    @db.Uuid
+  allocationId           String    @db.Uuid
+  reason                 String    @db.VarChar(1000)
+  originalStartAt        DateTime  @db.Timestamptz
+  originalEndAt          DateTime  @db.Timestamptz
+  proposedStartAt        DateTime  @db.Timestamptz
+  proposedEndAt          DateTime  @db.Timestamptz
+  consentRequired        Boolean   @default(false)
+  consentedByPrincipalId String?   @db.Uuid
+  consentedAt            DateTime? @db.Timestamptz
+  affectedBookingsJson   Json      @default("[]")
+  status                 String    @default("PENDING") @db.VarChar(20) // PENDING|APPROVED|REJECTED|SUPERSEDED
+  proposedByPrincipalId  String    @db.Uuid
+  proposedAt             DateTime  @db.Timestamptz
+  decidedByPrincipalId   String?   @db.Uuid
+  decidedAt              DateTime? @db.Timestamptz
+  decisionNotes          String?   @db.VarChar(1000)
+  createdAt              DateTime  @default(now()) @db.Timestamptz
 
   company    Company           @relation(fields: [companyId], references: [id], onDelete: Restrict)
   allocation MachineAllocation @relation(fields: [allocationId, companyId], references: [id, companyId], onDelete: Cascade)
 
   @@unique([id, companyId])
   @@index([companyId, allocationId, status])
+}
+
+/// Self-approval policy — versioned, audited company configuration controlling
+/// whether PI/PD/Admin actors may decide items they themselves created,
+/// submitted, or proposed. Every (actionKey, actorType) pair defaults to
+/// disabled; enabling is a deliberate administrator act recorded as a new
+/// policy version. The catalogue of action keys is closed in code — a row
+/// can never come into existence for an unknown action.
+model CompanySelfApprovalPolicyState {
+  id                   String   @id @default(uuid()) @db.Uuid
+  companyId            String   @db.Uuid
+  actionKey            String   @db.VarChar(60)
+  actorType            String   @db.VarChar(10) // PI|PD|ADMIN
+  enabled              Boolean  @default(false)
+  policyVersion        Int // company policy version at which this state was last set
+  updatedByPrincipalId String?  @db.Uuid
+  createdAt            DateTime @default(now()) @db.Timestamptz
+  updatedAt            DateTime @updatedAt @db.Timestamptz
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  @@unique([companyId, actionKey, actorType])
+  @@index([companyId, actionKey])
+}
+
+/// Append-only policy version ledger. Each configuration change creates one
+/// row with the full post-change matrix snapshot, so any self-approved
+/// decision can name the exact policy version that authorized it and the
+/// complete configuration in force at that moment.
+model CompanySelfApprovalPolicyVersion {
+  id                   String   @id @default(uuid()) @db.Uuid
+  companyId            String   @db.Uuid
+  version              Int
+  changedByPrincipalId String   @db.Uuid
+  changesJson          Json // the deltas applied in this version
+  snapshotJson         Json // full action×actor matrix after the change
+  note                 String?  @db.VarChar(500)
+  createdAt            DateTime @default(now()) @db.Timestamptz
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  @@unique([companyId, version])
+}
+
+// ---------------------------------------------------------------------------
+// Diesel/Fuel F1 — storage, stock accounting, receipts, counts, adjustments,
+// reversals, transfers, low-stock alerts. F2 (requests/dispensing/fills) and
+// F3 (consumption) models deliberately absent. docs/DIESEL-FUEL-IMPLEMENTATION-PLAN.md
+// ---------------------------------------------------------------------------
+
+/// Company/site diesel storage point. postedBalanceLitres is a cached
+/// projection of the ledger — updated only inside the posting transaction by
+/// atomic SQL increment with a nonnegative guard, never client-writable.
+model MachineFuelStorage {
+  id                      String    @id @default(uuid()) @db.Uuid
+  companyId               String    @db.Uuid
+  projectId               String    @db.Uuid
+  siteId                  String    @db.Uuid
+  code                    String    @db.VarChar(40)
+  name                    String    @db.VarChar(200)
+  locationText            String?   @db.VarChar(500)
+  fuelType                String    @default("DIESEL") @db.VarChar(20) // DIESEL only in this milestone
+  measuredCapacityLitres  Decimal?  @db.Decimal(14, 3)
+  measurementMethod       String    @default("MANUAL_ESTIMATE") @db.VarChar(30) // DIP_ROD|GAUGE|FLOWMETER|MANUAL_ESTIMATE
+  calibrationJson         Json?
+  departmentId            String    @db.Uuid // responsible machinery backing department
+  active                  Boolean   @default(true)
+  deactivatedAt           DateTime? @db.Timestamptz
+  deactivationReason      String?   @db.VarChar(500)
+  initializedAt           DateTime? @db.Timestamptz // null = no count-backed opening posted yet — NOT the same as zero stock
+  postedBalanceLitres     Decimal   @default(0) @db.Decimal(14, 3)
+  ledgerVersion           Int       @default(0) // count of posted ledger entries — optimistic pin for counts
+  lowStockThresholdLitres Decimal   @default(500) @db.Decimal(14, 3)
+  lowStockRecoveryLitres  Decimal?  @db.Decimal(14, 3) // null = recover at threshold
+  lowStockAlertsEnabled   Boolean   @default(true)
+  reminderCadenceMinutes  Int?
+  reminderMaxCount        Int       @default(0)
+  version                 Int       @default(1)
+  createdByPrincipalId    String    @db.Uuid
+  createdAt               DateTime  @default(now()) @db.Timestamptz
+  updatedAt               DateTime  @updatedAt @db.Timestamptz
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  @@unique([companyId, code])
+  @@unique([id, companyId])
+  @@index([companyId, siteId])
+  @@index([companyId, departmentId])
+}
+
+/// Append-only stock ledger. Truth order is postingSeq (server posting order),
+/// never effectiveAt — backdated observations append at the end with their
+/// declared observation time preserved. Rows are never updated or deleted.
+model MachineFuelLedgerEntry {
+  id                  String   @id @default(uuid()) @db.Uuid
+  companyId           String   @db.Uuid
+  storageId           String   @db.Uuid
+  projectId           String   @db.Uuid
+  siteId              String   @db.Uuid
+  entryCode           String   @db.VarChar(80) // {storageCode}-FLE-{postingSeq} — unique per company by construction
+  entryType           String   @db.VarChar(30) // OPENING_BALANCE|RECEIPT|ISSUE_MACHINE|RETURN_FROM_MACHINE|RETURN_TO_SUPPLIER|TRANSFER_OUT|TRANSFER_IN|ADJUSTMENT_GAIN|ADJUSTMENT_LOSS|REVERSAL
+  quantityInLitres    Decimal  @default(0) @db.Decimal(14, 3)
+  quantityOutLitres   Decimal  @default(0) @db.Decimal(14, 3)
+  balanceAfterLitres  Decimal  @db.Decimal(14, 3)
+  ledgerVersionAfter  Int
+  postingSeq          Int
+  effectiveAt         DateTime @db.Timestamptz // actor-declared observation time (may be backdated)
+  postedAt            DateTime @default(now()) @db.Timestamptz // server posting time
+  machineId           String?  @db.Uuid
+  receiptId           String?  @db.Uuid
+  requestId           String?  @db.Uuid // F2 — machine fuel request the movement serves
+  issueId             String?  @db.Uuid // F2 — dispense event for ISSUE_MACHINE
+  returnId            String?  @db.Uuid // F2 — measured physical return
+  transferId          String?  @db.Uuid
+  adjustmentId        String?  @db.Uuid
+  countId             String?  @db.Uuid
+  reversalId          String?  @db.Uuid
+  reversalOfEntryId   String?  @db.Uuid
+  actorPrincipalId    String   @db.Uuid
+  reasonText          String?  @db.VarChar(1000)
+  evidenceDocumentIds String[] @default([]) @db.Uuid
+  metaJson            Json?
+  reversedByEntryId   String?  @db.Uuid // derived reversal state — set once when the compensating entry posts; original row otherwise immutable
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  @@unique([companyId, entryCode])
+  @@unique([storageId, postingSeq])
+  @@unique([id, companyId])
+  @@index([companyId, storageId, postingSeq])
+  @@index([companyId, siteId])
+  @@index([companyId, entryType])
+}
+
+/// Supplier delivery into storage. DRAFT edits freely; POSTED is terminal
+/// (corrections only via reversal); DISCARDED is terminal. Only the POSTED
+/// transition touches stock, and only by actualQuantityLitres.
+model MachineFuelReceipt {
+  id                     String    @id @default(uuid()) @db.Uuid
+  companyId              String    @db.Uuid
+  storageId              String    @db.Uuid
+  projectId              String    @db.Uuid
+  siteId                 String    @db.Uuid
+  status                 String    @default("DRAFT") @db.VarChar(20) // DRAFT|POSTED|DISCARDED
+  supplierName           String?   @db.VarChar(200)
+  supplierReference      String?   @db.VarChar(120)
+  deliveredAt            DateTime  @db.Timestamptz
+  serverReceivedAt       DateTime? @db.Timestamptz
+  challanNumber          String?   @db.VarChar(80)
+  invoiceNumber          String?   @db.VarChar(80)
+  referenceNumber        String?   @db.VarChar(80)
+  statedQuantityLitres   Decimal?  @db.Decimal(14, 3)
+  actualQuantityLitres   Decimal   @db.Decimal(14, 3)
+  discrepancyLitres      Decimal?  @db.Decimal(14, 3) // actual − stated, server-computed at posting
+  discrepancyNote        String?   @db.VarChar(500)
+  unitPriceInr           Decimal?  @db.Decimal(18, 2)
+  totalPriceInr          Decimal?  @db.Decimal(18, 2) // validated = unit × actual when both present
+  currency               String    @default("INR") @db.VarChar(3)
+  vehicleRegistration    String?   @db.VarChar(40)
+  receivedFromText       String?   @db.VarChar(200)
+  receiptSlipDocumentIds String[]  @default([]) @db.Uuid
+  photoDocumentIds       String[]  @default([]) @db.Uuid
+  remarks                String?   @db.VarChar(1000)
+  createdByPrincipalId   String    @db.Uuid
+  postedByPrincipalId    String?   @db.Uuid
+  ledgerEntryId          String?   @db.Uuid
+  version                Int       @default(1)
+  createdAt              DateTime  @default(now()) @db.Timestamptz
+  updatedAt              DateTime  @updatedAt @db.Timestamptz
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  @@unique([id, companyId])
+  @@index([companyId, storageId, status])
+  @@index([companyId, siteId])
+}
+
+/// Physical stock count — an observation reconciled against a pinned ledger
+/// position. Never itself a stock movement; variances post only through the
+/// adjustment path.
+model MachineFuelStockCount {
+  id                     String    @id @default(uuid()) @db.Uuid
+  companyId              String    @db.Uuid
+  storageId              String    @db.Uuid
+  projectId              String    @db.Uuid
+  siteId                 String    @db.Uuid
+  countedAt              DateTime  @db.Timestamptz
+  serverRecordedAt       DateTime  @default(now()) @db.Timestamptz
+  pinnedLedgerVersion    Int
+  expectedQuantityLitres Decimal   @db.Decimal(14, 3)
+  observedQuantityLitres Decimal   @db.Decimal(14, 3)
+  varianceLitres         Decimal   @db.Decimal(14, 3) // observed − expected, signed
+  measurementMethod      String    @db.VarChar(30)
+  evidenceDocumentIds    String[]  @default([]) @db.Uuid
+  note                   String?   @db.VarChar(1000)
+  staleMovementWarning   Boolean   @default(false)
+  movementsAfterPinJson  Json? // entries posted after the pin — visibility, not silent re-baselining
+  status                 String    @default("RECORDED") @db.VarChar(20) // RECORDED|ACCEPTED|ADJUSTMENT_POSTED|REJECTED
+  countedByPrincipalId   String    @db.Uuid
+  reviewedByPrincipalId  String?   @db.Uuid
+  reviewedAt             DateTime? @db.Timestamptz
+  adjustmentId           String?   @db.Uuid
+  version                Int       @default(1)
+  createdAt              DateTime  @default(now()) @db.Timestamptz
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  @@unique([id, companyId])
+  @@index([companyId, storageId, status])
+}
+
+/// Manual gain/loss stock movement proposal. Approval required by default;
+/// the optional company auto-approve threshold is explicit, bounded, audited.
+model MachineFuelAdjustment {
+  id                    String    @id @default(uuid()) @db.Uuid
+  companyId             String    @db.Uuid
+  storageId             String    @db.Uuid
+  projectId             String    @db.Uuid
+  siteId                String    @db.Uuid
+  kind                  String    @db.VarChar(10) // GAIN|LOSS
+  quantityLitres        Decimal   @db.Decimal(14, 3) // always positive; direction by kind
+  reasonText            String    @db.VarChar(1000)
+  evidenceDocumentIds   String[]  @default([]) @db.Uuid
+  countId               String?   @db.Uuid
+  status                String    @default("PENDING_APPROVAL") @db.VarChar(20) // PENDING_APPROVAL|APPROVED|REJECTED
+  proposedByPrincipalId String    @db.Uuid
+  proposedAt            DateTime  @default(now()) @db.Timestamptz
+  decidedByPrincipalId  String?   @db.Uuid // real principal — SYSTEM_PRINCIPAL_ID only for policy auto-approve, with metadata label
+  decidedAt             DateTime? @db.Timestamptz
+  decisionNote          String?   @db.VarChar(500)
+  autoApproved          Boolean   @default(false)
+  ledgerEntryId         String?   @db.Uuid
+  version               Int       @default(1)
+  createdAt             DateTime  @default(now()) @db.Timestamptz
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  @@unique([id, companyId])
+  @@index([companyId, storageId, status])
+}
+
+/// Two-step reversal of an erroneous accounting entry. Never fabricates fuel:
+/// the compensating movement is validated against the live balance exactly
+/// like any other posting.
+model MachineFuelReversal {
+  id                    String    @id @default(uuid()) @db.Uuid
+  companyId             String    @db.Uuid
+  storageId             String    @db.Uuid
+  projectId             String    @db.Uuid
+  siteId                String    @db.Uuid
+  targetLedgerEntryId   String    @db.Uuid
+  reasonText            String    @db.VarChar(1000)
+  evidenceDocumentIds   String[]  @default([]) @db.Uuid
+  status                String    @default("PENDING_APPROVAL") @db.VarChar(20) // PENDING_APPROVAL|APPROVED|REJECTED
+  proposedByPrincipalId String    @db.Uuid
+  decidedByPrincipalId  String?   @db.Uuid
+  decidedAt             DateTime? @db.Timestamptz
+  decisionNote          String?   @db.VarChar(500)
+  reversalLedgerEntryId String?   @db.Uuid
+  version               Int       @default(1)
+  createdAt             DateTime  @default(now()) @db.Timestamptz
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  @@unique([id, companyId])
+  @@unique([companyId, targetLedgerEntryId]) // one reversal per entry — duplicate reversal impossible
+  @@index([companyId, storageId, status])
+}
+
+/// Store-to-store transfer with explicit in-transit accounting. Conservation:
+/// dispatched = received + returnedToSource + lossAccepted + outstanding.
+model MachineFuelTransfer {
+  id                       String    @id @default(uuid()) @db.Uuid
+  companyId                String    @db.Uuid
+  sourceStorageId          String    @db.Uuid
+  destinationStorageId     String    @db.Uuid
+  projectId                String    @db.Uuid // source scope
+  siteId                   String    @db.Uuid // source scope
+  destinationProjectId     String    @db.Uuid
+  destinationSiteId        String    @db.Uuid
+  status                   String    @default("DRAFT") @db.VarChar(24) // DRAFT|IN_TRANSIT|RECEIVED|DISPUTED|CLOSED|RETURNED_TO_SOURCE|CANCELLED
+  dispatchedQuantityLitres Decimal   @db.Decimal(14, 3)
+  totalReceivedLitres      Decimal   @default(0) @db.Decimal(14, 3)
+  totalReturnedLitres      Decimal   @default(0) @db.Decimal(14, 3)
+  lossAcceptedLitres       Decimal   @default(0) @db.Decimal(14, 3)
+  excessRecordedLitres     Decimal   @default(0) @db.Decimal(14, 3) // receive above dispatched — measured variance, documented
+  reasonText               String    @db.VarChar(1000)
+  evidenceDocumentIds      String[]  @default([]) @db.Uuid
+  createdByPrincipalId     String    @db.Uuid
+  dispatchedByPrincipalId  String?   @db.Uuid
+  dispatchedAt             DateTime? @db.Timestamptz
+  sourceLedgerEntryId      String?   @db.Uuid
+  closedByPrincipalId      String?   @db.Uuid
+  closedAt                 DateTime? @db.Timestamptz
+  closureNote              String?   @db.VarChar(500)
+  version                  Int       @default(1)
+  createdAt                DateTime  @default(now()) @db.Timestamptz
+  updatedAt                DateTime  @updatedAt @db.Timestamptz
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  @@unique([id, companyId])
+  @@index([companyId, sourceStorageId, status])
+  @@index([companyId, destinationStorageId, status])
+}
+
+/// One durable open low-stock episode per storage. Opened inside the posting
+/// transaction when balance crosses at/below threshold; resolved only when the
+/// recovery condition is met or thresholds change appropriately.
+model MachineFuelAlertEpisode {
+  id                         String    @id @default(uuid()) @db.Uuid
+  companyId                  String    @db.Uuid
+  storageId                  String    @db.Uuid
+  projectId                  String    @db.Uuid
+  siteId                     String    @db.Uuid
+  status                     String    @default("OPEN") @db.VarChar(12) // OPEN|RESOLVED
+  openedAt                   DateTime  @default(now()) @db.Timestamptz
+  openedAtBalanceLitres      Decimal   @db.Decimal(14, 3)
+  thresholdLitres            Decimal   @db.Decimal(14, 3) // pinned at open
+  resolvedAt                 DateTime? @db.Timestamptz
+  resolvedAtBalanceLitres    Decimal?  @db.Decimal(14, 3)
+  resolutionReason           String?   @db.VarChar(30) // REPLENISHED|THRESHOLD_CHANGED|DEACTIVATED
+  notificationsSent          Int       @default(0)
+  lastNotifiedAt             DateTime? @db.Timestamptz
+  nextReminderAt             DateTime? @db.Timestamptz
+  acknowledgedByPrincipalIds String[]  @default([]) @db.Uuid
+  createdAt                  DateTime  @default(now()) @db.Timestamptz
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  @@unique([id, companyId])
+  @@index([companyId, storageId, status])
+}
+
+/// Company-level fuel rules singleton — mirrors MachineBookingSettings.
+model CompanyFuelSettings {
+  id                               String   @id @default(uuid()) @db.Uuid
+  companyId                        String   @db.Uuid
+  directIssueEnabled               Boolean  @default(false) // F2 policy — issue without a prior request
+  totalizerToleranceLitres         Decimal? @db.Decimal(14, 3) // F2 pump-totalizer tolerance; null = exact matching required
+  adjustmentAutoApproveBelowLitres Decimal? @db.Decimal(14, 3) // null = every adjustment needs approval (default)
+  consumptionHourFallbackEnabled   Boolean  @default(false) // F3 surface — inert in F1
+  ackWaiverEnabled                 Boolean  @default(false) // F3 preflight — witnessed WAIVED acknowledgements policy gate
+  lowStockEmailEnabled             Boolean  @default(false)
+  version                          Int      @default(1)
+  updatedByPrincipalId             String?  @db.Uuid
+  createdAt                        DateTime @default(now()) @db.Timestamptz
+  updatedAt                        DateTime @updatedAt @db.Timestamptz
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  @@unique([companyId])
+}
+
+/// Durable idempotency receipts for all fuel write commands — create and
+/// decision alike. Same key + same fingerprint replays the original result;
+/// same key + different fingerprint conflicts.
+model MachineFuelIdempotencyRecord {
+  id               String   @id @default(uuid()) @db.Uuid
+  companyId        String   @db.Uuid
+  action           String   @db.VarChar(60) // e.g. receipt.create, adjustment.decide
+  idempotencyKey   String   @db.VarChar(120)
+  fingerprint      String   @db.VarChar(64)
+  entityType       String   @db.VarChar(40)
+  entityId         String   @db.Uuid
+  actorPrincipalId String   @db.Uuid
+  createdAt        DateTime @default(now()) @db.Timestamptz
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  @@unique([companyId, action, idempotencyKey])
+}
+
+// ===========================================================================
+// Diesel/Fuel F2 — machine requests, dispensing/fill records, returns,
+// acknowledgement + disputes. Same scalar-reference discipline as F1: no
+// nested Prisma relations beyond Company; tenant safety enforced by
+// (id, companyId) composite FKs in the migration.
+// ===========================================================================
+
+/// A PI/PD/site or machinery request for diesel into a machine. Machine is
+/// mandatory (K.7 correction). Statuses:
+///   DRAFT → SUBMITTED → APPROVED|PARTIALLY_APPROVED|REJECTED
+///   APPROVED|PARTIALLY_APPROVED → PARTIALLY_ISSUED → FULFILLED (issue posting)
+///   DRAFT|SUBMITTED → CANCELLED (requester, before any decision/issue)
+///   PARTIALLY_ISSUED|APPROVED|PARTIALLY_APPROVED → CLOSED (remainder closure —
+///   issued stays posted; the unissued approved remainder is relinquished)
+/// Terminal: REJECTED|CANCELLED|CLOSED|FULFILLED.
+model MachineFuelRequest {
+  id                      String    @id @default(uuid()) @db.Uuid
+  companyId               String    @db.Uuid
+  siteId                  String    @db.Uuid
+  projectId               String    @db.Uuid
+  storageId               String    @db.Uuid // preferred source storage
+  machineId               String    @db.Uuid // required — a fuel request is always for a machine
+  requestCode             String    @db.VarChar(40)
+  purposeText             String    @db.VarChar(500)
+  neededByAt              DateTime? @db.Timestamptz
+  requestedQuantityLitres Decimal   @db.Decimal(14, 3)
+  approvedQuantityLitres  Decimal?  @db.Decimal(14, 3) // null until decided; set on APPROVED/PARTIALLY_APPROVED
+  issuedQuantityLitres    Decimal   @default(0) @db.Decimal(14, 3) // posted-issue running total
+  status                  String    @default("DRAFT") @db.VarChar(20)
+  allocationId            String?   @db.Uuid
+  requesterEmployeeId     String    @db.Uuid
+  requesterPrincipalId    String    @db.Uuid
+  decidedByPrincipalId    String?   @db.Uuid
+  decisionNote            String?   @db.VarChar(500)
+  decidedAt               DateTime? @db.Timestamptz
+  remainderClosedAt       DateTime? @db.Timestamptz // remainder closure audit
+  remainderClosedById     String?   @db.Uuid
+  remainderCloseReason    String?   @db.VarChar(500)
+  version                 Int       @default(1)
+  createdAt               DateTime  @default(now()) @db.Timestamptz
+  updatedAt               DateTime  @updatedAt @db.Timestamptz
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  @@unique([companyId, requestCode])
+  @@unique([id, companyId])
+  @@index([companyId, storageId, status])
+  @@index([companyId, siteId, status])
+  @@index([companyId, requesterPrincipalId])
+  @@index([companyId, machineId])
+}
+
+/// The storage-side dispense fact. One per fill (1:1). quantityLitres is the
+/// physically dispensed amount — immutable after posting; corrections are
+/// reversal + re-post or a measured return, never an edit.
+model MachineFuelIssue {
+  id                         String    @id @default(uuid()) @db.Uuid
+  companyId                  String    @db.Uuid
+  storageId                  String    @db.Uuid
+  projectId                  String    @db.Uuid
+  siteId                     String    @db.Uuid
+  requestId                  String?   @db.Uuid // null = policy-gated direct issue
+  machineId                  String    @db.Uuid
+  issueCode                  String    @db.VarChar(40)
+  voucherNumber              String    @db.VarChar(80) // printable voucher identity (= issueCode)
+  quantityLitres             Decimal   @db.Decimal(14, 3)
+  dispensedAt                DateTime  @db.Timestamptz // actor-declared physical time
+  serverRecordedAt           DateTime  @default(now()) @db.Timestamptz
+  ledgerEntryId              String?   @db.Uuid
+  pumpReference              String?   @db.VarChar(80)
+  totalizerOpeningLitres     Decimal?  @db.Decimal(14, 3)
+  totalizerClosingLitres     Decimal?  @db.Decimal(14, 3)
+  directIssueReason          String?   @db.VarChar(500)
+  slipVoucherNumber          String?   @db.VarChar(80) // pump slip/voucher no — duplicate-dispense detection per machine
+  status                     String    @default("POSTED") @db.VarChar(20) // POSTED|REVERSED
+  acknowledgement            String    @default("PENDING") @db.VarChar(20) // PENDING|CONFIRMED|DISPUTED|WAIVED
+  acknowledgedQuantityLitres Decimal?  @db.Decimal(14, 3)
+  acknowledgedAt             DateTime? @db.Timestamptz
+  acknowledgedByPrincipalId  String?   @db.Uuid // recorder principal — NEVER impersonation
+  ackNote                    String?   @db.VarChar(500)
+  disputeId                  String?   @db.Uuid // open/resolved dispute row
+  actorPrincipalId           String    @db.Uuid // dispenser
+  version                    Int       @default(1)
+  createdAt                  DateTime  @default(now()) @db.Timestamptz
+  updatedAt                  DateTime  @updatedAt @db.Timestamptz
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  @@unique([companyId, issueCode])
+  @@unique([id, companyId])
+  @@index([companyId, storageId, dispensedAt])
+  @@index([companyId, machineId, dispensedAt])
+  @@index([companyId, requestId])
+  @@index([companyId, acknowledgement])
+}
+
+/// The machine-side record of the same physical event (1:1 with the issue).
+/// Carries meter/level/recipient evidence; level observations distinguish
+/// measured litres, gauge readings, visual estimates, and unknown.
+model MachineFuelFill {
+  id                         String   @id @default(uuid()) @db.Uuid
+  companyId                  String   @db.Uuid
+  machineId                  String   @db.Uuid
+  issueId                    String?  @db.Uuid // null for external/supplier fills — no site-stock movement
+  storageId                  String?  @db.Uuid // null for external/supplier fills
+  projectId                  String   @db.Uuid
+  siteId                     String   @db.Uuid
+  requestId                  String?  @db.Uuid
+  allocationId               String?  @db.Uuid
+  sourceType                 String   @default("SITE_STORAGE") @db.VarChar(20) // SITE_STORAGE|EXTERNAL_VENDOR|SUPPLIER|OPENING
+  externalVendorText         String?  @db.VarChar(200)
+  externalReferenceText      String?  @db.VarChar(80) // vendor slip/invoice reference
+  fuelType                   String   @default("DIESEL") @db.VarChar(20)
+  quantityLitres             Decimal  @db.Decimal(14, 3)
+  dispensedAt                DateTime @db.Timestamptz
+  serverRecordedAt           DateTime @default(now()) @db.Timestamptz
+  recipientEmployeeId        String?  @db.Uuid
+  recipientNameText          String?  @db.VarChar(200) // display name when the recipient has no login
+  operatorEmployeeId         String?  @db.Uuid
+  hourMeterReading           Decimal? @db.Decimal(12, 2)
+  hourMeterPhotoDocumentId   String?  @db.Uuid
+  odometerReading            Decimal? @db.Decimal(12, 2)
+  odometerPhotoDocumentId    String?  @db.Uuid
+  preFillLevelJson           Json? // { method, quantityLitres?, percentVisual?, photoDocumentId?, measuredAt? }
+  postFillLevelJson          Json?
+  fullTankIndicator          Boolean  @default(false)
+  fullTankEvidenceDocumentId String?  @db.Uuid
+  photoDocumentIds           String[] @default([]) @db.Uuid
+  dispenserPhotoDocumentIds  String[] @default([]) @db.Uuid
+  workLocationText           String?  @db.VarChar(200)
+  geoLatitude                Decimal? @db.Decimal(9, 6)
+  geoLongitude               Decimal? @db.Decimal(9, 6)
+  remarks                    String?  @db.VarChar(1000)
+  contentHash                String?  @db.VarChar(64) // evidence provenance hash
+  createdAt                  DateTime @default(now()) @db.Timestamptz
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  @@unique([companyId, issueId])
+  @@unique([id, companyId])
+  @@index([companyId, machineId, dispensedAt])
+}
+
+/// A measured physical return of diesel — machine-to-store return or return
+/// to supplier. Distinct from adjustment (measurement variance) and reversal
+/// (accounting correction): a return asserts fuel physically moved.
+model MachineFuelReturn {
+  id                    String   @id @default(uuid()) @db.Uuid
+  companyId             String   @db.Uuid
+  storageId             String   @db.Uuid
+  projectId             String   @db.Uuid
+  siteId                String   @db.Uuid
+  kind                  String   @db.VarChar(20) // MACHINE_RETURN|SUPPLIER_RETURN
+  machineId             String?  @db.Uuid // required for MACHINE_RETURN
+  issueId               String?  @db.Uuid // optional source-issue linkage for machine returns
+  quantityLitres        Decimal  @db.Decimal(14, 3) // measured quantity that moved
+  measuredAt            DateTime @db.Timestamptz
+  measurementMethod     String   @db.VarChar(30)
+  reasonText            String   @db.VarChar(500)
+  evidenceDocumentIds   String[] @default([]) @db.Uuid
+  maintenanceEpisodeId  String?  @db.Uuid // drained-in-maintenance linkage
+  ledgerEntryId         String?  @db.Uuid
+  recordedByPrincipalId String   @db.Uuid
+  status                String   @default("POSTED") @db.VarChar(20) // POSTED|REVERSED
+  version               Int      @default(1)
+  createdAt             DateTime @default(now()) @db.Timestamptz
+  updatedAt             DateTime @updatedAt @db.Timestamptz
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  @@unique([id, companyId])
+  @@index([companyId, storageId])
+  @@index([companyId, machineId])
+}
+
+/// An acknowledged-quantity dispute raised on a posted issue. Resolution is
+/// explicit: link an approved adjustment, a posted reversal, a recorded
+/// return, or formally accept no stock movement — always recorded, never a
+/// silent flag.
+model MachineFuelDispute {
+  id                         String    @id @default(uuid()) @db.Uuid
+  companyId                  String    @db.Uuid
+  issueId                    String    @db.Uuid
+  storageId                  String    @db.Uuid
+  machineId                  String    @db.Uuid
+  projectId                  String    @db.Uuid
+  siteId                     String    @db.Uuid
+  issuedQuantityLitres       Decimal   @db.Decimal(14, 3)
+  acknowledgedQuantityLitres Decimal?  @db.Decimal(14, 3)
+  disputeNote                String    @db.VarChar(1000)
+  raisedByPrincipalId        String    @db.Uuid
+  raisedAt                   DateTime  @db.Timestamptz
+  evidenceDocumentIds        String[]  @default([]) @db.Uuid
+  status                     String    @default("OPEN") @db.VarChar(20) // OPEN|RESOLVED
+  resolution                 String?   @db.VarChar(40) // ADJUSTMENT_LINKED|REVERSAL_LINKED|RETURN_LINKED|NO_STOCK_MOVEMENT
+  resolvedByPrincipalId      String?   @db.Uuid
+  resolvedAt                 DateTime? @db.Timestamptz
+  resolutionNote             String?   @db.VarChar(1000)
+  linkedAdjustmentId         String?   @db.Uuid
+  linkedReversalId           String?   @db.Uuid
+  linkedReturnId             String?   @db.Uuid
+  version                    Int       @default(1)
+  createdAt                  DateTime  @default(now()) @db.Timestamptz
+  updatedAt                  DateTime  @updatedAt @db.Timestamptz
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  @@unique([issueId])
+  @@unique([id, companyId])
+  @@index([companyId, status])
+  @@index([companyId, storageId])
+}
+
+// ===========================================================================
+// F3 — machine fuel observations + consumption
+// ===========================================================================
+
+/// An independent measured fuel-level observation on a machine — time,
+/// method, evidence and author are always explicit. Auto-created rows link
+/// back to the fill they came from (FILL_PRE/FILL_POST); INDEPENDENT rows are
+/// recorded through the level-observation endpoint. A VISUAL_PERCENT row is
+/// an estimate input only — never coerced to litres.
+model MachineFuelLevelObservation {
+  id                    String   @id @default(uuid()) @db.Uuid
+  companyId             String   @db.Uuid
+  machineId             String   @db.Uuid
+  projectId             String   @db.Uuid
+  siteId                String   @db.Uuid
+  observedAt            DateTime @db.Timestamptz // user-reported physical time
+  serverRecordedAt      DateTime @default(now()) @db.Timestamptz
+  method                String   @db.VarChar(20) // MEASURED_LITRES|GAUGE_LITRES|VISUAL_PERCENT|UNKNOWN
+  quantityLitres        Decimal? @db.Decimal(14, 3) // litre methods only
+  percentVisual         Decimal? @db.Decimal(5, 2) // VISUAL_PERCENT only
+  hourMeterReading      Decimal? @db.Decimal(12, 2)
+  photoDocumentId       String?  @db.Uuid
+  evidenceDocumentIds   String[] @default([]) @db.Uuid
+  sourceKind            String   @default("INDEPENDENT") @db.VarChar(20) // INDEPENDENT|FILL_PRE|FILL_POST|ONBOARDING
+  fillId                String?  @db.Uuid
+  notes                 String?  @db.VarChar(500)
+  recordedByPrincipalId String   @db.Uuid
+  authorEmployeeId      String?  @db.Uuid
+  createdAt             DateTime @default(now()) @db.Timestamptz
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  @@unique([id, companyId])
+  @@index([companyId, machineId, observedAt])
+  @@index([companyId, fillId])
+}
+
+/// Computed consumption truth with full provenance. Immutable once written —
+/// corrected evidence never edits a row; recomputation writes a NEW revision
+/// in the same chain (chainKey) and links the old row via supersededById.
+/// consumptionLitres/engineHours/litresPerHour are NULL with an explicit
+/// unavailableReason whenever the evidence cannot support them — never
+/// fabricated.
+model MachineFuelConsumptionCycle {
+  id                        String    @id @default(uuid()) @db.Uuid
+  companyId                 String    @db.Uuid
+  machineId                 String    @db.Uuid
+  projectId                 String    @db.Uuid
+  siteId                    String    @db.Uuid
+  chainKey                  String    @db.Uuid // stable across revisions of one computation target
+  revision                  Int
+  supersededById            String?   @db.Uuid
+  method                    String    @db.VarChar(30) // MEASURED_BALANCE|FULL_TO_FULL|ESTIMATED_OBSERVATION
+  cycleStartAt              DateTime  @db.Timestamptz
+  cycleEndAt                DateTime  @db.Timestamptz
+  openingObservationId      String?   @db.Uuid
+  closingObservationId      String?   @db.Uuid
+  openingFillId             String?   @db.Uuid
+  closingFillId             String?   @db.Uuid
+  openingLitres             Decimal?  @db.Decimal(14, 3)
+  closingLitres             Decimal?  @db.Decimal(14, 3)
+  fuelAddedLitres           Decimal   @db.Decimal(14, 3)
+  fuelRemovedMeasuredLitres Decimal   @db.Decimal(14, 3)
+  consumptionLitres         Decimal?  @db.Decimal(14, 3)
+  engineHours               Decimal?  @db.Decimal(12, 2)
+  engineHoursSource         String?   @db.VarChar(30) // HOUR_METER|WORK_TIME_FALLBACK
+  litresPerHour             Decimal?  @db.Decimal(10, 3)
+  unavailableReason         String?   @db.VarChar(60)
+  uncertaintyLabel          String?   @db.VarChar(200)
+  meterStallCount           Int       @default(0)
+  inputsHash                String    @db.VarChar(64)
+  inputsJson                Json
+  computedByPrincipalId     String?   @db.Uuid // null = system recomputation
+  computedAt                DateTime  @db.Timestamptz
+  reviewStatus              String    @default("UNREVIEWED") @db.VarChar(20) // UNREVIEWED|REVIEWED|VARIANCE_FLAGGED
+  reviewedByPrincipalId     String?   @db.Uuid
+  reviewedAt                DateTime? @db.Timestamptz
+  reviewNote                String?   @db.VarChar(1000)
+  createdAt                 DateTime  @default(now()) @db.Timestamptz
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  @@unique([chainKey, revision])
+  @@unique([id, companyId])
+  @@index([companyId, machineId, cycleStartAt])
+  @@index([companyId, machineId, supersededById])
+}
+
+/// F4 — durable record of physically dispensed fuel that could not be posted
+/// (offline sync rejected, stock short at acceptance time). The case pins the
+/// declared payload and evidence; resolution is either a real posting (retry
+/// once stock exists — stock is never invented), an approved count+adjustment
+/// reconciliation, or an explicit no-longer-required rationale.
+model MachineFuelReconciliationCase {
+  id                    String    @id @default(uuid()) @db.Uuid
+  companyId             String    @db.Uuid
+  storageId             String    @db.Uuid
+  machineId             String    @db.Uuid
+  projectId             String    @db.Uuid
+  siteId                String    @db.Uuid
+  declaredPayloadJson   Json // the exact postIssue payload the client attempted
+  declaredDispensedAt   DateTime  @db.Timestamptz
+  quantityLitres        Decimal   @db.Decimal(14, 3)
+  reasonText            String    @db.VarChar(1000)
+  evidenceDocumentIds   String[]  @default([]) @db.Uuid
+  status                String    @default("OPEN") @db.VarChar(20) // OPEN|RETRYING|RESOLVED
+  resolution            String?   @db.VarChar(30) // POSTED_ISSUE|ADJUSTMENT_RECONCILED|NO_LONGER_REQUIRED
+  linkedIssueId         String?   @db.Uuid
+  linkedAdjustmentId    String?   @db.Uuid
+  resolutionNote        String?   @db.VarChar(1000)
+  resolvedByPrincipalId String?   @db.Uuid
+  resolvedAt            DateTime? @db.Timestamptz
+  retryCount            Int       @default(0)
+  retryInFlightOrdinal  Int?
+  retryLeaseUntil       DateTime? @db.Timestamptz
+  lastRetryAt           DateTime? @db.Timestamptz
+  lastRetryErrorCode    String?   @db.VarChar(60)
+  createdByPrincipalId  String    @db.Uuid
+  version               Int       @default(0)
+  createdAt             DateTime  @default(now()) @db.Timestamptz
+  updatedAt             DateTime  @updatedAt @db.Timestamptz
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  @@unique([id, companyId])
+  @@index([companyId, status, storageId])
+  @@index([companyId, machineId, status])
+}
+
+/// Durable fuel-consumption recalculation intent — written atomically inside
+/// the transaction that records the triggering evidence (issue, return,
+/// external fill, observation, reversal, work-report revision, meter reset).
+/// The worker claims leased batches; dedupe is exact per (machine, evidence
+/// timestamp); retries back off to a DEAD terminal state that stays visible.
+model MachineFuelRecomputeJob {
+  id            String    @id @default(uuid()) @db.Uuid
+  companyId     String    @db.Uuid
+  machineId     String    @db.Uuid
+  evidenceAt    DateTime  @db.Timestamptz
+  dedupeKey     String    @db.VarChar(220)
+  status        String    @default("PENDING") @db.VarChar(20) // PENDING|PROCESSING|DONE|DEAD
+  attempts      Int       @default(0)
+  leaseUntil    DateTime? @db.Timestamptz
+  nextAttemptAt DateTime  @default(now()) @db.Timestamptz
+  lastError     String?
+  processedAt   DateTime? @db.Timestamptz
+  createdAt     DateTime  @default(now()) @db.Timestamptz
+  updatedAt     DateTime  @updatedAt @db.Timestamptz
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  @@unique([companyId, dedupeKey])
+  @@index([companyId, machineId, status])
+  @@index([status, nextAttemptAt, id])
+  @@index([status, leaseUntil])
 }

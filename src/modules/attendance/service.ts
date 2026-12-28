@@ -211,6 +211,9 @@ export class AttendanceService {
     private readonly uow: AttendanceUnitOfWork,
     private readonly authorizer: Authorizer,
     private readonly deps?: AttendanceServiceDeps,
+    /** Company self-approval policy — absent means self-regularization is
+     *  always denied (fail-closed, identical to an all-off policy). */
+    private readonly selfApproval?: import('../policy/self-approval-service.js').SelfApprovalPolicyService,
   ) {}
 
   // -------------------------------------------------------------------------
@@ -1150,8 +1153,18 @@ export class AttendanceService {
           targetEmp.principalId !== null &&
           targetEmp.principalId === actor.actorId) ||
         (callerEmp !== null && callerEmp.id === session.employeeId);
+      let attSelfGrant: import('../policy/self-approval-service.js').SelfApprovalGrant | null = null;
       if (isSelf) {
-        throw new AccessDeniedError('Employees cannot regularize their own attendance sessions');
+        const err = new AccessDeniedError('Employees cannot regularize their own attendance sessions');
+        if (this.selfApproval === undefined) throw err;
+        attSelfGrant = await this.selfApproval.enforceSelfApproval(
+          null,
+          actor,
+          companyId,
+          'ATTENDANCE_REGULARIZATION',
+          { siteId: session.siteId ?? null, projectId: null },
+          err,
+        );
       }
       if (this.authorizer.assertApprovalHierarchy !== undefined) {
         const sharedDepartment =
@@ -1247,6 +1260,9 @@ export class AttendanceService {
             overtimeHours,
             grossDurationMins,
             netDurationMins: calc.netDurationMins,
+            ...(attSelfGrant !== null && this.selfApproval !== undefined
+              ? this.selfApproval.auditEnrichment(attSelfGrant, targetEmp?.principalId ?? null)
+              : {}),
           },
         }),
       );
@@ -2578,7 +2594,7 @@ export class AttendanceService {
         presentSet.add(`${s.employeeId}:${s.businessDate}`);
       }
 
-      const leavesByEmp = new Map<string, Array<{ start: string; end: string }>>();
+      const leavesByEmp = new Map<string, { start: string; end: string }[]>();
       for (const l of data.leaves) {
         const arr = leavesByEmp.get(l.employeeId) ?? [];
         arr.push({

@@ -224,3 +224,30 @@ forward; INACTIVE/REVOKED rows are never re-stamped.
 **Company-level administration** is unchanged: company-wide writers produce
 global (`departmentId` NULL) rows through the existing authorized path —
 global rows carry no basis and behave exactly as before.
+
+---
+
+## Self-approval policy — a separate, orthogonal axis
+
+Operation authority decides **who may act**; the company self-approval policy
+decides whether the actor may be **the same person who created the item**.
+The two never substitute for each other:
+
+- Enabling a self-approval grant never confers any operation, permission, or
+  scope. Every wired decision path evaluates API permission first, then the
+  effective operation at the backing/routed department (with the live
+  eligibility re-verification described above), then all domain gates — and
+  only then the separation-of-duties check the policy can relax.
+- A missing operation surfaces as the normal authority error, never as a
+  self-approval error. The policy read endpoint's `requiredAuthority` field
+  documents, per action, exactly which approval authority would still be
+  missing after the grant is enabled.
+- PI/PD self-approval coverage resolves through **live role assignments**
+  (active, temporally valid, unrevoked) scoped to the item's actual
+  project/site — the same live-evaluation discipline as operation authority.
+  Grant revocation, membership end, or role expiry close access immediately
+  for all open items; nothing is pinned at submission time.
+
+The full contract — closed action catalogue, actor types, versioned/audited
+writes, exact payloads, effective-scope table, and examples — lives in
+`docs/SELF-APPROVAL-POLICY-API.md`.

@@ -141,6 +141,12 @@ export const PERMISSIONS = [
   // Least-privilege request-portal key (M1): browse machines + own request
   // ops only — no submissions/events/provider registry that MACHINE_READ opens.
   'MACHINERY_REQUEST_PORTAL',
+  // Diesel/Fuel F1 REST surface — same separation as machine onboarding:
+  // these gate routes; operation grants gate command eligibility per storage
+  // department. READ covers positions/ledger/history/alerts; MANAGE covers
+  // storage config, receipts, counts, adjustments, reversals, transfers.
+  'MACHINERY_FUEL_READ',
+  'MACHINERY_FUEL_MANAGE',
   'FINANCE_REPORT_EXPORT',
 ] as const;
 

@@ -169,7 +169,18 @@ export class MachineHealthService {
     private readonly authorizer: HealthAuthorizer,
     private readonly opAssert: OpAssert,
     private readonly batchEvaluator: BatchEvaluator,
+    /** Company self-approval policy — absent means self-review is always
+     *  denied (fail-closed, identical to an all-off policy). */
+    private readonly selfApproval?: import('../../policy/self-approval-service.js').SelfApprovalPolicyService,
   ) {}
+
+  private sapMeta(
+    grant: import('../../policy/self-approval-service.js').SelfApprovalGrant | null,
+    creatorPrincipalId: string | null,
+  ): Record<string, Prisma.InputJsonValue> {
+    if (grant === null || this.selfApproval === undefined) return {};
+    return this.selfApproval.auditEnrichment(grant, creatorPrincipalId);
+  }
 
   private tx<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
     return this.prisma.$transaction((tx) => fn(tx));
@@ -184,6 +195,7 @@ export class MachineHealthService {
       entityId: string;
       companyId: string;
       changedFields: Record<string, { before: unknown; after: unknown }>;
+      metadata?: Record<string, unknown>;
     },
   ) {
     await tx.auditLog.create({
@@ -1076,10 +1088,20 @@ export class MachineHealthService {
       // Separation of duties against the people who made the reviewed change:
       // the editor of the draft content can never review it.
       const editor = row.editedByPrincipalId ?? row.publishedByPrincipalId;
+      let weakSelfGrant: import('../../policy/self-approval-service.js').SelfApprovalGrant | null = null;
       if (editor === actor.actorId) {
-        throw new ForbiddenError(
+        const err = new ForbiddenError(
           'SELF_REVIEW_PROHIBITED',
           'weakening review must be independent — the editor cannot review their own weakening',
+        );
+        if (this.selfApproval === undefined) throw err;
+        weakSelfGrant = await this.selfApproval.enforceSelfApproval(
+          tx,
+          actor,
+          companyId,
+          'MACHINERY_WORK_REPORT',
+          { siteId: tpl.siteId ?? null, projectId: null },
+          err,
         );
       }
       // Atomic claim: the review binds to the hash visible at review time;
@@ -1107,6 +1129,9 @@ export class MachineHealthService {
           revision: { before: null, after: input.revision },
           reviewedContentHash: { before: null, after: contentHash },
         },
+        ...(weakSelfGrant !== null
+          ? { metadata: this.sapMeta(weakSelfGrant, editor) }
+          : {}),
       });
       return { reviewed: true, revision: input.revision, contentHash };
     });
@@ -2174,10 +2199,20 @@ export class MachineHealthService {
           'only PENDING_REVIEW overrides can be decided',
         );
       }
+      let ovrSelfGrant: import('../../policy/self-approval-service.js').SelfApprovalGrant | null = null;
       if (override.proposedByPrincipalId === actor.actorId) {
-        throw new ForbiddenError(
+        const err = new ForbiddenError(
           'SELF_REVIEW_PROHIBITED',
           'the proposer cannot review their own override',
+        );
+        if (this.selfApproval === undefined) throw err;
+        ovrSelfGrant = await this.selfApproval.enforceSelfApproval(
+          tx,
+          actor,
+          companyId,
+          'MACHINERY_WORK_REPORT',
+          { siteId: override.siteId ?? null, projectId: null },
+          err,
         );
       }
       // review authority: the operation must be effective at ANY backing
@@ -2265,6 +2300,9 @@ export class MachineHealthService {
             after: 'internal approval is not a waiver of any applicable legal requirement',
           },
         },
+        ...(ovrSelfGrant !== null
+          ? { metadata: this.sapMeta(ovrSelfGrant, override.proposedByPrincipalId) }
+          : {}),
       });
       return { decided: true, decision: input.decision };
     });

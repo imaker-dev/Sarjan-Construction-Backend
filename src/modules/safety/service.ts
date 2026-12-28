@@ -81,6 +81,9 @@ export class SafetyService {
     ) => Promise<string[]>,
     private readonly documentService?: DocumentService,
     private readonly signDocumentUrl?: (companyId: string, documentId: string) => string,
+    /** Company self-approval policy — absent means self-verification is
+     *  always denied for non-owners (fail-closed). */
+    private readonly selfApproval?: import('../policy/self-approval-service.js').SelfApprovalPolicyService,
   ) {}
 
   private withHazardUrls<T extends SafetyHazard>(
@@ -1516,12 +1519,22 @@ export class SafetyService {
           );
         }
       }
+      let hazardSelfGrant: import('../policy/self-approval-service.js').SelfApprovalGrant | null = null;
       // Separation of duties: the resolution submitter can never verify their
       // own submission. Unrestricted roles (owner) are the only override.
       if (!isOwner && hazard.resolutionSubmittedByPrincipalId === actor.actorId) {
-        throw new ForbiddenError(
+        const err = new ForbiddenError(
           'ACCESS_DENIED',
           'the resolution submitter cannot verify their own submission',
+        );
+        if (this.selfApproval === undefined) throw err;
+        hazardSelfGrant = await this.selfApproval.enforceSelfApproval(
+          null,
+          actor,
+          companyId,
+          'SAFETY_SIGNOFF',
+          { siteId: hazard.siteId, projectId: null },
+          err,
         );
       }
       if (input.decision === 'RETURN') {
@@ -1590,6 +1603,9 @@ export class SafetyService {
       );
       await this.recordHazardEvent(repos, actor, companyId, id, 'CLOSED', {
         via: 'VERIFICATION',
+        ...(hazardSelfGrant !== null && this.selfApproval !== undefined
+          ? this.selfApproval.auditEnrichment(hazardSelfGrant, hazard.resolutionSubmittedByPrincipalId)
+          : {}),
       });
       await repos.audit.record(
         auditEntry(actor, {

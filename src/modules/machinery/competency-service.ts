@@ -84,6 +84,9 @@ export class MachineCompetencyService {
         companyId: string,
       ) => Promise<void>;
     },
+    /** Company self-approval policy — absent means self-review is always
+     *  denied (fail-closed, identical to an all-off policy). */
+    private readonly selfApproval?: import('../policy/self-approval-service.js').SelfApprovalPolicyService,
   ) {}
 
   private async assertConfigureAuthority(actorId: string, companyId: string): Promise<void> {
@@ -110,6 +113,7 @@ export class MachineCompetencyService {
       entityId: string;
       companyId: string;
       changedFields?: Record<string, { before: unknown; after: unknown }>;
+      metadata?: Record<string, unknown>;
     },
   ): Promise<void> {
     await tx.auditLog.create({
@@ -124,6 +128,7 @@ export class MachineCompetencyService {
         ...(entry.changedFields !== undefined
           ? { changedFields: entry.changedFields as Prisma.InputJsonValue }
           : {}),
+        ...(entry.metadata !== undefined ? { metadata: entry.metadata as Prisma.InputJsonValue } : {}),
       },
     });
   }
@@ -470,11 +475,17 @@ export class MachineCompetencyService {
       if (row.status !== 'PENDING_REVIEW') {
         throw new MachineryConflictError(`applicability is ${row.status} — review is final`);
       }
+      let selfGrant: import('../policy/self-approval-service.js').SelfApprovalGrant | null = null;
       if (row.submittedByPrincipalId === actor.actorId) {
-        throw new ForbiddenError(
+        const err = new ForbiddenError(
           'SELF_REVIEW_PROHIBITED',
           'the submitter can never review their own applicability proposal',
         );
+        if (this.selfApproval === undefined) throw err;
+        // Competency applicability is a company-scoped configuration object
+        // with no project/site binding — only company-level actor types can
+        // ever satisfy the scope rule here.
+        selfGrant = await this.selfApproval.enforceSelfApproval(tx, actor, companyId, 'MACHINERY_COMPETENCY', {}, err);
       }
       const subject = await tx.employee.findFirst({
         where: { id: row.employeeId, companyId },
@@ -525,6 +536,9 @@ export class MachineCompetencyService {
           outcome: { before: 'PENDING_REVIEW', after: input.decision },
           reason: { before: null, after: input.reason.trim() },
         },
+        ...(selfGrant !== null && this.selfApproval !== undefined
+          ? { metadata: this.selfApproval.auditEnrichment(selfGrant, row.submittedByPrincipalId) }
+          : {}),
       });
       return tx.machineCompetencyApplicability.findFirst({ where: { id, companyId } });
     });

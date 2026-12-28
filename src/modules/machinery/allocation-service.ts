@@ -183,7 +183,39 @@ export class MachineAllocationService {
       readiness: RequestReadinessGate;
       competency: RequestCompetencyEvaluator;
     },
+    /** Company self-approval policy — absent means self-decision is always
+     *  denied (fail-closed, identical to an all-off policy). */
+    private readonly selfApproval?: import('../policy/self-approval-service.js').SelfApprovalPolicyService,
   ) {}
+
+  /** Policy-aware separation enforcement for booking/custody decisions.
+   *  Returns the grant for audit enrichment when the policy authorizes the
+   *  self-decision; throws `err` (the original hard-coded error) otherwise. */
+  private async enforceBookingSeparation(
+    db: import('./types.js').Tx | PrismaClient,
+    actor: ActorContext,
+    companyId: string,
+    allocation: { siteId: string; projectId?: string | null },
+    err: ForbiddenError,
+  ): Promise<import('../policy/self-approval-service.js').SelfApprovalGrant> {
+    if (this.selfApproval === undefined) throw err;
+    return this.selfApproval.enforceSelfApproval(
+      db,
+      actor,
+      companyId,
+      'MACHINERY_BOOKING',
+      { projectId: allocation.projectId ?? null, siteId: allocation.siteId },
+      err,
+    );
+  }
+
+  private sapMeta(
+    grant: import('../policy/self-approval-service.js').SelfApprovalGrant | null,
+    creatorPrincipalId: string | null,
+  ): Record<string, Prisma.InputJsonValue> {
+    if (grant === null || this.selfApproval === undefined) return {};
+    return this.selfApproval.auditEnrichment(grant, creatorPrincipalId);
+  }
 
   private async requireEmployee(actor: ActorContext, companyId: string) {
     const emp = await this.prisma.employee.findFirst({
@@ -517,11 +549,19 @@ export class MachineAllocationService {
       OP_ALLOCATION_CANCEL,
     );
     // Self-decision denial — a requester who is also machinery staff must
-    // cancel through the requester path, not the review path.
+    // cancel through the requester path, not the review path — unless the
+    // company self-approval policy authorizes this actor, live.
+    let selfGrant: import('../policy/self-approval-service.js').SelfApprovalGrant | null = null;
     if (a0.request?.requesterPrincipalId === actor.actorId) {
-      throw new ForbiddenError(
-        'SELF_DECISION_DENIED',
-        'the requester cannot cancel a reservation through the machinery path — cancel the request instead',
+      selfGrant = await this.enforceBookingSeparation(
+        this.prisma,
+        actor,
+        companyId,
+        a0,
+        new ForbiddenError(
+          'SELF_DECISION_DENIED',
+          'the requester cannot cancel a reservation through the machinery path — cancel the request instead',
+        ),
       );
     }
     const site = await this.prisma.site.findFirst({
@@ -625,7 +665,7 @@ export class MachineAllocationService {
               entityId: allocationId,
               statusBefore: 'RESERVED',
               statusAfter: 'CANCELLED',
-              metadata: { code: a0.code, requestCode: a0.request?.code },
+              metadata: { code: a0.code, requestCode: a0.request?.code, ...this.sapMeta(selfGrant, a0.request?.requesterPrincipalId ?? null) },
             }) as never,
           });
           // Counterparties: requester side + other reviewers.
@@ -1121,10 +1161,17 @@ export class MachineAllocationService {
       actor, companyId, a0.machineryDepartmentId, OP_OPERATION_CLOSE,
     );
     await this.assertSiteScope(actor, companyId, a0.siteId);
+    let selfGrant: import('../policy/self-approval-service.js').SelfApprovalGrant | null = null;
     if (a0.request?.requesterPrincipalId === actor.actorId) {
-      throw new ForbiddenError(
-        'SELF_DECISION_DENIED',
-        'the requester cannot confirm the return of their own reservation through the machinery path',
+      selfGrant = await this.enforceBookingSeparation(
+        this.prisma,
+        actor,
+        companyId,
+        a0,
+        new ForbiddenError(
+          'SELF_DECISION_DENIED',
+          'the requester cannot confirm the return of their own reservation through the machinery path',
+        ),
       );
     }
     try {
@@ -1144,9 +1191,15 @@ export class MachineAllocationService {
         });
         if (latest === null) throw new MachineryEntityNotFoundError('MACHINE_ALLOCATION');
         if (latest.returnedByPrincipalId === actor.actorId) {
-          throw new ForbiddenError(
-            'SELF_DECISION_DENIED',
-            'the return submitter cannot confirm their own return',
+          selfGrant = await this.enforceBookingSeparation(
+            tx,
+            actor,
+            companyId,
+            a0,
+            new ForbiddenError(
+              'SELF_DECISION_DENIED',
+              'the return submitter cannot confirm their own return',
+            ),
           );
         }
         if (latest.returnedAt === null) {
@@ -1183,6 +1236,7 @@ export class MachineAllocationService {
           conditionObservations: input.conditionObservations ?? null,
           damageReportId: damage?.id ?? null,
           remarks: blankToNull(input.remarks),
+          ...this.sapMeta(selfGrant, a0.request?.requesterPrincipalId ?? null),
           photoDocumentIds: input.photoDocumentIds ?? [],
         });
         await this.writeAudit(tx, actor, companyId, 'MACHINE_ALLOCATION_RETURN_CONFIRMED', allocationId, latest.status, 'COMPLETED', { code: a0.code });
@@ -1239,14 +1293,21 @@ export class MachineAllocationService {
     await this.ops.assertOperationAtDepartment(
       actor, companyId, a0.machineryDepartmentId, OP_ALLOCATION_CANCEL,
     );
+    let selfGrant: import('../policy/self-approval-service.js').SelfApprovalGrant | null = null;
     if (a0.request?.requesterPrincipalId === actor.actorId) {
-      throw new ForbiddenError(
-        'SELF_DECISION_DENIED',
-        'the requester cannot release a reservation through the machinery path — cancel the request instead',
+      selfGrant = await this.enforceBookingSeparation(
+        this.prisma,
+        actor,
+        companyId,
+        a0,
+        new ForbiddenError(
+          'SELF_DECISION_DENIED',
+          'the requester cannot release a reservation through the machinery path — cancel the request instead',
+        ),
       );
     }
     await this.assertSiteScope(actor, companyId, a0.siteId);
-    return this.terminalizeTx(actor, companyId, a0, input, toStatus);
+    return this.terminalizeTx(actor, companyId, a0, input, toStatus, this.sapMeta(selfGrant, a0.request?.requesterPrincipalId ?? null));
   }
 
   /** M5 — system no-show. The monitor's auto-no-show sweep reuses the exact
@@ -1279,6 +1340,7 @@ export class MachineAllocationService {
     a0: MutationRow,
     input: { expectedVersion: number; reason: string; idempotencyKey: string },
     toStatus: 'RELEASED' | 'NO_SHOW',
+    selfEnrichment?: Record<string, unknown>,
   ) {
     const allocationId = a0.id;
     const actionName = toStatus === 'RELEASED' ? 'RELEASED' : 'NO_SHOW';
@@ -1347,7 +1409,7 @@ export class MachineAllocationService {
           commandFingerprint: this.commandFingerprint(commandName, input),
           reason: input.reason.trim(),
         });
-        await this.writeAudit(tx, actor, companyId, `MACHINE_ALLOCATION_${toStatus}`, allocationId, 'RESERVED', toStatus, { code: a0.code });
+        await this.writeAudit(tx, actor, companyId, `MACHINE_ALLOCATION_${toStatus}`, allocationId, 'RESERVED', toStatus, { code: a0.code, ...(selfEnrichment ?? {}) });
         await this.notify(tx, companyId, a0, actor.actorId, `MACHINE_ALLOCATION_${toStatus}`, `malloc:${allocationId}:${commandName}:${input.expectedVersion}`);
         const row = await this.reload(tx, companyId, allocationId);
         return { allocation: this.toSummary(row), replayed: false };
@@ -1693,10 +1755,17 @@ export class MachineAllocationService {
       actor, companyId, a0.machineryDepartmentId,
       input.decision === 'APPROVED' ? OP_EXTENSION_APPROVE : OP_EXTENSION_REJECT,
     );
+    let selfGrant: import('../policy/self-approval-service.js').SelfApprovalGrant | null = null;
     if (a0.request?.requesterPrincipalId === actor.actorId) {
-      throw new ForbiddenError(
-        'SELF_DECISION_DENIED',
-        'the requester cannot decide an extension on their own reservation',
+      selfGrant = await this.enforceBookingSeparation(
+        this.prisma,
+        actor,
+        companyId,
+        a0,
+        new ForbiddenError(
+          'SELF_DECISION_DENIED',
+          'the requester cannot decide an extension on their own reservation',
+        ),
       );
     }
     await this.assertSiteScope(actor, companyId, a0.siteId);
@@ -1729,9 +1798,15 @@ export class MachineAllocationService {
         const proposedBy = (proposal?.payloadJson as { proposedByPrincipalId?: string } | null)
           ?.proposedByPrincipalId ?? null;
         if (proposedBy === actor.actorId) {
-          throw new ForbiddenError(
-            'SELF_DECISION_DENIED',
-            'the extension proposer cannot decide their own proposal',
+          selfGrant = await this.enforceBookingSeparation(
+            tx,
+            actor,
+            companyId,
+            a0,
+            new ForbiddenError(
+              'SELF_DECISION_DENIED',
+              'the extension proposer cannot decide their own proposal',
+            ),
           );
         }
         const machine = await this.loadMachine(tx, companyId, a0.machineId);
@@ -1779,7 +1854,7 @@ export class MachineAllocationService {
           decidedByPrincipalId: actor.actorId,
           proposedByPrincipalId: proposedBy,
         });
-        await this.writeAudit(tx, actor, companyId, `MACHINE_ALLOCATION_${actionName}`, allocationId, a0.status, a0.status, { code: a0.code, decision: input.decision });
+        await this.writeAudit(tx, actor, companyId, `MACHINE_ALLOCATION_${actionName}`, allocationId, a0.status, a0.status, { code: a0.code, decision: input.decision, ...this.sapMeta(selfGrant, a0.request?.requesterPrincipalId ?? proposedBy) });
         await this.notify(tx, companyId, a0, actor.actorId, 'MACHINE_ALLOCATION_EXTENSION_DECIDED', `malloc:${allocationId}:extension-decided:${input.expectedVersion}`);
         const row = await this.reload(tx, companyId, allocationId);
         return { allocation: this.toSummary(row), replayed: false };
@@ -1819,10 +1894,17 @@ export class MachineAllocationService {
     await this.ops.assertOperationAtDepartment(
       actor, companyId, a0.machineryDepartmentId, OP_SCHEDULE_ADJUST,
     );
+    let selfGrant: import('../policy/self-approval-service.js').SelfApprovalGrant | null = null;
     if (a0.request?.requesterPrincipalId === actor.actorId) {
-      throw new ForbiddenError(
-        'SELF_DECISION_DENIED',
-        'the requester cannot reschedule their own reservation through the machinery path',
+      selfGrant = await this.enforceBookingSeparation(
+        this.prisma,
+        actor,
+        companyId,
+        a0,
+        new ForbiddenError(
+          'SELF_DECISION_DENIED',
+          'the requester cannot reschedule their own reservation through the machinery path',
+        ),
       );
     }
     await this.assertSiteScope(actor, companyId, a0.siteId);
@@ -1866,7 +1948,7 @@ export class MachineAllocationService {
           newEndAt: input.newEndAt.toISOString(),
           reason: input.reason.trim(),
         });
-        await this.writeAudit(tx, actor, companyId, 'MACHINE_ALLOCATION_RESCHEDULED', allocationId, 'RESERVED', 'RESERVED', { code: a0.code });
+        await this.writeAudit(tx, actor, companyId, 'MACHINE_ALLOCATION_RESCHEDULED', allocationId, 'RESERVED', 'RESERVED', { code: a0.code, ...this.sapMeta(selfGrant, a0.request?.requesterPrincipalId ?? null) });
         await this.notify(tx, companyId, a0, actor.actorId, 'MACHINE_ALLOCATION_RESCHEDULED', `malloc:${allocationId}:reschedule:${input.expectedVersion}`);
         const row = await this.reload(tx, companyId, allocationId);
         return { allocation: this.toSummary(row), replayed: false };
@@ -3126,8 +3208,15 @@ export class MachineAllocationService {
           }
           throw new AppError(409, 'ADJUSTMENT_ALREADY_DECIDED', `the adjustment is already ${adjustment.status}`);
         }
+        let adjSelfGrant: import('../policy/self-approval-service.js').SelfApprovalGrant | null = null;
         if (adjustment.proposedByPrincipalId === actor.actorId) {
-          throw new ForbiddenError('SELF_DECISION_DENIED', 'the proposer cannot decide their own adjustment');
+          adjSelfGrant = await this.enforceBookingSeparation(
+            tx,
+            actor,
+            companyId,
+            a0,
+            new ForbiddenError('SELF_DECISION_DENIED', 'the proposer cannot decide their own adjustment'),
+          );
         }
         if (input.decision === 'APPROVED') {
           if (adjustment.consentRequired && adjustment.consentedByPrincipalId === null) {
@@ -3246,6 +3335,7 @@ export class MachineAllocationService {
                     appliedEndAt: adjustment.proposedEndAt.toISOString(),
                   }
                 : {}),
+              ...this.sapMeta(adjSelfGrant, adjustment.proposedByPrincipalId),
             } as never,
           },
         });
