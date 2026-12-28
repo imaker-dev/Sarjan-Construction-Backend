@@ -197,6 +197,8 @@ const TITLES: Record<string, (s: Record<string, string>) => string> = {
     `Daily Onboarding Digest (${s.siteName ?? 'site'}): ${s.incompleteWorkers ?? '0'} worker(s), ${s.incompleteContractors ?? '0'} contractor(s) pending`.trim(),
   TVT_SESSION_REMINDER: (s) =>
     `Toolbox Talk: ${s.title ?? 'Toolbox Talk'} at ${s.siteName ?? 'site'} starts at ${s.startTime ?? ''} (${s.localDate ?? ''})`.trim(),
+  ATTENDANCE_CLOCK_IN_REMINDER: (s) =>
+    `Clock-in reminder (${s.businessDate ?? 'today'}): please clock in to start your shift`,
   // Hazard lifecycle — hazardTitle + toStatus are the only summary fields the
   // emitter sends; descriptions/GPS/notes/linked-person data never reach here.
   SAFETY_HAZARD_SUBMITTED: (s) => `Hazard reported: ${s.hazardTitle ?? 'safety hazard'}`,

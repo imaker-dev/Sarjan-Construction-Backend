@@ -41,6 +41,7 @@ export const HO_ADMIN_PERMISSIONS: readonly string[] = [
   'LEAVE_APPROVE',
   'LEAVE_MANAGE',
   'AUDIT_LOG_VIEW',
+  'MACHINERY_FUEL_READ',
 ];
 export const PROJECT_DIRECTOR_ROLE_KEY = 'PROJECT_DIRECTOR';
 export const PROJECT_INCHARGE_ROLE_KEY = 'PROJECT_INCHARGE';
@@ -149,6 +150,7 @@ export const FINANCE_API_PERMISSIONS: readonly string[] = [
   'FINANCE_PAYROLL_MANAGE',
   'FINANCE_REPORT_READ',
   'FINANCE_REPORT_EXPORT',
+  'MACHINERY_FUEL_READ',
 ];
 
 /** Shared non-finance baseline every Finance staffer needs to work at all. */

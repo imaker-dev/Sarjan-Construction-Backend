@@ -1,5 +1,5 @@
 -- ============================================================================
--- Diesel/Fuel F2 — machine requests, dispensing issues, machine fills,
+-- Diesel/Fuel F2 - machine requests, dispensing issues, machine fills,
 -- measured returns, acknowledgement disputes.
 -- All tables follow the F1 scalar-reference discipline: tenant-safety comes
 -- from (id, companyId) composite unique keys + explicit FK clauses here.
@@ -281,7 +281,7 @@ ALTER TABLE "MachineFuelLedgerEntry" ADD CONSTRAINT "MachineFuelLedgerEntry_retu
     FOREIGN KEY ("returnId", "companyId") REFERENCES "MachineFuelReturn"("id", "companyId") ON DELETE RESTRICT;
 
 -- 9. Company settings: the documented, configurable pump-totalizer
---    consistency tolerance (closing − opening ≈ dispensed quantity).
+--    consistency tolerance (closing - opening ~= dispensed quantity).
 ALTER TABLE "CompanyFuelSettings" ADD COLUMN "totalizerToleranceLitres" DECIMAL(14,3);
 
 -- 10. Issue.disputeId back-reference (dispute unique-per-issue enforced above).

@@ -27,6 +27,16 @@ const UserProfile = Type.Object({
   operations: Type.Optional(Type.Array(Type.String())),
 });
 
+const ClockInReminderSchema = Type.Object({
+  required: Type.Boolean(),
+  businessDate: Type.Union([Type.String(), Type.Null()]),
+  reason: Type.String(),
+  shiftStartAt: Type.Union([Type.String(), Type.Null()]),
+  siteId: Type.Union([Type.String({ format: 'uuid' }), Type.Null()]),
+  headOfficeId: Type.Union([Type.String({ format: 'uuid' }), Type.Null()]),
+  message: Type.Union([Type.String(), Type.Null()]),
+});
+
 const TokenResponse = Type.Object({
   accessToken: Type.String(),
   refreshToken: Type.String(),
@@ -36,6 +46,7 @@ const TokenResponse = Type.Object({
   roles: Type.Optional(Type.Array(Type.String())),
   user: Type.Optional(UserProfile),
   impersonated: Type.Optional(Type.Boolean()),
+  clockInReminder: Type.Optional(ClockInReminderSchema),
 });
 
 const MfaChallengeResponse = Type.Object({
@@ -172,6 +183,7 @@ const UserMeResponseSchema = Type.Object({
     }),
   ),
   operations: Type.Optional(Type.Array(Type.String())),
+  clockInReminder: Type.Optional(ClockInReminderSchema),
   assignments: Type.Array(
     Type.Object({
       id: Type.String({ format: 'uuid' }),
@@ -309,6 +321,7 @@ const UserAggregatedProfileResponseSchema = Type.Object({
       availableDays: Type.Number(),
     }),
   ),
+  clockInReminder: Type.Optional(ClockInReminderSchema),
   documents: Type.Optional(Type.Array(UserDocumentItemSchema)),
 });
 

@@ -50,6 +50,7 @@ export const EVT_MACHINE_DAMAGE_CRITICAL = 'MACHINE_DAMAGE_CRITICAL';
 export const EVT_MACHINE_SAFETY_HOLD_APPLIED = 'MACHINE_SAFETY_HOLD_APPLIED';
 export const EVT_MACHINE_GARAGE_PLACED = 'MACHINE_GARAGE_PLACED';
 export const EVT_MACHINE_GARAGE_RELEASED = 'MACHINE_GARAGE_RELEASED';
+export const EVT_ATTENDANCE_CLOCK_IN_REMINDER = 'ATTENDANCE_CLOCK_IN_REMINDER';
 
 /** Payload fields are safe identifiers/statuses only — never record values. */
 export interface OutboxEmitInput {

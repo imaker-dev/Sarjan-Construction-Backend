@@ -6,6 +6,7 @@ import type { AuthUnitOfWork, PrincipalDetails } from './repository.js';
 import type { ActorContext } from '../organization/types.js';
 import type { MfaService, MfaChallengeResult } from './mfa.js';
 import type { DelegationPolicyDto } from '../organization/delegation.js';
+import type { ClockInReminderStatus } from '../attendance/clock-in-reminder.js';
 import { OrgEntityNotFoundError } from '../organization/errors.js';
 import {
   type UserProfileCache,
@@ -102,6 +103,7 @@ export interface UserAggregatedProfileResponse {
     carriedOverDays: number;
     availableDays: number;
   }[];
+  clockInReminder?: ClockInReminderStatus;
   documents?: {
     id: string;
     documentType: string;
@@ -152,6 +154,7 @@ export interface AuthResult {
   roles?: string[];
   user?: AuthenticatedUser;
   impersonated?: boolean;
+  clockInReminder?: ClockInReminderStatus;
 }
 
 export type LoginResult = AuthResult | MfaChallengeResult;
@@ -178,6 +181,10 @@ export class AuthService {
     readonly mfaService?: MfaService | undefined,
     private readonly resolveDelegations?: (companyId: string) => Promise<DelegationPolicyDto>,
     private readonly signCompanyLogoUrl?: (companyId: string, documentId: string) => string,
+    private readonly resolveClockInReminder?: (
+      principalId: string,
+      opts?: { emitNotification?: boolean },
+    ) => Promise<ClockInReminderStatus>,
   ) {}
 
   private buildCompanySummary(
@@ -370,6 +377,13 @@ export class AuthService {
           : undefined;
       if (operations !== undefined) userInfo.operations = operations;
 
+      const clockInReminder =
+        !impersonatedBy && this.resolveClockInReminder !== undefined
+          ? await this.resolveClockInReminder(pId, { emitNotification: true }).catch(
+              () => undefined,
+            )
+          : undefined;
+
       return {
         accessToken: this.tokens.signAccessToken(pId, session.id),
         refreshToken,
@@ -378,6 +392,7 @@ export class AuthService {
         roles,
         user: userInfo,
         ...(impersonatedBy ? { impersonated: true } : {}),
+        ...(clockInReminder !== undefined ? { clockInReminder } : {}),
       };
     });
   }
@@ -798,21 +813,31 @@ export class AuthService {
    */
   private async withLiveOperations(profile: UserProfileResponse): Promise<UserProfileResponse> {
     const companyId = profile.company?.id ?? null;
-    const [operations, delegations] = await Promise.all([
+    const [operations, delegations, clockInReminder] = await Promise.all([
       profile.employeeId !== null && companyId !== null && this.resolveOperations !== undefined
         ? this.resolveOperations(companyId, profile.employeeId)
         : Promise.resolve(undefined),
       companyId !== null && this.resolveDelegations !== undefined
         ? this.resolveDelegations(companyId)
         : Promise.resolve(undefined),
+      this.resolveClockInReminder !== undefined
+        ? this.resolveClockInReminder(profile.id, { emitNotification: false }).catch(
+            () => undefined,
+          )
+        : Promise.resolve(undefined),
     ]);
-    if (operations === undefined && delegations === undefined) {
+    if (
+      operations === undefined &&
+      delegations === undefined &&
+      clockInReminder === undefined
+    ) {
       return profile;
     }
     return {
       ...profile,
       ...(operations !== undefined ? { operations } : {}),
       ...(delegations !== undefined ? { delegations } : {}),
+      ...(clockInReminder !== undefined ? { clockInReminder } : {}),
     };
   }
 
@@ -979,6 +1004,13 @@ export class AuthService {
       mfaType = status.mfaType;
     }
 
+    const clockInReminder =
+      this.resolveClockInReminder !== undefined
+        ? await this.resolveClockInReminder(principalId, { emitNotification: false }).catch(
+            () => undefined,
+          )
+        : undefined;
+
     return {
       principal: {
         id: full.id,
@@ -1020,6 +1052,7 @@ export class AuthService {
         activeSession: activeSessionData,
       },
       leaveBalances: leaveBalancesData,
+      ...(clockInReminder !== undefined ? { clockInReminder } : {}),
       documents: profileDocumentsData,
     };
   }

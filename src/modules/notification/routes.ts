@@ -23,6 +23,11 @@ export interface NotificationRoutesDeps {
   gateway: NotificationGateway;
   /** Verifies access tokens AND ticket JWTs — returns raw claims. */
   verifyToken: (token: string) => Record<string, unknown>;
+  /** Optional hook run right after a socket is attached to push pending state (e.g. clock-in reminder). */
+  onConnected?: (
+    binding: { principalId: string; companyId: string; sessionId: string },
+    socket: NotificationSocket,
+  ) => void | Promise<void>;
 }
 
 /**
@@ -134,6 +139,11 @@ export function notificationRoutes(deps: NotificationRoutesDeps) {
       try {
         const binding = await authenticateSocket(request, deps);
         deps.gateway.attach(binding, ws);
+        if (deps.onConnected) {
+          void Promise.resolve(deps.onConnected(binding, ws)).catch((err: unknown) => {
+            request.log.warn({ err }, 'ws onConnected hook failed');
+          });
+        }
       } catch (error) {
         request.log.warn({ err: error }, 'ws auth failed');
         ws.close(4401, 'unauthorized');

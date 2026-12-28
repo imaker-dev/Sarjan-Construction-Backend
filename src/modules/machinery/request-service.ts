@@ -321,6 +321,51 @@ const REQUEST_SELECT = {
 
 type RequestRow = Prisma.MachineRequestGetPayload<{ select: typeof REQUEST_SELECT }>;
 
+const MACHINE_ENRICHED_SELECT = {
+  id: true,
+  code: true,
+  name: true,
+  categoryId: true,
+  categoryRevision: true,
+  departmentId: true,
+  siteId: true,
+  projectId: true,
+  ownershipType: true,
+  subcategory: true,
+  description: true,
+  manufacturer: true,
+  model: true,
+  manufacturingYear: true,
+  serialNumber: true,
+  registrationNumber: true,
+  engineNumber: true,
+  chassisNumber: true,
+  specifications: true,
+  capacityValue: true,
+  capacityUnit: true,
+  ratedPowerValue: true,
+  ratedPowerUnit: true,
+  energyType: true,
+  tankCapacityLitres: true,
+  hasHourMeter: true,
+  hasOdometer: true,
+  initialHourMeterReading: true,
+  initialOdometerReading: true,
+  readingAt: true,
+  workArea: true,
+  zone: true,
+  storageLocation: true,
+  plannedArrivalAt: true,
+  receivedAt: true,
+  receiptSource: true,
+  receiptReference: true,
+  initialCondition: true,
+  observedDamage: true,
+  conditionRemarks: true,
+  status: true,
+  registerState: true,
+} satisfies Prisma.MachineSelect;
+
 export class MachineRequestService {
   constructor(
     private readonly prisma: PrismaClient,
@@ -332,7 +377,113 @@ export class MachineRequestService {
     /** Company self-approval policy — absent means self-decision is always
      *  denied (fail-closed, identical to an all-off policy). */
     private readonly selfApproval?: import('../policy/self-approval-service.js').SelfApprovalPolicyService,
+    /** Optional media URL signer so list/detail/history responses include signed machine photos. */
+    private readonly signDocumentUrl?: (companyId: string, documentId: string) => string,
   ) {}
+
+  private signUrl(companyId: string, documentId: string): string | null {
+    return this.signDocumentUrl ? this.signDocumentUrl(companyId, documentId) : null;
+  }
+
+  /** Tenant-scoped batch loader returning full non-sensitive machine objects with category and signed photos. */
+  private async loadMachinesById(
+    db: PrismaClient | Tx,
+    companyId: string,
+    machineIds: string[],
+  ) {
+    const uniqueIds = [...new Set(machineIds)];
+    if (uniqueIds.length === 0) return new Map<string, Record<string, unknown>>();
+    const rows = await db.machine.findMany({
+      where: { companyId, id: { in: uniqueIds } },
+      select: MACHINE_ENRICHED_SELECT,
+    });
+    if (rows.length === 0) return new Map<string, Record<string, unknown>>();
+    const catIds = [...new Set(rows.map((m) => m.categoryId))];
+    const [categories, photos] = await Promise.all([
+      catIds.length === 0
+        ? Promise.resolve([])
+        : db.machineryCategory.findMany({
+            where: { companyId, id: { in: catIds } },
+            select: { id: true, key: true, name: true },
+          }),
+      db.machinePhoto.findMany({
+        where: { companyId, machineId: { in: uniqueIds } },
+        orderBy: [{ isPrimary: 'desc' }, { sortOrder: 'asc' }, { attachedAt: 'asc' }],
+        select: { machineId: true, documentId: true, isPrimary: true },
+      }),
+    ]);
+    const catBy = new Map(categories.map((c) => [c.id, c]));
+    const photosByMachine = new Map<string, { documentId: string; isPrimary: boolean }[]>();
+    for (const p of photos) {
+      const list = photosByMachine.get(p.machineId) ?? [];
+      list.push(p);
+      photosByMachine.set(p.machineId, list);
+    }
+    const dec = (v: { toString: () => string } | null | undefined): string | null =>
+      v === null || v === undefined ? null : v.toString();
+    const out = new Map<string, Record<string, unknown>>();
+    for (const m of rows) {
+      const cat = catBy.get(m.categoryId) ?? null;
+      const mPhotos = photosByMachine.get(m.id) ?? [];
+      const primaryPhoto = mPhotos.find((p) => p.isPrimary) ?? mPhotos[0] ?? null;
+      const photoDocumentIds = mPhotos.map((p) => p.documentId);
+      const photoUrls = mPhotos
+        .map((p) => this.signUrl(companyId, p.documentId))
+        .filter((u): u is string => u !== null);
+      const primaryPhotoUrl = primaryPhoto ? this.signUrl(companyId, primaryPhoto.documentId) : null;
+      out.set(m.id, {
+        id: m.id,
+        code: m.code,
+        name: m.name,
+        categoryId: m.categoryId,
+        categoryName: cat?.name ?? null,
+        category: cat,
+        categoryRevision: m.categoryRevision,
+        departmentId: m.departmentId,
+        siteId: m.siteId,
+        projectId: m.projectId,
+        ownershipType: m.ownershipType,
+        subcategory: m.subcategory,
+        description: m.description,
+        manufacturer: m.manufacturer,
+        model: m.model,
+        manufacturingYear: m.manufacturingYear,
+        serialNumber: m.serialNumber,
+        registrationNumber: m.registrationNumber,
+        engineNumber: m.engineNumber,
+        chassisNumber: m.chassisNumber,
+        specifications: m.specifications,
+        capacityValue: dec(m.capacityValue),
+        capacityUnit: m.capacityUnit,
+        ratedPowerValue: dec(m.ratedPowerValue),
+        ratedPowerUnit: m.ratedPowerUnit,
+        energyType: m.energyType,
+        tankCapacityLitres: dec(m.tankCapacityLitres),
+        hasHourMeter: m.hasHourMeter,
+        hasOdometer: m.hasOdometer,
+        initialHourMeterReading: dec(m.initialHourMeterReading),
+        initialOdometerReading: dec(m.initialOdometerReading),
+        readingAt: m.readingAt,
+        workArea: m.workArea,
+        zone: m.zone,
+        storageLocation: m.storageLocation,
+        plannedArrivalAt: m.plannedArrivalAt,
+        receivedAt: m.receivedAt,
+        receiptSource: m.receiptSource,
+        receiptReference: m.receiptReference,
+        initialCondition: m.initialCondition,
+        observedDamage: m.observedDamage,
+        conditionRemarks: m.conditionRemarks,
+        status: m.status,
+        registerState: m.registerState,
+        primaryPhotoDocumentId: primaryPhoto?.documentId ?? null,
+        primaryPhotoUrl,
+        photoDocumentIds,
+        photoUrls,
+      });
+    }
+    return out;
+  }
 
   /** Audit/event enrichment for a policy-authorized self-decision — empty
    *  object for ordinary (non-self) decisions. */
@@ -2853,8 +3004,17 @@ export class MachineRequestService {
           select: { principalId: true, employeeCode: true, displayName: true },
         });
     const actorBy = new Map(actors.map((a) => [a.principalId, a]));
+    const machineIds = [r.machineId, r.decidedMachineId].filter(
+      (id): id is string => id !== null,
+    );
+    const machineBy = await this.loadMachinesById(this.prisma, companyId, machineIds);
     return {
-      request: this.toSummary(r),
+      request: {
+        ...this.toSummary(r),
+        machine: r.machineId !== null ? (machineBy.get(r.machineId) ?? null) : null,
+        decidedMachine:
+          r.decidedMachineId !== null ? (machineBy.get(r.decidedMachineId) ?? null) : null,
+      },
       events: events.map((e) => ({
         id: e.id,
         action: e.action,
@@ -3589,7 +3749,7 @@ export class MachineRequestService {
     const categoryIds = [
       ...new Set(rows.map((r) => r.categoryId).filter((id): id is string => id !== null)),
     ];
-    const [sites, depts, emps, machines, categories] = await Promise.all([
+    const [sites, depts, emps, machineBy, categories] = await Promise.all([
       this.prisma.site.findMany({
         where: { companyId, id: { in: siteIds } },
         select: { id: true, code: true, name: true },
@@ -3604,12 +3764,7 @@ export class MachineRequestService {
             where: { companyId, id: { in: empIds } },
             select: { id: true, employeeCode: true, displayName: true },
           }),
-      machineIds.length === 0
-        ? Promise.resolve([])
-        : this.prisma.machine.findMany({
-            where: { companyId, id: { in: machineIds } },
-            select: { id: true, code: true, name: true, siteId: true },
-          }),
+      this.loadMachinesById(this.prisma, companyId, machineIds),
       categoryIds.length === 0
         ? Promise.resolve([])
         : this.prisma.machineryCategory.findMany({
@@ -3620,7 +3775,6 @@ export class MachineRequestService {
     const siteBy = new Map(sites.map((s) => [s.id, s]));
     const deptBy = new Map(depts.map((d) => [d.id, d]));
     const empBy = new Map(emps.map((e) => [e.id, e]));
-    const machineBy = new Map(machines.map((m) => [m.id, m]));
     const categoryBy = new Map(categories.map((c) => [c.id, c]));
     return rows.map((r) => ({
       ...this.toSummary(r),
@@ -3647,7 +3801,7 @@ export class MachineRequestService {
       ),
       machines: [r.machineId, r.decidedMachineId].filter((x): x is string => x !== null),
     };
-    const [site, departments, employees, machines, category, pendingAlt, latestAllocation] =
+    const [site, departments, employees, machineBy, category, pendingAlt, latestAllocation] =
       await Promise.all([
         db.site.findFirst({ where: { id: r.siteId, companyId }, select: { id: true, code: true, name: true } }),
         db.department.findMany({
@@ -3660,12 +3814,7 @@ export class MachineRequestService {
               where: { companyId, id: { in: refIds.emps } },
               select: { id: true, employeeCode: true, displayName: true },
             }),
-        refIds.machines.length === 0
-          ? Promise.resolve([])
-          : db.machine.findMany({
-              where: { companyId, id: { in: refIds.machines } },
-              select: { id: true, code: true, name: true, siteId: true },
-            }),
+        this.loadMachinesById(db, companyId, refIds.machines),
         r.categoryId === null
           ? Promise.resolve(null)
           : db.machineryCategory.findFirst({
@@ -3699,7 +3848,6 @@ export class MachineRequestService {
       ]);
     const deptBy = new Map(departments.map((d) => [d.id, d]));
     const empBy = new Map(employees.map((e) => [e.id, e]));
-    const machineBy = new Map(machines.map((m) => [m.id, m]));
     const num = (v: { toNumber?: () => number } | null): number | null =>
       v === null ? null : typeof v.toNumber === 'function' ? v.toNumber() : Number(v);
     return {

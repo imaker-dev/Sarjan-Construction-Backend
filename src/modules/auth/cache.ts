@@ -1,5 +1,6 @@
 import type { Redis } from 'ioredis';
 import type { DelegationPolicyDto } from '../organization/delegation.js';
+import type { ClockInReminderStatus } from '../attendance/clock-in-reminder.js';
 
 export interface UserProfileResponse {
   id: string;
@@ -39,6 +40,7 @@ export interface UserProfileResponse {
   isCompanyScoped?: boolean;
   delegations?: DelegationPolicyDto;
   operations?: string[];
+  clockInReminder?: ClockInReminderStatus;
   assignments: {
     id: string;
     roleKey: string;

@@ -58,6 +58,7 @@ import { FormService } from './modules/form/service.js';
 import { formRoutes } from './modules/form/routes.js';
 import { PrismaFormUnitOfWork } from './modules/form/repository.js';
 import { AttendanceService } from './modules/attendance/service.js';
+import { ClockInReminderService } from './modules/attendance/clock-in-reminder.js';
 import { attendanceRoutes } from './modules/attendance/routes.js';
 import { PrismaAttendanceUnitOfWork } from './modules/attendance/repository.js';
 import { AttendanceWorker } from './modules/attendance/worker.js';
@@ -2373,6 +2374,8 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
       (token) => app.jwt.verify<MfaTokenPayload>(token),
     );
 
+  let clockInReminderService: ClockInReminderService | undefined;
+
   authService ??= new AuthService(
     new PrismaAuthUnitOfWork(app.prisma),
     app.tokenService,
@@ -2391,6 +2394,18 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
         '/api/v1/org/company/logo',
         { companyId, targetId: companyId, documentId },
       ),
+    (principalId, opts) =>
+      clockInReminderService !== undefined
+        ? clockInReminderService.evaluate(principalId, opts)
+        : Promise.resolve({
+            required: false,
+            businessDate: null,
+            reason: 'NOT_APPLICABLE' as const,
+            shiftStartAt: null,
+            siteId: null,
+            headOfficeId: null,
+            message: null,
+          }),
   );
   accessControl ??= new AccessControlService({
     principals: makeAuthRepos(app.prisma).principals,
@@ -2435,10 +2450,11 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
 
   // Notifications: durable inbox + ticket + realtime stream. The service is
   // lazy-injectable for tests; the WS gateway subscribes lazily per principal.
+  const notificationPublisher = new RedisNotificationPublisher(app.redis);
   notificationService ??= new NotificationService({
     uow: new PrismaNotificationUnitOfWork(app.prisma),
     ticketStore: new RedisTicketStore(app.redis),
-    publisher: new RedisNotificationPublisher(app.redis),
+    publisher: notificationPublisher,
     signTicket: (claims) => app.jwt.sign(claims, { expiresIn: '30s' }),
     buildActorContext: (claims, meta) => authService.buildActorContext(claims, meta),
     mailService,
@@ -2459,6 +2475,11 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
       gateway: notificationGateway,
       verifyToken: (token) =>
         app.jwt.verify<Record<string, unknown>>(token, { algorithms: ['HS256'] } as never),
+      onConnected: (binding, ws) => {
+        if (clockInReminderService !== undefined) {
+          return clockInReminderService.pushPendingOnSocketConnect(binding, (msg) => ws.send(msg));
+        }
+      },
     }),
     { prefix: '/api/v1' },
   );
@@ -2943,6 +2964,10 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
       selfApprovalPolicyService,
     );
   await app.register(attendanceRoutes(attendanceService), { prefix: '/api/v1' });
+  clockInReminderService = new ClockInReminderService(app.prisma, {
+    scheduleResolver: scheduleService,
+    publisher: notificationPublisher,
+  });
   const tvtReminderService = new TvtReminderService(new PrismaTvtReminderUnitOfWork(app.prisma), {
     hasPermission: (pid: string, key: string, target: ScopeTarget) =>
       accessControl.hasPermission(pid, key, target),
@@ -3061,6 +3086,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
       },
     },
     selfApprovalPolicyService,
+    signMachineMediaUrl,
   );
   await app.register(machineRequestRoutes(machineRequestService), { prefix: '/api/v1' });
   // Machine Booking M3 — reservation surfaces share the operation-access

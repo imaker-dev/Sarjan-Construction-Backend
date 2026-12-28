@@ -1138,7 +1138,10 @@ export class MachineInspectionService {
         // Idempotent resume — covers retry-after-start AND post-reassignment
         // continuation: the pinned resolution and prior attributed work are
         // preserved; the task flips (back) to IN_PROGRESS.
-        if (task.status === 'IN_PROGRESS') return { task, report: existing, alreadyStarted: true };
+        if (task.status === 'IN_PROGRESS') {
+          const [item] = await this.taskItems(companyId, [task], employee);
+          return { task, report: existing, alreadyStarted: true, machine: item?.machine ?? null };
+        }
         const resumed = await this.prisma.machineInspectionTask.updateMany({
           where: {
             id: taskId,
@@ -1153,7 +1156,8 @@ export class MachineInspectionService {
           where: { id: taskId, companyId },
           include: { members: true },
         });
-        return { task: fresh, report: existing, alreadyStarted: true };
+        const [item] = fresh ? await this.taskItems(companyId, [fresh], employee) : [undefined];
+        return { task: fresh, report: existing, alreadyStarted: true, machine: item?.machine ?? null };
       }
     }
     if (task.status !== 'ASSIGNED' && task.status !== 'RETURNED') {
@@ -1241,6 +1245,11 @@ export class MachineInspectionService {
         include: { members: true },
       });
       return { task: fresh, report, alreadyStarted: false };
+    }).then(async (result) => {
+      const [item] = result.task
+        ? await this.taskItems(companyId, [result.task], employee)
+        : [undefined];
+      return { ...result, machine: item?.machine ?? null };
     });
   }
 

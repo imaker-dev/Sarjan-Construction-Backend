@@ -530,7 +530,7 @@ export function machineInspectionRoutes(
         { preHandler: guard, schema: { params: IdParams } },
         async (request) => {
           // Read authority is the task read itself — no separate rule.
-          await service.getTask(
+          const taskDetail = await service.getTask(
             actorOf(request),
             companyIdOf(request),
             (request.params as { id: string }).id,
@@ -540,6 +540,7 @@ export function machineInspectionRoutes(
               companyIdOf(request),
               (request.params as { id: string }).id,
             ),
+            machine: taskDetail.item?.machine ?? null,
             contract:
               'PENDING rows fire at scheduledForUtc; SENT rows carried their outbox event in the same commit; SUPERSEDED rows were terminated by completion/cancellation and never fired',
           };
