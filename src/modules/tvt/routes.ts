@@ -243,10 +243,27 @@ const RosterQuery = Type.Object({
 export function tvtRoutes(service: TvtService) {
   return async function routes(app: FastifyInstance) {
     const perm = (
-      _key: string,
-      _resolveScope: (r: FastifyRequest) => ScopeTarget | Promise<ScopeTarget>,
+      key: string,
+      resolveScope: (r: FastifyRequest) => ScopeTarget | Promise<ScopeTarget>,
     ) => ({
-      preHandler: [app.authenticate, app.tenantCompanyGuard],
+      preHandler: [
+        app.authenticate,
+        app.tenantCompanyGuard,
+        app.requirePermission(key, resolveScope),
+      ],
+    });
+    const listPerm = (key: string) => ({
+      preHandler: [
+        app.authenticate,
+        app.tenantCompanyGuard,
+        async (r: FastifyRequest) => {
+          const q = (r.query ?? {}) as { siteId?: string };
+          if (q.siteId !== undefined) {
+            return app.requirePermission(key, companyScope)(r);
+          }
+          return app.requireAnyScopePermission(key, companyIdOf)(r);
+        },
+      ],
     });
     const companyScope = (r: FastifyRequest): ScopeTarget => {
       const companyId = companyIdOf(r);
@@ -297,7 +314,7 @@ export function tvtRoutes(service: TvtService) {
       '/tvt/schedules',
       {
         schema: { tags: ['TVT Sessions'], querystring: ScheduleListQuery },
-        ...perm('TVT_SESSION_READ', companyScope),
+        ...listPerm('TVT_SESSION_READ'),
       },
       async (req) =>
         service.listSchedules(
@@ -361,7 +378,7 @@ export function tvtRoutes(service: TvtService) {
       '/tvt/sessions',
       {
         schema: { tags: ['TVT Sessions'], querystring: ListQuery },
-        ...perm('TVT_SESSION_READ', companyScope),
+        ...listPerm('TVT_SESSION_READ'),
       },
       async (req) => {
         const q = req.query as Record<string, unknown>;

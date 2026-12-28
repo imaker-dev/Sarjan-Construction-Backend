@@ -535,6 +535,21 @@ export class PlatformService {
     return this.uow.run(async (repos) => {
       const company = await repos.companies.findById(companyId, companyId);
       if (!company || company.isPlatform) throw new OrgEntityNotFoundError('COMPANY');
+      // Prevent cross-tenant token revocation / account takeover: target must
+      // belong to this company and be its owner principal when determinable.
+      const boundEmployee = await repos.employees.findByPrincipalCompany(
+        adminPrincipalId,
+        companyId,
+      );
+      if (!boundEmployee) {
+        throw new OrgEntityNotFoundError('PRINCIPAL');
+      }
+      if (repos.companies.findOwnerPrincipalId) {
+        const ownerPrincipalId = await repos.companies.findOwnerPrincipalId(companyId);
+        if (ownerPrincipalId !== null && ownerPrincipalId !== adminPrincipalId) {
+          throw new OrgEntityNotFoundError('PRINCIPAL');
+        }
+      }
       const revoked = await repos.claimTokens.revokeActive(adminPrincipalId, new Date());
       const raw = randomBytes(32).toString('hex');
       const expiresAt = new Date(Date.now() + CLAIM_TTL_MS);

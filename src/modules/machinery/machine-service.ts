@@ -926,7 +926,7 @@ export class MachineService {
       const readable = await this.filterReadableMachines(repos, actor, companyId, rows);
       const items = readable.slice(0, filter.limit);
       const lastRow = rows.length > 0 ? rows[Math.min(rows.length, filter.limit) - 1] : undefined;
-      const [sensitive, allPhotos] = await Promise.all([
+      const [sensitive, allPhotos, relations] = await Promise.all([
         this.sensitiveAccessMap(actor, companyId, items),
         repos.photos.listForMachines && items.length > 0
           ? repos.photos.listForMachines(
@@ -934,6 +934,7 @@ export class MachineService {
               items.map((m) => m.id),
             )
           : Promise.resolve([]),
+        this.loadMachineRelations(repos, companyId, items),
       ]);
       const photosByMachine = new Map<string, { documentId: string; isPrimary: boolean }[]>();
       for (const p of allPhotos) {
@@ -942,10 +943,14 @@ export class MachineService {
         photosByMachine.set(p.machineId, list);
       }
       return {
-        items: items.map((m) => ({
-          ...this.serializeMachine(m, sensitive.get(m.id) ?? noneSensitive()),
-          ...this.photoSummary(companyId, photosByMachine.get(m.id) ?? []),
-        })),
+        items: items.map((m) => {
+          const sens = sensitive.get(m.id) ?? noneSensitive();
+          return {
+            ...this.serializeMachine(m, sens),
+            ...this.attachMachineRelations(m, sens, relations),
+            ...this.photoSummary(companyId, photosByMachine.get(m.id) ?? []),
+          };
+        }),
         nextCursor:
           rows.length > filter.limit && lastRow !== undefined
             ? encodeCursor(lastRow.updatedAt, lastRow.id)
@@ -964,11 +969,15 @@ export class MachineService {
       await this.assertMachineRead(actor, companyId, machine);
       const sensitiveMap = await this.sensitiveAccessMap(actor, companyId, [machine]);
       const sensitive = sensitiveMap.get(machine.id) ?? noneSensitive();
-      const photos = await repos.photos.listForMachine(companyId, id);
-      const documents = await repos.machineDocuments.listForMachine(companyId, id);
+      const [photos, documents, relations] = await Promise.all([
+        repos.photos.listForMachine(companyId, id),
+        repos.machineDocuments.listForMachine(companyId, id),
+        this.loadMachineRelations(repos, companyId, [machine]),
+      ]);
       return {
         machine: {
           ...this.serializeMachine(machine, sensitive),
+          ...this.attachMachineRelations(machine, sensitive, relations),
           ...this.photoSummary(companyId, photos),
         },
         photos: photos.map((p) => ({
@@ -983,6 +992,125 @@ export class MachineService {
         documents: await this.serializeDocuments(repos, actor, companyId, machine, documents),
       };
     });
+  }
+
+  // ------------------------------------------------------------------
+  // Relation name/code batch enrichment (strictly tenant-scoped).
+  // Commercial provider/contractor names are attached only when
+  // sensitive.ownership is granted.
+  // ------------------------------------------------------------------
+  private async loadMachineRelations(
+    repos: MachineryRepos,
+    companyId: string,
+    machines: Machine[],
+  ) {
+    const empty = {
+      sites: new Map<string, { id: string; code: string; name: string }>(),
+      projects: new Map<string, { id: string; code: string; name: string }>(),
+      departments: new Map<string, { id: string; code: string; name: string }>(),
+      categories: new Map<string, { id: string; key: string; name: string }>(),
+      employees: new Map<string, { id: string; employeeCode: string; displayName: string }>(),
+      providers: new Map<string, { id: string; code: string; name: string }>(),
+      contractors: new Map<string, { id: string; code: string; name: string }>(),
+    };
+    const tx = repos.tx as Partial<typeof repos.tx> | undefined;
+    if (!tx || machines.length === 0) return empty;
+
+    const uniq = (ids: (string | null | undefined)[]) => [
+      ...new Set(ids.filter((v): v is string => typeof v === 'string' && v.length > 0)),
+    ];
+    const siteIds = uniq(machines.map((m) => m.siteId));
+    const projectIds = uniq(machines.map((m) => m.projectId));
+    const departmentIds = uniq(machines.map((m) => m.departmentId));
+    const categoryIds = uniq(machines.map((m) => m.categoryId));
+    const employeeIds = uniq(machines.map((m) => m.receivedByEmployeeId));
+    const providerIds = uniq(
+      machines.flatMap((m) => [m.supplierId, m.rentalVendorId, m.providingVendorId]),
+    );
+    const contractorIds = uniq(machines.map((m) => m.providingContractorId));
+
+    const [sites, projects, departments, categories, employees, providers, contractors] =
+      await Promise.all([
+        siteIds.length && tx.site?.findMany
+          ? tx.site.findMany({
+              where: { companyId, id: { in: siteIds } },
+              select: { id: true, code: true, name: true },
+            })
+          : [],
+        projectIds.length && tx.project?.findMany
+          ? tx.project.findMany({
+              where: { companyId, id: { in: projectIds } },
+              select: { id: true, code: true, name: true },
+            })
+          : [],
+        departmentIds.length && tx.department?.findMany
+          ? tx.department.findMany({
+              where: { companyId, id: { in: departmentIds } },
+              select: { id: true, code: true, name: true },
+            })
+          : [],
+        categoryIds.length && tx.machineryCategory?.findMany
+          ? tx.machineryCategory.findMany({
+              where: { companyId, id: { in: categoryIds } },
+              select: { id: true, key: true, name: true },
+            })
+          : [],
+        employeeIds.length && tx.employee?.findMany
+          ? tx.employee.findMany({
+              where: { companyId, id: { in: employeeIds } },
+              select: { id: true, employeeCode: true, displayName: true },
+            })
+          : [],
+        providerIds.length && tx.machineryProvider?.findMany
+          ? tx.machineryProvider.findMany({
+              where: { companyId, id: { in: providerIds } },
+              select: { id: true, code: true, name: true },
+            })
+          : [],
+        contractorIds.length && tx.contractor?.findMany
+          ? tx.contractor.findMany({
+              where: { companyId, id: { in: contractorIds } },
+              select: { id: true, code: true, name: true },
+            })
+          : [],
+      ]);
+
+    return {
+      sites: new Map(sites.map((r) => [r.id, r])),
+      projects: new Map(projects.map((r) => [r.id, r])),
+      departments: new Map(departments.map((r) => [r.id, r])),
+      categories: new Map(categories.map((r) => [r.id, r])),
+      employees: new Map(employees.map((r) => [r.id, r])),
+      providers: new Map(providers.map((r) => [r.id, r])),
+      contractors: new Map(contractors.map((r) => [r.id, r])),
+    };
+  }
+
+  private attachMachineRelations(
+    m: Machine,
+    sensitive: { ownership: boolean; purchase: boolean; rentalCost: boolean },
+    rel: Awaited<ReturnType<MachineService['loadMachineRelations']>>,
+  ): Record<string, unknown> {
+    const out: Record<string, unknown> = {
+      site: rel.sites.get(m.siteId) ?? null,
+      project: rel.projects.get(m.projectId) ?? null,
+      department: rel.departments.get(m.departmentId) ?? null,
+      category: rel.categories.get(m.categoryId) ?? null,
+      receivedByEmployee: m.receivedByEmployeeId
+        ? (rel.employees.get(m.receivedByEmployeeId) ?? null)
+        : null,
+    };
+    if (sensitive.ownership) {
+      out.supplier = m.supplierId ? (rel.providers.get(m.supplierId) ?? null) : null;
+      out.rentalVendor = m.rentalVendorId ? (rel.providers.get(m.rentalVendorId) ?? null) : null;
+      out.providingVendor = m.providingVendorId
+        ? (rel.providers.get(m.providingVendorId) ?? null)
+        : null;
+      out.providingContractor = m.providingContractorId
+        ? (rel.contractors.get(m.providingContractorId) ?? null)
+        : null;
+    }
+    return out;
   }
 
   // ------------------------------------------------------------------

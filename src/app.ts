@@ -2349,12 +2349,23 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   // Machine Health Phase B1 — inspection execution: scoped assignments,
   // reports, damage, protective holds, placements. No hold-release or
   // return-to-service endpoints exist in B1 by design.
+  const signMachineMediaUrl = (companyId: string, documentId: string) =>
+    buildSignedLabourDocumentUrl(
+      {
+        baseUrl: app.config.APP_BASE_URL,
+        secret: app.config.JWT_SECRET,
+        ttlSeconds: 7 * 24 * 60 * 60,
+      },
+      `/api/v1/media/${documentId}`,
+      { companyId, targetId: documentId, documentId },
+    );
   const machineInspectionService = new MachineInspectionService(
     app.prisma,
     machineryAuthorizer,
     machineryOpAssert,
     (companyId, employeeId, departmentId) =>
       opAssignment.getEffectiveOperationsAtDepartment(companyId, employeeId, departmentId),
+    signMachineMediaUrl,
   );
   const machineryScopedCategoryService = new MachineryScopedCategoryService(
     app.prisma,
@@ -2960,6 +2971,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   await app.register(
     mediaRoutes({
       documentService,
+      authorizer: accessControl,
       baseUrl: app.config.APP_BASE_URL,
       signingSecret: app.config.JWT_SECRET,
       assertCompanyMember: async (actorId, companyId) => {

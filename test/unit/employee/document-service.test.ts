@@ -143,6 +143,7 @@ describe('EmployeeDocumentService', () => {
 
     const mockDocService = {
       upload: uploadDocSpy,
+      uploadPreAuthorized: uploadDocSpy,
       getRawStream: getRawStreamSpy,
     } as unknown as DocumentService;
 

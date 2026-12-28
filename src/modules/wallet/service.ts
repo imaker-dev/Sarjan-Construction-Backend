@@ -1339,7 +1339,7 @@ export class WalletService {
     const amount = money(input.amount, 'amount');
     return this.uow.run(async (repos) => {
       await this.assertFinance(repos, actor, companyId, FINANCE_WALLET_MANAGE, OPS.CREDIT_PROCESS);
-      await repos.tx.$queryRaw`SELECT id FROM "WalletFundingRequest" WHERE id = ${requestId} AND "companyId" = ${companyId} FOR UPDATE`;
+      await repos.tx.$queryRaw`SELECT id FROM "WalletFundingRequest" WHERE id = ${requestId}::uuid AND "companyId" = ${companyId}::uuid FOR UPDATE`;
       const request = await repos.tx.walletFundingRequest.findFirst({
         where: { id: requestId, companyId },
       });
@@ -1487,8 +1487,8 @@ export class WalletService {
         select: { id: true, requestId: true },
       });
       if (transferPeek === null) throw new OrgEntityNotFoundError('WALLET_TRANSFER');
-      await repos.tx.$queryRaw`SELECT id FROM "WalletFundingRequest" WHERE id = ${transferPeek.requestId} AND "companyId" = ${companyId} FOR UPDATE`;
-      await repos.tx.$queryRaw`SELECT id FROM "WalletTransfer" WHERE id = ${transferId} AND "companyId" = ${companyId} FOR UPDATE`;
+      await repos.tx.$queryRaw`SELECT id FROM "WalletFundingRequest" WHERE id = ${transferPeek.requestId}::uuid AND "companyId" = ${companyId}::uuid FOR UPDATE`;
+      await repos.tx.$queryRaw`SELECT id FROM "WalletTransfer" WHERE id = ${transferId}::uuid AND "companyId" = ${companyId}::uuid FOR UPDATE`;
       const transfer = await repos.tx.walletTransfer.findFirst({
         where: { id: transferId, companyId, siteId },
       });
@@ -1780,7 +1780,7 @@ export class WalletService {
     const newAmount = money(input.approvedAmount, 'approvedAmount');
     return this.uow.run(async (repos) => {
       await this.assertFinance(repos, actor, companyId, FINANCE_WALLET_MANAGE, OPS.FUNDING_REVIEW);
-      await repos.tx.$queryRaw`SELECT id FROM "WalletFundingRequest" WHERE id = ${requestId} AND "companyId" = ${companyId} FOR UPDATE`;
+      await repos.tx.$queryRaw`SELECT id FROM "WalletFundingRequest" WHERE id = ${requestId}::uuid AND "companyId" = ${companyId}::uuid FOR UPDATE`;
       const request = await repos.tx.walletFundingRequest.findFirst({
         where: { id: requestId, companyId },
       });
@@ -1877,8 +1877,8 @@ export class WalletService {
         select: { id: true, requestId: true },
       });
       if (transferPeek === null) throw new OrgEntityNotFoundError('WALLET_TRANSFER');
-      await repos.tx.$queryRaw`SELECT id FROM "WalletFundingRequest" WHERE id = ${transferPeek.requestId} AND "companyId" = ${companyId} FOR UPDATE`;
-      await repos.tx.$queryRaw`SELECT id FROM "WalletTransfer" WHERE id = ${transferId} AND "companyId" = ${companyId} FOR UPDATE`;
+      await repos.tx.$queryRaw`SELECT id FROM "WalletFundingRequest" WHERE id = ${transferPeek.requestId}::uuid AND "companyId" = ${companyId}::uuid FOR UPDATE`;
+      await repos.tx.$queryRaw`SELECT id FROM "WalletTransfer" WHERE id = ${transferId}::uuid AND "companyId" = ${companyId}::uuid FOR UPDATE`;
       const transfer = await repos.tx.walletTransfer.findFirst({
         where: { id: transferId, companyId },
       });

@@ -19,6 +19,7 @@ import {
 } from '../errors.js';
 import { MachineHealthResolution } from '../health/resolution.js';
 import { MachineCompetencyService } from '../competency-service.js';
+import { DESC_ORDER_BY, descCursorWhere, encodeDescCursor } from './cursor.js';
 import type { ChecklistItem } from '../health/types.js';
 import { canonicalJson } from '../health/content-binding.js';
 import { createHash } from 'node:crypto';
@@ -164,7 +165,12 @@ export class MachineInspectionService {
     private readonly authorizer: InspectionAuthorizer,
     private readonly assertOperation: InspectionOpAssert,
     private readonly effectiveOps: EffectiveOpsResolver,
+    private readonly signDocumentUrl?: (companyId: string, documentId: string) => string,
   ) {}
+
+  private signUrl(companyId: string, documentId: string): string | null {
+    return this.signDocumentUrl ? this.signDocumentUrl(companyId, documentId) : null;
+  }
 
   // ------------------------------------------------------------------
   // Authorization helpers — the independent layers: API permission at the
@@ -3435,7 +3441,44 @@ export class MachineInspectionService {
             code: true,
             name: true,
             categoryId: true,
+            categoryRevision: true,
+            departmentId: true,
+            siteId: true,
+            projectId: true,
+            ownershipType: true,
+            subcategory: true,
+            description: true,
+            manufacturer: true,
+            model: true,
+            manufacturingYear: true,
+            serialNumber: true,
+            registrationNumber: true,
+            engineNumber: true,
+            chassisNumber: true,
+            specifications: true,
+            capacityValue: true,
+            capacityUnit: true,
+            ratedPowerValue: true,
+            ratedPowerUnit: true,
+            energyType: true,
+            tankCapacityLitres: true,
+            hasHourMeter: true,
+            hasOdometer: true,
+            initialHourMeterReading: true,
+            initialOdometerReading: true,
+            readingAt: true,
+            workArea: true,
+            zone: true,
             storageLocation: true,
+            plannedArrivalAt: true,
+            receivedAt: true,
+            receiptSource: true,
+            receiptReference: true,
+            initialCondition: true,
+            observedDamage: true,
+            conditionRemarks: true,
+            status: true,
+            registerState: true,
           },
         })
       ).map((m) => [m.id, m]),
@@ -3444,15 +3487,21 @@ export class MachineInspectionService {
       (
         await this.prisma.machineryCategory.findMany({
           where: { companyId },
-          select: { id: true, name: true },
+          select: { id: true, key: true, name: true },
         })
-      ).map((c) => [c.id, c.name]),
+      ).map((c) => [c.id, c]),
     );
     const photos = await this.prisma.machinePhoto.findMany({
-      where: { companyId, machineId: { in: machineIds }, isPrimary: true },
-      select: { machineId: true, documentId: true },
+      where: { companyId, machineId: { in: machineIds } },
+      orderBy: [{ isPrimary: 'desc' }, { sortOrder: 'asc' }, { attachedAt: 'asc' }],
+      select: { machineId: true, documentId: true, isPrimary: true },
     });
-    const photoByMachine = new Map(photos.map((p) => [p.machineId, p.documentId]));
+    const photosByMachine = new Map<string, { documentId: string; isPrimary: boolean }[]>();
+    for (const p of photos) {
+      const list = photosByMachine.get(p.machineId) ?? [];
+      list.push(p);
+      photosByMachine.set(p.machineId, list);
+    }
     const sites = new Map(
       (
         await this.prisma.site.findMany({
@@ -3535,6 +3584,16 @@ export class MachineInspectionService {
         if (myRole === 'LEAD' || myRole === 'CONTRIBUTOR') actions.push('SAVE_DRAFT');
         if (myRole === 'LEAD') actions.push('SUBMIT');
       }
+      const dec = (v: { toString: () => string } | null | undefined): string | null =>
+        v === null || v === undefined ? null : v.toString();
+      const cat = m ? (categories.get(m.categoryId) ?? null) : null;
+      const mPhotos = photosByMachine.get(t.machineId) ?? [];
+      const primaryPhoto = mPhotos.find((p) => p.isPrimary) ?? mPhotos[0] ?? null;
+      const photoDocumentIds = mPhotos.map((p) => p.documentId);
+      const photoUrls = mPhotos
+        .map((p) => this.signUrl(companyId, p.documentId))
+        .filter((u): u is string => u !== null);
+      const primaryPhotoUrl = primaryPhoto ? this.signUrl(companyId, primaryPhoto.documentId) : null;
       return {
         id: t.id,
         version: t.version,
@@ -3546,8 +3605,51 @@ export class MachineInspectionService {
           id: t.machineId,
           code: m?.code ?? null,
           name: m?.name ?? null,
-          categoryName: m ? (categories.get(m.categoryId) ?? null) : null,
-          primaryPhotoDocumentId: photoByMachine.get(t.machineId) ?? null,
+          categoryId: m?.categoryId ?? null,
+          categoryName: cat?.name ?? null,
+          category: cat,
+          categoryRevision: m?.categoryRevision ?? null,
+          departmentId: m?.departmentId ?? t.departmentId,
+          siteId: m?.siteId ?? t.siteId,
+          projectId: m?.projectId ?? null,
+          ownershipType: m?.ownershipType ?? null,
+          subcategory: m?.subcategory ?? null,
+          description: m?.description ?? null,
+          manufacturer: m?.manufacturer ?? null,
+          model: m?.model ?? null,
+          manufacturingYear: m?.manufacturingYear ?? null,
+          serialNumber: m?.serialNumber ?? null,
+          registrationNumber: m?.registrationNumber ?? null,
+          engineNumber: m?.engineNumber ?? null,
+          chassisNumber: m?.chassisNumber ?? null,
+          specifications: m?.specifications ?? null,
+          capacityValue: dec(m?.capacityValue),
+          capacityUnit: m?.capacityUnit ?? null,
+          ratedPowerValue: dec(m?.ratedPowerValue),
+          ratedPowerUnit: m?.ratedPowerUnit ?? null,
+          energyType: m?.energyType ?? null,
+          tankCapacityLitres: dec(m?.tankCapacityLitres),
+          hasHourMeter: m?.hasHourMeter ?? null,
+          hasOdometer: m?.hasOdometer ?? null,
+          initialHourMeterReading: dec(m?.initialHourMeterReading),
+          initialOdometerReading: dec(m?.initialOdometerReading),
+          readingAt: m?.readingAt ?? null,
+          workArea: m?.workArea ?? null,
+          zone: m?.zone ?? null,
+          storageLocation: m?.storageLocation ?? null,
+          plannedArrivalAt: m?.plannedArrivalAt ?? null,
+          receivedAt: m?.receivedAt ?? null,
+          receiptSource: m?.receiptSource ?? null,
+          receiptReference: m?.receiptReference ?? null,
+          initialCondition: m?.initialCondition ?? null,
+          observedDamage: m?.observedDamage ?? null,
+          conditionRemarks: m?.conditionRemarks ?? null,
+          status: m?.status ?? null,
+          registerState: m?.registerState ?? null,
+          primaryPhotoDocumentId: primaryPhoto?.documentId ?? null,
+          primaryPhotoUrl,
+          photoDocumentIds,
+          photoUrls,
         },
         site: { id: t.siteId, name: sites.get(t.siteId) ?? null },
         storageLocation: m?.storageLocation ?? null,
@@ -3700,12 +3802,13 @@ export class MachineInspectionService {
           ? { assignedDepartmentId: filter.assignedDepartmentId }
           : {}),
         ...(filter.overdueOnly === true ? { deadlineAt: { lt: new Date() } } : {}),
-        ...(filter.cursor !== undefined ? { id: { gt: filter.cursor } } : {}),
+        ...descCursorWhere(filter.cursor),
       },
-      orderBy: { id: 'asc' },
+      orderBy: DESC_ORDER_BY,
       take: limit + 1,
     });
     const page = rows.slice(0, limit);
+    const lastOfPage = page[page.length - 1];
     const employee = await this.employeeOfPrincipal(companyId, actor.actorId);
     const claimPairs =
       employee === null
@@ -3726,7 +3829,10 @@ export class MachineInspectionService {
     );
     return {
       tasks: await this.taskItems(companyId, page, employee, claimEligibleDeptIds),
-      nextCursor: rows.length > limit ? (page[page.length - 1]?.id ?? null) : null,
+      nextCursor:
+        rows.length > limit && lastOfPage !== undefined
+          ? encodeDescCursor(lastOfPage.createdAt, lastOfPage.id)
+          : null,
     };
   }
 
@@ -3767,15 +3873,19 @@ export class MachineInspectionService {
             : ['ASSIGNED', 'IN_PROGRESS', 'RETURNED']) as never[],
         },
         ...(filter.status !== undefined ? { status: filter.status as never } : {}),
-        ...(filter.cursor !== undefined ? { id: { gt: filter.cursor } } : {}),
+        ...descCursorWhere(filter.cursor),
       },
-      orderBy: { id: 'asc' },
+      orderBy: DESC_ORDER_BY,
       take: limit + 1,
     });
     const page = rows.slice(0, limit);
+    const lastOfPage = page[page.length - 1];
     return {
       tasks: await this.taskItems(companyId, page, employee),
-      nextCursor: rows.length > limit ? (page[page.length - 1]?.id ?? null) : null,
+      nextCursor:
+        rows.length > limit && lastOfPage !== undefined
+          ? encodeDescCursor(lastOfPage.createdAt, lastOfPage.id)
+          : null,
     };
   }
 
@@ -3818,9 +3928,9 @@ export class MachineInspectionService {
           assignedDepartmentId: { in: memberDeptIds },
           assignmentMode: 'DEPARTMENT',
           status: { in: [...CLAIMABLE_STATUSES] },
-          ...(cursor !== undefined ? { id: { gt: cursor } } : {}),
+          ...descCursorWhere(cursor),
         },
-        orderBy: { id: 'asc' },
+        orderBy: DESC_ORDER_BY,
         take: SCAN_BATCH,
       });
       if (batch.length === 0) break;
@@ -3845,7 +3955,7 @@ export class MachineInspectionService {
         ) {
           visible.push(row);
         }
-        lastExamined = row.id;
+        lastExamined = encodeDescCursor(row.createdAt, row.id);
       }
       // Mid-batch break: lastExamined is the last EXAMINED row — resume
       // after it so unexamined rows in this batch are not skipped.
@@ -3915,7 +4025,7 @@ export class MachineInspectionService {
     await this.assertTaskRead(actor, companyId, task);
     return this.prisma.machineInspectionTaskEvent.findMany({
       where: { companyId, taskId },
-      orderBy: { createdAt: 'asc' },
+      orderBy: { createdAt: 'desc' },
     });
   }
 
@@ -3936,7 +4046,7 @@ export class MachineInspectionService {
     });
     const reviews = await this.prisma.machineHealthReportReview.findMany({
       where: { companyId, reportId },
-      orderBy: { createdAt: 'asc' },
+      orderBy: { createdAt: 'desc' },
     });
     return { report, revisions, reviews };
   }
@@ -3966,15 +4076,19 @@ export class MachineInspectionService {
         machineId,
         ...(filter.purpose !== undefined ? { purpose: filter.purpose } : {}),
         ...(filter.status !== undefined ? { status: filter.status as never } : {}),
-        ...(filter.cursor !== undefined ? { id: { gt: filter.cursor } } : {}),
+        ...descCursorWhere(filter.cursor),
       },
-      orderBy: { id: 'asc' },
+      orderBy: DESC_ORDER_BY,
       take: limit + 1,
     });
     const page = rows.slice(0, limit);
+    const lastOfPage = page[page.length - 1];
     return {
       reports: page,
-      nextCursor: rows.length > limit ? (page[page.length - 1]?.id ?? null) : null,
+      nextCursor:
+        rows.length > limit && lastOfPage !== undefined
+          ? encodeDescCursor(lastOfPage.createdAt, lastOfPage.id)
+          : null,
     };
   }
 
@@ -4001,15 +4115,19 @@ export class MachineInspectionService {
         companyId,
         machineId,
         ...(filter.status !== undefined ? { status: filter.status } : {}),
-        ...(filter.cursor !== undefined ? { id: { gt: filter.cursor } } : {}),
+        ...descCursorWhere(filter.cursor),
       },
-      orderBy: { id: 'asc' },
+      orderBy: DESC_ORDER_BY,
       take: limit + 1,
     });
     const page = rows.slice(0, limit);
+    const lastOfPage = page[page.length - 1];
     return {
       damageReports: page,
-      nextCursor: rows.length > limit ? (page[page.length - 1]?.id ?? null) : null,
+      nextCursor:
+        rows.length > limit && lastOfPage !== undefined
+          ? encodeDescCursor(lastOfPage.createdAt, lastOfPage.id)
+          : null,
     };
   }
 

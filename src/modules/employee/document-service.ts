@@ -221,8 +221,10 @@ export class EmployeeDocumentService {
       throw new OrgValidationError('title', 'title is required');
     }
 
-    // 1. Upload to Document engine (enforces size, sniffing, SHA256, storage write)
-    const uploaded = await this.deps.documentService.upload(actor, companyId, {
+    // 1. Upload to Document engine (enforces size, sniffing, SHA256, storage write).
+    // Access is already verified by checkManageOrSelfAccess above (self, company
+    // EMPLOYEE_MANAGE, or active covered SITE/PROJECT/HEAD_OFFICE scope).
+    const uploaded = await this.deps.documentService.uploadPreAuthorized(actor, companyId, {
       body: file.body,
       fileName: file.fileName,
       declaredContentType: file.declaredContentType,
@@ -275,6 +277,16 @@ export class EmployeeDocumentService {
     });
     if (!availableDoc) {
       throw new OrgValidationError('documentId', 'not an available company document');
+    }
+
+    // Prevent cross-user IDOR: callers may only attach documents they uploaded
+    // themselves unless they hold company-level EMPLOYEE_MANAGE authority.
+    if (availableDoc.uploadedByPrincipalId !== actor.actorId) {
+      await this.deps.authorizer.assertPermission(
+        actor.actorId,
+        EMPLOYEE_MANAGE,
+        companyTarget(companyId),
+      );
     }
 
     const doc = await this.deps.repo.create(companyId, {
