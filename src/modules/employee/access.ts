@@ -15,10 +15,7 @@ import { passwordService } from '../identity/password.js';
 import type { MailService } from '../mail/service.js';
 import type { Authorizer } from '../department/service.js';
 import { ForbiddenError } from '../../common/errors/app-error.js';
-import {
-  ensurePlacementRoleAssignment,
-  MACHINERY_REQUEST_CREATE_OP,
-} from './repository.js';
+import { ensurePlacementRoleAssignment, MACHINERY_REQUEST_CREATE_OP } from './repository.js';
 import {
   buildClaimUrl,
   type ClaimDelivery,
@@ -286,6 +283,12 @@ export class EmployeeAccessService {
       if (!emp) throw new OrgEntityNotFoundError('EMPLOYEE');
       if (emp.status !== 'ACTIVE')
         throw new AppError(409, 'EMPLOYEE_INACTIVE', 'employee is not active');
+      if (emp.workerClass === 'MANAGED_WORKER')
+        throw new AppError(
+          409,
+          'EMPLOYEE_MANAGED_NO_LOGIN',
+          'managed workers are account-less by design — invite, claim, and login provisioning are disabled',
+        );
       if (emp.principalId !== null)
         throw new AppError(409, 'ALREADY_LINKED', 'employee already has an account');
       const dup = await tx.principal.findUnique({ where: { loginId: email } });
@@ -472,7 +475,20 @@ export class EmployeeAccessService {
       const emp = await tx.employee.findFirst({
         where: { id: employeeId, companyId, principalId: { not: null } },
       });
-      if (!emp?.principalId) throw new OrgEntityNotFoundError('EMPLOYEE');
+      if (!emp?.principalId) {
+        const managed = await tx.employee.findFirst({
+          where: { id: employeeId, companyId, workerClass: 'MANAGED_WORKER' },
+          select: { id: true },
+        });
+        if (managed !== null) {
+          throw new AppError(
+            409,
+            'EMPLOYEE_MANAGED_NO_LOGIN',
+            'managed workers are account-less by design — invite, claim, and login provisioning are disabled',
+          );
+        }
+        throw new OrgEntityNotFoundError('EMPLOYEE');
+      }
       if (emp.status !== 'ACTIVE')
         throw new AppError(409, 'EMPLOYEE_INACTIVE', 'employee is not active');
       const principal = await tx.principal.findUnique({

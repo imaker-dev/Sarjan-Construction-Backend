@@ -92,6 +92,7 @@ export function fakeEmployee(over: Partial<Employee> = {}): Employee {
     contactEmail: null,
     emergencyContactName: null,
     emergencyContactPhone: null,
+    workerClass: 'STANDARD',
     status: 'ACTIVE',
     version: 0,
     createdAt: new Date(),

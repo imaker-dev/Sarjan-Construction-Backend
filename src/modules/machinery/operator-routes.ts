@@ -6,7 +6,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { Type } from '@sinclair/typebox';
 import type { ActorContext } from '../organization/types.js';
-import type { MachineOperatorService } from './operator-service.js';
+import type { MachineOperatorService, ManagedRegistrationInput } from './operator-service.js';
 import { strictBody, type JsonSchemaNode } from '../../common/http/strict-body.js';
 
 const actorOf = (request: FastifyRequest): ActorContext => ({
@@ -28,7 +28,11 @@ const Nullable = <T extends ReturnType<typeof Type.String>>(schema: T) =>
 
 export function machineOperatorRoutes(service: MachineOperatorService) {
   return async function routes(app: FastifyInstance): Promise<void> {
-    const guard = [app.authenticate, app.tenantCompanyGuard, app.requireAnyScopePermission('MACHINERY_REQUEST_PORTAL', companyIdOf)];
+    const guard = [
+      app.authenticate,
+      app.tenantCompanyGuard,
+      app.requireAnyScopePermission('MACHINERY_REQUEST_PORTAL', companyIdOf),
+    ];
 
     // ----- register (or re-onboard) an existing employee as operator -----
     const registerSchema = Type.Object(
@@ -65,6 +69,80 @@ export function machineOperatorRoutes(service: MachineOperatorService) {
       },
     );
 
+    // ----- register a managed (account-less) operator -----
+    // One atomic call: worker identity (principalId NULL forever), managing
+    // department membership, operator profile, sourcing engagement,
+    // document links, audit + notification. No login can ever be created.
+    const operatorDocumentSchema = Type.Object(
+      {
+        documentId: Uuid,
+        documentType: Type.String({ minLength: 1, maxLength: 40 }),
+        title: Type.String({ minLength: 1, maxLength: 200 }),
+        documentNumber: Type.Optional(Type.String({ maxLength: 100 })),
+        issuingAuthority: Type.Optional(Type.String({ maxLength: 200 })),
+        issueDate: Type.Optional(DateOnly),
+        expiryDate: Type.Optional(DateOnly),
+      },
+      { additionalProperties: false },
+    );
+    const managedRegisterSchema = Type.Object(
+      {
+        displayName: Type.String({ minLength: 1, maxLength: 200 }),
+        employeeCode: Type.Optional(Type.String({ minLength: 1, maxLength: 40 })),
+        engagementType: Type.Union([
+          Type.Literal('DIRECT_EMPLOYEE'),
+          Type.Literal('CONTRACTOR_WORKER'),
+          Type.Literal('DAILY_WAGE'),
+          Type.Literal('APPRENTICE'),
+          Type.Literal('CONSULTANT'),
+          Type.Literal('OTHER'),
+        ]),
+        designation: Type.Optional(Type.String({ maxLength: 100 })),
+        tradeCategory: Type.Optional(Type.String({ maxLength: 100 })),
+        joiningDate: Type.Optional(DateOnly),
+        contactPhone: Type.Optional(Type.String({ maxLength: 30 })),
+        contactEmail: Type.Optional(Type.String({ format: 'email', maxLength: 320 })),
+        emergencyContactName: Type.Optional(Type.String({ maxLength: 150 })),
+        emergencyContactPhone: Type.Optional(Type.String({ maxLength: 30 })),
+        dateOfBirth: Type.Optional(DateOnly),
+        currentAddress: Type.Optional(Type.String({ maxLength: 500 })),
+        permanentAddress: Type.Optional(Type.String({ maxLength: 500 })),
+        profilePhotoDocumentId: Type.Optional(Uuid),
+        experienceStartDate: Type.Optional(DateOnly),
+        notes: Type.Optional(Type.String({ maxLength: 1000 })),
+        managingDepartmentId: Uuid,
+        siteId: Uuid,
+        sourceKind: Type.Union([
+          Type.Literal('COMPANY_EMPLOYED'),
+          Type.Literal('INDEPENDENT_HIRE'),
+          Type.Literal('MACHINE_SUPPLIED'),
+          Type.Literal('CONTRACTOR_SUPPLIED'),
+        ]),
+        contractorId: Type.Optional(Uuid),
+        providerId: Type.Optional(Uuid),
+        machineId: Type.Optional(Uuid),
+        engagementStartDate: Type.Optional(DateOnly),
+        engagementEndDate: Type.Optional(DateOnly),
+        remarks: Type.Optional(Type.String({ maxLength: 1000 })),
+        documents: Type.Optional(Type.Array(operatorDocumentSchema, { maxItems: 20 })),
+        idempotencyKey: Type.String({ minLength: 8, maxLength: 80 }),
+      },
+      { additionalProperties: false },
+    );
+    app.post(
+      '/machinery-operators/managed',
+      {
+        preHandler: guard,
+        preValidation: [strictBody(managedRegisterSchema as unknown as JsonSchemaNode)],
+        schema: { body: managedRegisterSchema },
+      },
+      async (request, reply) => {
+        const body = request.body as ManagedRegistrationInput;
+        const result = await service.registerManaged(actorOf(request), companyIdOf(request), body);
+        return reply.code(result.created ? 201 : 200).send(result);
+      },
+    );
+
     // ----- list (PUBLIC tier) -----
     app.get(
       '/machinery-operators',
@@ -77,6 +155,18 @@ export function machineOperatorRoutes(service: MachineOperatorService) {
               eligibility: Type.Optional(
                 Type.Union([Type.Literal('ACTIVE'), Type.Literal('INACTIVE')]),
               ),
+              workerClass: Type.Optional(
+                Type.Union([Type.Literal('STANDARD'), Type.Literal('MANAGED_WORKER')]),
+              ),
+              sourceKind: Type.Optional(
+                Type.Union([
+                  Type.Literal('COMPANY_EMPLOYED'),
+                  Type.Literal('INDEPENDENT_HIRE'),
+                  Type.Literal('MACHINE_SUPPLIED'),
+                  Type.Literal('CONTRACTOR_SUPPLIED'),
+                ]),
+              ),
+              siteId: Type.Optional(Uuid),
               cursor: Type.Optional(Type.String()),
               limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
             },
@@ -88,12 +178,18 @@ export function machineOperatorRoutes(service: MachineOperatorService) {
         const query = request.query as {
           q?: string;
           eligibility?: string;
+          workerClass?: string;
+          sourceKind?: string;
+          siteId?: string;
           cursor?: string;
           limit?: number;
         };
         const result = await service.list(actorOf(request), companyIdOf(request), {
           q: query.q,
           eligibility: query.eligibility,
+          workerClass: query.workerClass,
+          sourceKind: query.sourceKind,
+          siteId: query.siteId,
           cursor: query.cursor,
           limit: query.limit ?? 25,
         });
@@ -146,7 +242,12 @@ export function machineOperatorRoutes(service: MachineOperatorService) {
           notes?: string | null;
           expectedVersion: number;
         };
-        const result = await service.update(actorOf(request), companyIdOf(request), employeeId, body);
+        const result = await service.update(
+          actorOf(request),
+          companyIdOf(request),
+          employeeId,
+          body,
+        );
         return reply.send(result);
       },
     );
@@ -174,7 +275,12 @@ export function machineOperatorRoutes(service: MachineOperatorService) {
           reason: string;
           expectedVersion: number;
         };
-        const result = await service.setEligibility(actorOf(request), companyIdOf(request), employeeId, body);
+        const result = await service.setEligibility(
+          actorOf(request),
+          companyIdOf(request),
+          employeeId,
+          body,
+        );
         return reply.send(result);
       },
     );
@@ -197,7 +303,12 @@ export function machineOperatorRoutes(service: MachineOperatorService) {
       async (request, reply) => {
         const { employeeId } = request.params as { employeeId: string };
         const body = request.body as { siteId: string; reason: string };
-        const result = await service.suspendAtSite(actorOf(request), companyIdOf(request), employeeId, body);
+        const result = await service.suspendAtSite(
+          actorOf(request),
+          companyIdOf(request),
+          employeeId,
+          body,
+        );
         return reply.code(201).send(result);
       },
     );
@@ -211,7 +322,194 @@ export function machineOperatorRoutes(service: MachineOperatorService) {
       async (request, reply) => {
         const { employeeId } = request.params as { employeeId: string };
         const body = request.body as { siteId: string; reason: string };
-        const result = await service.reinstateAtSite(actorOf(request), companyIdOf(request), employeeId, body);
+        const result = await service.reinstateAtSite(
+          actorOf(request),
+          companyIdOf(request),
+          employeeId,
+          body,
+        );
+        return reply.send(result);
+      },
+    );
+
+    // ----- sourcing / engagement history (append-only) -----
+    app.get(
+      '/machinery-operators/:employeeId/engagements',
+      {
+        preHandler: guard,
+        schema: {
+          params: Type.Object({ employeeId: Uuid }, { additionalProperties: false }),
+          querystring: Type.Object(
+            {
+              cursor: Type.Optional(Type.String()),
+              limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
+            },
+            { additionalProperties: false },
+          ),
+        },
+      },
+      async (request, reply) => {
+        const { employeeId } = request.params as { employeeId: string };
+        const query = request.query as { cursor?: string; limit?: number };
+        const result = await service.listEngagements(
+          actorOf(request),
+          companyIdOf(request),
+          employeeId,
+          {
+            cursor: query.cursor,
+            limit: query.limit ?? 25,
+          },
+        );
+        return reply.send(result);
+      },
+    );
+
+    const engagementSchema = Type.Object(
+      {
+        sourceKind: Type.Union([
+          Type.Literal('COMPANY_EMPLOYED'),
+          Type.Literal('INDEPENDENT_HIRE'),
+          Type.Literal('MACHINE_SUPPLIED'),
+          Type.Literal('CONTRACTOR_SUPPLIED'),
+        ]),
+        contractorId: Type.Optional(Uuid),
+        providerId: Type.Optional(Uuid),
+        machineId: Type.Optional(Uuid),
+        managingDepartmentId: Uuid,
+        siteId: Uuid,
+        engagementStartDate: Type.Optional(DateOnly),
+        engagementEndDate: Type.Optional(DateOnly),
+        remarks: Type.Optional(Type.String({ maxLength: 1000 })),
+        supersedeReason: Type.Optional(Type.String({ minLength: 5, maxLength: 500 })),
+      },
+      { additionalProperties: false },
+    );
+    app.post(
+      '/machinery-operators/:employeeId/engagements',
+      {
+        preHandler: guard,
+        preValidation: [strictBody(engagementSchema as unknown as JsonSchemaNode)],
+        schema: {
+          params: Type.Object({ employeeId: Uuid }, { additionalProperties: false }),
+          body: engagementSchema,
+        },
+      },
+      async (request, reply) => {
+        const { employeeId } = request.params as { employeeId: string };
+        const body = request.body as Parameters<typeof service.recordEngagement>[3];
+        const result = await service.recordEngagement(
+          actorOf(request),
+          companyIdOf(request),
+          employeeId,
+          body,
+        );
+        return reply.code(201).send(result);
+      },
+    );
+
+    const closeEngagementSchema = Type.Object(
+      { closeReason: Type.String({ minLength: 5, maxLength: 500 }) },
+      { additionalProperties: false },
+    );
+    app.post(
+      '/machinery-operators/:employeeId/engagements/:engagementId/close',
+      {
+        preHandler: guard,
+        preValidation: [strictBody(closeEngagementSchema as unknown as JsonSchemaNode)],
+        schema: {
+          params: Type.Object(
+            { employeeId: Uuid, engagementId: Uuid },
+            { additionalProperties: false },
+          ),
+          body: closeEngagementSchema,
+        },
+      },
+      async (request, reply) => {
+        const { employeeId, engagementId } = request.params as {
+          employeeId: string;
+          engagementId: string;
+        };
+        const body = request.body as { closeReason: string };
+        const result = await service.closeEngagement(
+          actorOf(request),
+          companyIdOf(request),
+          employeeId,
+          engagementId,
+          body,
+        );
+        return reply.send(result);
+      },
+    );
+
+    // ----- work-derived hours: allocation-level segments -----
+    app.get(
+      '/machinery-operators/:employeeId/work-history',
+      {
+        preHandler: guard,
+        schema: {
+          params: Type.Object({ employeeId: Uuid }, { additionalProperties: false }),
+          querystring: Type.Object(
+            {
+              from: Type.Optional(DateOnly),
+              to: Type.Optional(DateOnly),
+              cursor: Type.Optional(Type.String()),
+              limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
+            },
+            { additionalProperties: false },
+          ),
+        },
+      },
+      async (request, reply) => {
+        const { employeeId } = request.params as { employeeId: string };
+        const query = request.query as {
+          from?: string;
+          to?: string;
+          cursor?: string;
+          limit?: number;
+        };
+        const result = await service.workHistory(
+          actorOf(request),
+          companyIdOf(request),
+          employeeId,
+          {
+            from: query.from,
+            to: query.to,
+            cursor: query.cursor,
+            limit: query.limit ?? 25,
+          },
+        );
+        return reply.send(result);
+      },
+    );
+
+    // ----- work-derived daily/period summary -----
+    app.get(
+      '/machinery-operators/:employeeId/work-summary',
+      {
+        preHandler: guard,
+        schema: {
+          params: Type.Object({ employeeId: Uuid }, { additionalProperties: false }),
+          querystring: Type.Object(
+            {
+              from: DateOnly,
+              to: DateOnly,
+            },
+            { additionalProperties: false },
+          ),
+        },
+      },
+      async (request, reply) => {
+        const { employeeId } = request.params as { employeeId: string };
+        const query = request.query as { from: string; to: string };
+        const result = await service.workSummary(
+          actorOf(request),
+          companyIdOf(request),
+          employeeId,
+          {
+            from: query.from,
+            to: query.to,
+          },
+        );
         return reply.send(result);
       },
     );

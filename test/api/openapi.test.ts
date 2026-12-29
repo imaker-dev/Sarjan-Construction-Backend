@@ -837,6 +837,13 @@ describe('openapi document', () => {
       'POST /api/v1/machinery-operators/{employeeId}/site-suspension',
       'POST /api/v1/machinery-operators/{employeeId}/site-reinstatement',
       'GET /api/v1/machinery-operators/{employeeId}/history',
+      // Managed (account-less) operators — registration, engagements, derived work
+      'POST /api/v1/machinery-operators/managed',
+      'GET /api/v1/machinery-operators/{employeeId}/engagements',
+      'POST /api/v1/machinery-operators/{employeeId}/engagements',
+      'POST /api/v1/machinery-operators/{employeeId}/engagements/{engagementId}/close',
+      'GET /api/v1/machinery-operators/{employeeId}/work-history',
+      'GET /api/v1/machinery-operators/{employeeId}/work-summary',
       // M6 — work evidence + requester completion review
       'PUT /api/v1/machinery-allocations/{id}/pre-work-report',
       'POST /api/v1/machinery-allocations/{id}/pre-work-report/submit',

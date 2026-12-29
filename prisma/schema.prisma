@@ -227,6 +227,7 @@ model Company {
   machineBookingMonitorCursors          MachineBookingMonitorCursor[]
   machineOperatorProfiles               MachineOperatorProfile[]
   machineOperatorSiteSuspensions        MachineOperatorSiteSuspension[]
+  machineOperatorEngagements            MachineOperatorEngagement[]
   machineAllocationWorkReports          MachineAllocationWorkReport[]
   machineAllocationWorkReportRevisions  MachineAllocationWorkReportRevision[]
   machineCompletionReviews              MachineCompletionReview[]
@@ -484,6 +485,7 @@ model Site {
   machineryCategoryOrigins      MachineryCategory[]           @relation("CategoryOriginSite")
   machineCategoryAvailabilities MachineCategoryAvailability[]
   machineInspectionPlans        MachineInspectionPlan[]
+  operatorEngagements           MachineOperatorEngagement[]
 
   // Site codes are unique within a project (approved decision).
   @@unique([projectId, code])
@@ -798,6 +800,13 @@ model Employee {
   contactEmail          String?
   emergencyContactName  String?
   emergencyContactPhone String?
+  // STANDARD — ordinary workforce row (may or may not hold a Principal).
+  // MANAGED_WORKER — account-less managed worker (machinery operators): the
+  //   database CHECK guarantees principalId stays NULL for the row's life; the
+  //   invite/provisioning paths also refuse it in application code. A future
+  //   conversion to a login employee requires an explicit admin flow that
+  //   flips workerClass and links a Principal atomically — never automatic.
+  workerClass           String                    @default("STANDARD") @db.VarChar(20)
   status                EmployeeStatus            @default(ACTIVE)
   version               Int                       @default(0)
   createdAt             DateTime                  @default(now()) @db.Timestamptz
@@ -845,6 +854,7 @@ model Employee {
   machineAllocationsAsOperator   MachineAllocation[]     @relation("AllocationOperator")
   machineOperatorProfile         MachineOperatorProfile?
   machineAllocationsAsHandoverTo MachineAllocation[]     @relation("AllocationHandoverTo")
+  machineOperatorEngagements     MachineOperatorEngagement[]
 
   @@unique([companyId, employeeCode])
   // At most one Employee link per Principal per Company (approved decision).
@@ -1181,6 +1191,7 @@ model Department {
   employeeOperations   EmployeeOperation[]
   workSchedules        WorkSchedule[]
   leavePolicies        LeavePolicy[]
+  managedOperatorEngagements MachineOperatorEngagement[]
 
   // Scoped code uniqueness — company-wide rows are unambiguous; the same code
   // may repeat inside distinct project/site scopes (partial indexes in SQL).
@@ -4774,6 +4785,7 @@ model Contractor {
   documents          ContractorDocument[]
   machineryProviders MachineryProvider[]
   machines           Machine[]
+  operatorEngagements MachineOperatorEngagement[]
 
   @@unique([companyId, code])
   @@unique([id, companyId])
@@ -5206,6 +5218,7 @@ model MachineryProvider {
   suppliedMachine Machine[]   @relation("MachineSupplier")
   rentedMachine   Machine[]   @relation("MachineRentalVendor")
   providedMachine Machine[]   @relation("MachineProvidingVendor")
+  operatorEngagements MachineOperatorEngagement[]
 
   @@unique([companyId, code])
   @@unique([id, companyId])
@@ -5542,6 +5555,7 @@ model Machine {
   events                         MachineEvent[]
   photos                         MachinePhoto[]
   documents                      MachineDocument[]
+  operatorEngagements            MachineOperatorEngagement[]
   qrCards                        MachineQrCard[]
   checklistTemplates             MachineChecklistTemplate[]
   inspectionTasks                MachineInspectionTask[]
@@ -7126,16 +7140,69 @@ model MachineOperatorProfile {
   eligibility            String    @default("ACTIVE") @db.VarChar(20) // ACTIVE|INACTIVE
   eligibilityReason      String?   @db.VarChar(500)
   notes                  String?   @db.VarChar(1000)
+  // Durable idempotency for the managed-operator registration path —
+  // retrying the same key replays the original response instead of
+  // duplicating the employee identity. Nullable: the employeeId-based
+  // registration contract predates durable keys and stays unchanged.
+  idempotencyKey         String?   @db.VarChar(80)
+  idempotencyFingerprint String?   @db.VarChar(64)
   version                Int       @default(0)
   createdAt              DateTime  @default(now()) @db.Timestamptz
   updatedAt              DateTime  @updatedAt @db.Timestamptz
 
-  company  Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  employee Employee @relation(fields: [employeeId, companyId], references: [id, companyId], onDelete: Restrict)
+  company     Company                     @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  employee    Employee                    @relation(fields: [employeeId, companyId], references: [id, companyId], onDelete: Restrict)
+  engagements MachineOperatorEngagement[]
 
   @@unique([employeeId, companyId])
   @@unique([id, companyId])
   @@index([companyId, eligibility])
+}
+
+/// Operator sourcing/engagement record — append-only history. At most one
+/// OPEN row per employee (partial unique index); a new engagement supersedes
+/// the open one by closing it. Rows are never updated in place except the
+/// CLOSE transition, so a historical job's operator/provider attribution is
+/// never rewritten. Sourcing is deliberately separate from qualification and
+/// from account status — it records WHO supplied/engaged the operator, not
+/// whether they are qualified or can log in (managed operators never can).
+model MachineOperatorEngagement {
+  id                    String    @id @default(uuid()) @db.Uuid
+  companyId             String    @db.Uuid
+  employeeId            String    @db.Uuid
+  profileId             String    @db.Uuid
+  // COMPANY_EMPLOYED | INDEPENDENT_HIRE | MACHINE_SUPPLIED | CONTRACTOR_SUPPLIED
+  sourceKind            String    @db.VarChar(30)
+  contractorId          String?   @db.Uuid
+  providerId            String?   @db.Uuid
+  machineId             String?   @db.Uuid
+  managingDepartmentId  String    @db.Uuid
+  siteId                String    @db.Uuid
+  projectId             String    @db.Uuid
+  engagementStartDate   DateTime? @db.Date
+  engagementEndDate     DateTime? @db.Date
+  remarks               String?   @db.VarChar(1000)
+  status                String    @default("OPEN") @db.VarChar(20) // OPEN|CLOSED
+  openedByPrincipalId   String    @db.Uuid
+  openedAt              DateTime  @db.Timestamptz
+  closedByPrincipalId   String?   @db.Uuid
+  closedAt              DateTime? @db.Timestamptz
+  closeReason           String?   @db.VarChar(500)
+  createdAt             DateTime  @default(now()) @db.Timestamptz
+
+  company            Company                @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  employee           Employee               @relation(fields: [employeeId, companyId], references: [id, companyId], onDelete: Restrict)
+  profile            MachineOperatorProfile @relation(fields: [profileId, companyId], references: [id, companyId], onDelete: Restrict)
+  contractor         Contractor?            @relation(fields: [contractorId, companyId], references: [id, companyId], onDelete: Restrict)
+  provider           MachineryProvider?     @relation(fields: [providerId, companyId], references: [id, companyId], onDelete: Restrict)
+  machine            Machine?               @relation(fields: [machineId, companyId], references: [id, companyId], onDelete: Restrict)
+  managingDepartment Department             @relation(fields: [managingDepartmentId, companyId], references: [id, companyId], onDelete: Restrict)
+  site               Site                   @relation(fields: [siteId, companyId], references: [id, companyId], onDelete: Restrict)
+
+  @@unique([id, companyId])
+  @@index([companyId, employeeId, status])
+  @@index([companyId, siteId])
+  @@index([companyId, managingDepartmentId])
 }
 
 /// Per-site PI/PD/machinery operator suspension — a site action NEVER

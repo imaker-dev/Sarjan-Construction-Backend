@@ -125,8 +125,7 @@ const TITLES: Record<string, (s: Record<string, string>) => string> = {
   MACHINE_FUEL_TRANSFER_DISPUTED: () => 'Diesel transfer discrepancy recorded',
   MACHINE_FUEL_TRANSFER_CLOSED: (s) =>
     `Diesel transfer closed (loss accepted ${s.lossAccepted ?? '0'} L)`,
-  MACHINE_FUEL_TRANSFER_RETURNED: (s) =>
-    `Diesel returned to source: ${s.quantity ?? '?'} L`,
+  MACHINE_FUEL_TRANSFER_RETURNED: (s) => `Diesel returned to source: ${s.quantity ?? '?'} L`,
   MACHINE_FUEL_TRANSFER_CANCELLED: () => 'Diesel transfer cancelled',
   MACHINE_FUEL_REQUEST_SUBMITTED: (s) =>
     `Diesel request submitted: ${s.quantity ?? '?'} L for ${s.machineCode ?? 'machine'} at ${s.storageCode ?? 'storage'}`,
@@ -145,8 +144,7 @@ const TITLES: Record<string, (s: Record<string, string>) => string> = {
     `Diesel dispute resolved (${s.resolution ?? 'resolution recorded'})`,
   MACHINE_FUEL_RETURN_RECORDED: (s) =>
     `Diesel ${s.kind === 'SUPPLIER_RETURN' ? 'return to supplier' : 'machine return'}: ${s.quantity ?? '?'} L at ${s.storageCode ?? 'storage'}`,
-  MACHINE_FUEL_ISSUE_REVERSED: (s) =>
-    `Diesel issue reversed: ${s.issueCode ?? 'issue'}`,
+  MACHINE_FUEL_ISSUE_REVERSED: (s) => `Diesel issue reversed: ${s.issueCode ?? 'issue'}`,
   MACHINE_FUEL_EXTERNAL_FILL_RECORDED: (s) =>
     `External diesel fill recorded: ${s.quantityLitres ?? '?'} L for ${s.machineCode ?? 'machine'} (${s.sourceType ?? 'external'})`,
   MACHINE_FUEL_CONSUMPTION_COMPUTED: (s) =>
@@ -264,19 +262,13 @@ const TITLES: Record<string, (s: Record<string, string>) => string> = {
   MACHINE_OPERATIONAL_DOCUMENT_EXPIRED: (s) =>
     `Machine document expired (${s.machineCode ?? ''})`.trim(),
   // Machine Booking M2 — request lifecycle. Codes/ids only, never work text.
-  MACHINE_REQUEST_SUBMITTED: (s) =>
-    `Machinery request submitted (${s.requestCode ?? ''})`.trim(),
-  MACHINE_REQUEST_CANCELLED: (s) =>
-    `Machinery request cancelled (${s.requestCode ?? ''})`.trim(),
+  MACHINE_REQUEST_SUBMITTED: (s) => `Machinery request submitted (${s.requestCode ?? ''})`.trim(),
+  MACHINE_REQUEST_CANCELLED: (s) => `Machinery request cancelled (${s.requestCode ?? ''})`.trim(),
   // Machine Booking M3 — review decisions and confirmed reservations.
-  MACHINE_REQUEST_ACCEPTED: (s) =>
-    `Machinery request accepted (${s.requestCode ?? ''})`.trim(),
-  MACHINE_REQUEST_REJECTED: (s) =>
-    `Machinery request rejected (${s.requestCode ?? ''})`.trim(),
-  MACHINE_REQUEST_ON_HOLD: (s) =>
-    `Machinery request on hold (${s.requestCode ?? ''})`.trim(),
-  MACHINE_REQUEST_RESUMED: (s) =>
-    `Machinery request resumed (${s.requestCode ?? ''})`.trim(),
+  MACHINE_REQUEST_ACCEPTED: (s) => `Machinery request accepted (${s.requestCode ?? ''})`.trim(),
+  MACHINE_REQUEST_REJECTED: (s) => `Machinery request rejected (${s.requestCode ?? ''})`.trim(),
+  MACHINE_REQUEST_ON_HOLD: (s) => `Machinery request on hold (${s.requestCode ?? ''})`.trim(),
+  MACHINE_REQUEST_RESUMED: (s) => `Machinery request resumed (${s.requestCode ?? ''})`.trim(),
   MACHINE_REQUEST_CLARIFICATION_REQUIRED: (s) =>
     `Machinery request needs clarification (${s.requestCode ?? ''})`.trim(),
   MACHINE_REQUEST_CLARIFICATION_ANSWERED: (s) =>
@@ -287,8 +279,7 @@ const TITLES: Record<string, (s: Record<string, string>) => string> = {
     `Machinery alternative decided (${s.requestCode ?? ''})`.trim(),
   MACHINE_ALLOCATION_CANCELLED: (s) =>
     `Machinery reservation cancelled (${s.allocationCode ?? ''})`.trim(),
-  MACHINE_ALLOCATION_HANDED_OVER: (s) =>
-    `Machinery handed over (${s.allocationCode ?? ''})`.trim(),
+  MACHINE_ALLOCATION_HANDED_OVER: (s) => `Machinery handed over (${s.allocationCode ?? ''})`.trim(),
   MACHINE_ALLOCATION_WORK_STARTED: (s) =>
     `Machinery work started (${s.allocationCode ?? ''})`.trim(),
   MACHINE_ALLOCATION_WORK_FINISHED: (s) =>
@@ -299,8 +290,7 @@ const TITLES: Record<string, (s: Record<string, string>) => string> = {
     `Machinery return confirmed (${s.allocationCode ?? ''})`.trim(),
   MACHINE_ALLOCATION_RELEASED: (s) =>
     `Machinery reservation released (${s.allocationCode ?? ''})`.trim(),
-  MACHINE_ALLOCATION_NO_SHOW: (s) =>
-    `Machinery booking no-show (${s.allocationCode ?? ''})`.trim(),
+  MACHINE_ALLOCATION_NO_SHOW: (s) => `Machinery booking no-show (${s.allocationCode ?? ''})`.trim(),
   MACHINE_ALLOCATION_EXTENSION_REQUESTED: (s) =>
     `Machinery extension requested (${s.allocationCode ?? ''})`.trim(),
   MACHINE_ALLOCATION_EXTENSION_DECIDED: (s) =>
@@ -313,9 +303,10 @@ const TITLES: Record<string, (s: Record<string, string>) => string> = {
     `Machinery operator reassigned (${s.allocationCode ?? ''})`.trim(),
   MACHINE_ALLOCATION_OPERATOR_UNASSIGNED: (s) =>
     `Machinery operator unassigned (${s.allocationCode ?? ''})`.trim(),
+  MACHINE_OPERATOR_MANAGED_REGISTERED: (s) =>
+    `Managed operator registered (${s.employeeCode ?? s.employeeId ?? ''})`.trim(),
   // Machine Booking M5 — monitoring + reminder automation.
-  MACHINE_REQUEST_EXPIRED: (s) =>
-    `Machinery request expired (${s.requestCode ?? ''})`.trim(),
+  MACHINE_REQUEST_EXPIRED: (s) => `Machinery request expired (${s.requestCode ?? ''})`.trim(),
   MACHINE_ALLOCATION_REMINDER_HANDOVER_UPCOMING: (s) =>
     `Machinery handover due soon (${s.allocationCode ?? ''})`.trim(),
   MACHINE_ALLOCATION_REMINDER_RETURN_DUE: (s) =>
