@@ -149,7 +149,7 @@ export class PlatformService {
         isSystem: true,
         description: 'First company administrator — full tenant scope',
       });
-      for (const key of TENANT_OWNER_PERMISSIONS) {
+      for (const key of new Set(TENANT_OWNER_PERMISSIONS)) {
         const permission = await repos.permissions.upsert(key);
         await repos.rolePermissions.create(role.id, permission.id);
       }
@@ -162,7 +162,7 @@ export class PlatformService {
         isSystem: true,
         description: 'Shared Head Office administrator — cross-project access',
       });
-      for (const key of HO_ADMIN_PERMISSIONS) {
+      for (const key of new Set(HO_ADMIN_PERMISSIONS)) {
         const permission = await repos.permissions.upsert(key);
         await repos.rolePermissions.create(hoRole.id, permission.id);
       }

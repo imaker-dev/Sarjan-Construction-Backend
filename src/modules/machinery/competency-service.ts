@@ -482,10 +482,41 @@ export class MachineCompetencyService {
           'the submitter can never review their own applicability proposal',
         );
         if (this.selfApproval === undefined) throw err;
-        // Competency applicability is a company-scoped configuration object
-        // with no project/site binding — only company-level actor types can
-        // ever satisfy the scope rule here.
-        selfGrant = await this.selfApproval.enforceSelfApproval(tx, actor, companyId, 'MACHINERY_COMPETENCY', {}, err);
+        // First check company-level grants (ADMIN / COMPANY_OWNER / HO_ADMIN).
+        selfGrant = await this.selfApproval.evaluate(
+          tx,
+          actor.actorId,
+          companyId,
+          'MACHINERY_COMPETENCY',
+          {},
+        );
+        // For scoped PI/PD grants, resolve the subject employee's active
+        // department site/project assignments within the tenant.
+        if (selfGrant === null) {
+          const memberships = await tx.departmentMembership.findMany({
+            where: { companyId, employeeId: row.employeeId, endedAt: null },
+            select: {
+              department: { select: { siteId: true, projectId: true } },
+            },
+          });
+          for (const m of memberships) {
+            const siteId = m.department.siteId ?? null;
+            const projectId = m.department.projectId ?? null;
+            if (siteId === null && projectId === null) continue;
+            const candidate = await this.selfApproval.evaluate(
+              tx,
+              actor.actorId,
+              companyId,
+              'MACHINERY_COMPETENCY',
+              { siteId, projectId },
+            );
+            if (candidate !== null) {
+              selfGrant = candidate;
+              break;
+            }
+          }
+        }
+        if (selfGrant === null) throw err;
       }
       const subject = await tx.employee.findFirst({
         where: { id: row.employeeId, companyId },

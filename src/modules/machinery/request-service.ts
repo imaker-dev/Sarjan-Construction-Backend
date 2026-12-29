@@ -1941,8 +1941,8 @@ export class MachineRequestService {
             const c = decodeSubmittedCursor(filter.cursor ?? '');
             return {
               OR: [
-                { submittedAt: { gt: c.submittedAt } },
-                { submittedAt: c.submittedAt, id: { gt: c.id } },
+                { submittedAt: { lt: c.submittedAt } },
+                { submittedAt: c.submittedAt, id: { lt: c.id } },
               ],
             };
           })()
@@ -1950,7 +1950,7 @@ export class MachineRequestService {
     };
     const rows = await this.prisma.machineRequest.findMany({
       where,
-      orderBy: [{ submittedAt: 'asc' }, { id: 'asc' }],
+      orderBy: [{ submittedAt: 'desc' }, { id: 'desc' }],
       take: filter.limit + 1,
       select: REQUEST_SELECT,
     });

@@ -234,7 +234,14 @@ export class MachineOperatorService {
   constructor(
     private readonly prisma: PrismaClient,
     private readonly ops: OperatorOperationAccess,
+    /** Optional media URL signer so operator list & detail responses include signed profile photos. */
+    private readonly signDocumentUrl?: (companyId: string, documentId: string) => string,
   ) {}
+
+  private signUrl(companyId: string, documentId: string | null): string | null {
+    if (!documentId || !this.signDocumentUrl) return null;
+    return this.signDocumentUrl(companyId, documentId);
+  }
 
   private tx<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
     return this.prisma.$transaction((tx) => fn(tx as Tx));
@@ -592,6 +599,8 @@ export class MachineOperatorService {
       eligibility: row.eligibility,
       suspendedSiteIds: suspensions.filter((s) => s.status === 'OPEN').map((s) => s.siteId),
       experienceStartDate: dateOnly(row.experienceStartDate),
+      profilePhotoDocumentId: row.profilePhotoDocumentId,
+      profilePhotoUrl: this.signUrl(row.companyId, row.profilePhotoDocumentId),
     };
   }
 
@@ -603,13 +612,14 @@ export class MachineOperatorService {
     row: ProfileRow,
     tier: 'PUBLIC' | 'RESTRICTED',
   ) {
-    const [employee, suspensions, engagement] = await Promise.all([
+    const [employee, suspensions, engagement, docs] = await Promise.all([
       tx.employee.findFirstOrThrow({
         where: { id: row.employeeId, companyId },
         select: {
           employeeCode: true,
           displayName: true,
           designation: true,
+          tradeCategory: true,
           status: true,
           workerClass: true,
           engagementType: true,
@@ -628,13 +638,44 @@ export class MachineOperatorService {
         where: { companyId, employeeId: row.employeeId, status: 'OPEN' },
         select: ENGAGEMENT_SELECT,
       }),
+      tier === 'RESTRICTED'
+        ? tx.employeeDocument.findMany({
+            where: { companyId, employeeId: row.employeeId },
+            orderBy: [{ createdAt: 'desc' }],
+            select: {
+              id: true,
+              documentId: true,
+              documentType: true,
+              title: true,
+              documentNumber: true,
+              issuingAuthority: true,
+              issueDate: true,
+              expiryDate: true,
+              verificationStatus: true,
+              createdAt: true,
+              document: {
+                select: {
+                  originalFileName: true,
+                  contentType: true,
+                  sizeBytes: true,
+                  status: true,
+                },
+              },
+            },
+          })
+        : Promise.resolve([]),
     ]);
     const base = this.toPublic(row, employee, suspensions, engagement);
     if (tier === 'PUBLIC') {
-      return { ...base, tier: 'PUBLIC' as const };
+      return {
+        ...base,
+        tradeCategory: employee.tradeCategory,
+        tier: 'PUBLIC' as const,
+      };
     }
     return {
       ...base,
+      tradeCategory: employee.tradeCategory,
       tier: 'RESTRICTED' as const,
       engagementType: employee.engagementType,
       contactPhone: employee.contactPhone,
@@ -645,9 +686,24 @@ export class MachineOperatorService {
       dateOfBirth: dateOnly(row.dateOfBirth),
       currentAddress: row.currentAddress,
       permanentAddress: row.permanentAddress,
-      profilePhotoDocumentId: row.profilePhotoDocumentId,
       eligibilityReason: row.eligibilityReason,
       notes: row.notes,
+      documents: docs.map((d) => ({
+        id: d.id,
+        documentId: d.documentId,
+        documentType: d.documentType,
+        title: d.title,
+        documentNumber: d.documentNumber,
+        issuingAuthority: d.issuingAuthority,
+        issueDate: dateOnly(d.issueDate),
+        expiryDate: dateOnly(d.expiryDate),
+        verificationStatus: d.verificationStatus,
+        url: this.signUrl(companyId, d.documentId),
+        originalFileName: d.document?.originalFileName ?? null,
+        contentType: d.document?.contentType ?? null,
+        sizeBytes: d.document?.sizeBytes ?? null,
+        createdAt: d.createdAt.toISOString(),
+      })),
       version: row.version,
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),

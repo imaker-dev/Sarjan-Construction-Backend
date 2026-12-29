@@ -26,7 +26,8 @@ import type {
   LifecycleMembership,
   TeamScopeRef,
 } from './repository.js';
-import type { ScopeTarget } from '../access-control/service.js';
+import type { ReadableScopes, ScopeTarget } from '../access-control/service.js';
+import { AccessDeniedError } from '../access-control/errors.js';
 import {
   FINANCE_ROLE_KEYS,
   MACHINERY_REQUESTER_ROLE_KEY,
@@ -57,6 +58,12 @@ interface Authorizer {
    *  the delegation switch) from scoped grants. Absent probe → scoped callers
    *  always take the delegation path. */
   hasPermission?(principalId: string, permissionKey: string, target: ScopeTarget): Promise<boolean>;
+  /** Resolves all scopes (company/HO/project/site) where principal holds a permission. */
+  resolveReadableScopes?(
+    principalId: string,
+    permissionKey: string,
+    companyId: string,
+  ): Promise<ReadableScopes | null>;
   /** Company-controlled delegation switches (all default OFF). Absent probe
    *  → treated as OFF (fail closed). */
   delegationEnabled?(companyId: string, flag: DelegationFlag): Promise<boolean>;
@@ -527,6 +534,7 @@ export class EmployeeService {
     filter?: {
       status?: string;
       q?: string;
+      siteId?: string;
       cursor?: string;
       limit?: number;
       offset?: number;
@@ -538,7 +546,33 @@ export class EmployeeService {
     nextCursor: string | null;
     pagination: { total: number; limit: number; offset: number };
   }> {
-    await this.authorizer.assertPermission(actor.actorId, EMPLOYEE_READ, companyTarget(companyId));
+    let scopeFilter: { headOfficeIds: string[]; projectIds: string[]; siteIds: string[] } | undefined;
+    if (this.authorizer.resolveReadableScopes) {
+      const scopes = await this.authorizer.resolveReadableScopes(
+        actor.actorId,
+        EMPLOYEE_READ,
+        companyId,
+      );
+      if (scopes === null) {
+        throw new AccessDeniedError();
+      }
+      if (!scopes.companyWide) {
+        const requestedSiteId = filter?.siteId;
+        if (requestedSiteId !== undefined && !scopes.siteIds.includes(requestedSiteId)) {
+          const site = await this.uow.run(({ sites }) => sites.findById(companyId, requestedSiteId));
+          if (site === null || !scopes.projectIds.includes(site.projectId)) {
+            throw new AccessDeniedError();
+          }
+        }
+        scopeFilter = {
+          headOfficeIds: scopes.headOfficeIds,
+          projectIds: scopes.projectIds,
+          siteIds: scopes.siteIds,
+        };
+      }
+    } else {
+      await this.authorizer.assertPermission(actor.actorId, EMPLOYEE_READ, companyTarget(companyId));
+    }
     const limit = Math.min(filter?.limit ?? 50, MAX_LIMIT);
     const useOffset = filter?.offset !== undefined || filter?.page !== undefined;
     const offset =
@@ -553,6 +587,8 @@ export class EmployeeService {
       const base = {
         ...(filter?.status !== undefined ? { status: filter.status } : {}),
         ...(filter?.q !== undefined ? { q: filter.q } : {}),
+        ...(filter?.siteId !== undefined ? { siteId: filter.siteId } : {}),
+        ...(scopeFilter !== undefined ? { scopeFilter } : {}),
       };
       return Promise.all([
         employees.list(companyId, {

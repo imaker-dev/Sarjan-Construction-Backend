@@ -788,6 +788,34 @@ export class LabourService {
     return { resolve };
   }
 
+  private async requireContractorReadAccess(
+    repos: LabourRepos,
+    actor: ActorContext,
+    companyId: string,
+    access: ActorAccess,
+  ): Promise<void> {
+    const allowedOps = [
+      ...DIRECTORY_OPS,
+      OP_LABOUR_CONTRACTOR_MANAGE,
+      'MACHINERY_ASSET_VIEW',
+      'MACHINERY_ASSET_REGISTER',
+      'MACHINERY_ASSET_UPDATE',
+      'MACHINERY_OWNERSHIP_VIEW',
+      'MACHINERY_OWNERSHIP_UPDATE',
+      'MACHINERY_RENTAL_VIEW',
+    ];
+    if (access.isOwner || allowedOps.some((op) => access.ops.has(op))) return;
+    const isLeadership = await repos.access.hasRoleAssignment(
+      companyId,
+      actor.actorId,
+      LEADERSHIP_KEYS,
+      new Date(),
+    );
+    if (!isLeadership) {
+      this.requireAnyOperation(access, [...DIRECTORY_OPS, OP_LABOUR_CONTRACTOR_MANAGE]);
+    }
+  }
+
   async listContractors(
     actor: ActorContext,
     companyId: string,
@@ -808,7 +836,7 @@ export class LabourService {
   ) {
     return this.uow.read(async (repos) => {
       const access = await this.resolveActor(repos, actor, companyId);
-      this.requireAnyOperation(access, [...DIRECTORY_OPS, OP_LABOUR_CONTRACTOR_MANAGE]);
+      await this.requireContractorReadAccess(repos, actor, companyId, access);
       const includeSensitive = await this.canViewContractorSensitive(
         repos,
         actor,
@@ -911,7 +939,7 @@ export class LabourService {
   async getContractor(actor: ActorContext, companyId: string, id: string) {
     return this.uow.read(async (repos) => {
       const access = await this.resolveActor(repos, actor, companyId);
-      this.requireAnyOperation(access, [...DIRECTORY_OPS, OP_LABOUR_CONTRACTOR_MANAGE]);
+      await this.requireContractorReadAccess(repos, actor, companyId, access);
       const contractor = await repos.contractors.findById(companyId, id);
       if (contractor === null) throw new LabourEntityNotFoundError('Contractor');
       const includeSensitive = await this.canViewContractorSensitive(

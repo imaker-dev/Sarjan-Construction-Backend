@@ -2625,6 +2625,8 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
               accessControl.assertPermission(pid, key, target),
             hasPermission: (pid: string, key: string, target: ScopeTarget) =>
               accessControl.hasPermission(pid, key, target),
+            resolveReadableScopes: (pid: string, key: string, cid: string) =>
+              accessControl.resolveReadableScopes(pid, key, cid),
             delegationEnabled: (companyId: string, flag) =>
               delegationService.isEnabled(companyId, flag),
           },
@@ -2653,6 +2655,8 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
               accessControl.assertPermission(pid, key, target),
             hasPermission: (pid: string, key: string, target: ScopeTarget) =>
               accessControl.hasPermission(pid, key, target),
+            resolveReadableScopes: (pid: string, key: string, cid: string) =>
+              accessControl.resolveReadableScopes(pid, key, cid),
             delegationEnabled: (companyId: string, flag) =>
               delegationService.isEnabled(companyId, flag),
           },
@@ -2867,15 +2871,19 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   // Machine Work Evidence M6 — operator registry. Same operation-access
   // closure as the allocation/request services; registration never creates
   // logins, grants operations, or qualifies anyone.
-  const machineOperatorService = new MachineOperatorService(app.prisma, {
-    assertOperationAtDepartment: (actor, cid, deptId, opKey) =>
-      opAssignment.assertOperationAtDepartment(actor, cid, deptId, opKey),
-    effectiveOperationsAtDepartment: (cid, empId, deptId) =>
-      opAssignment.getEffectiveOperationsAtDepartment(cid, empId, deptId),
-    departmentsWhereOperationEffective: (actor, cid, opKey, deptIds) =>
-      opAssignment.departmentsWhereActorOperationEffective(actor, cid, opKey, deptIds),
-    resolveReadableScopes: (pid, key, cid) => accessControl.resolveReadableScopes(pid, key, cid),
-  });
+  const machineOperatorService = new MachineOperatorService(
+    app.prisma,
+    {
+      assertOperationAtDepartment: (actor, cid, deptId, opKey) =>
+        opAssignment.assertOperationAtDepartment(actor, cid, deptId, opKey),
+      effectiveOperationsAtDepartment: (cid, empId, deptId) =>
+        opAssignment.getEffectiveOperationsAtDepartment(cid, empId, deptId),
+      departmentsWhereOperationEffective: (actor, cid, opKey, deptIds) =>
+        opAssignment.departmentsWhereActorOperationEffective(actor, cid, opKey, deptIds),
+      resolveReadableScopes: (pid, key, cid) => accessControl.resolveReadableScopes(pid, key, cid),
+    },
+    signMachineMediaUrl,
+  );
   await app.register(machineOperatorRoutes(machineOperatorService), { prefix: '/api/v1' });
   // M6 — work-evidence reports + requester completion review. Same
   // operation-access closure; services own all authority resolution.

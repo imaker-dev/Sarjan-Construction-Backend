@@ -20,8 +20,9 @@ export const OWNER_ROLE_KEY = 'COMPANY_OWNER';
 
 // Explicit allowlist — new catalogue keys are NEVER silently granted to
 // tenant owners; additions require a deliberate edit here.
-export const TENANT_OWNER_PERMISSIONS: readonly string[] = [
-  'ORG_COMPANY_READ',
+export const TENANT_OWNER_PERMISSIONS: readonly string[] = Array.from(
+  new Set([
+    'ORG_COMPANY_READ',
   'ORG_COMPANY_UPDATE',
   'ORG_COMPANY_STATUS',
   'ORG_HEAD_OFFICE_CREATE',
@@ -81,7 +82,8 @@ export const TENANT_OWNER_PERMISSIONS: readonly string[] = [
   // Machinery onboarding surface — first administrator must be able to
   // configure providers/categories and administer machines from day one.
   ...MACHINERY_API_PERMISSIONS,
-];
+  ]),
+);
 export const PLATFORM_ADMIN_PERMISSIONS: readonly string[] = [
   'PLATFORM_COMPANY_CREATE',
   'PLATFORM_COMPANY_READ',

@@ -211,12 +211,22 @@ export interface EmployeeRowRepository {
     filter: {
       status?: string;
       q?: string;
+      siteId?: string;
+      scopeFilter?: { headOfficeIds: string[]; projectIds: string[]; siteIds: string[] };
       cursor?: { createdAt: Date; id: string };
       offset?: number;
       limit: number;
     },
   ): Promise<EmployeeWithPrincipal[]>;
-  count(companyId: string, filter: { status?: string; q?: string }): Promise<number>;
+  count(
+    companyId: string,
+    filter: {
+      status?: string;
+      q?: string;
+      siteId?: string;
+      scopeFilter?: { headOfficeIds: string[]; projectIds: string[]; siteIds: string[] };
+    },
+  ): Promise<number>;
   /**
    * Employees holding at least one CURRENT membership in the requested
    * department scope. Keyset-paginated on (createdAt, id); membership rows
@@ -687,12 +697,61 @@ export function makeEmployeeRepos(tx: Tx): EmployeeRepos {
       }),
     list: (companyId, filter) => {
       const q = filter.q?.trim();
+      const now = new Date();
+      const scopePredicates: Record<string, unknown>[] = [];
+      if (filter.scopeFilter) {
+        if (filter.scopeFilter.headOfficeIds.length > 0) {
+          scopePredicates.push({
+            baseHeadOfficeId: { in: filter.scopeFilter.headOfficeIds },
+          });
+        }
+        if (filter.scopeFilter.projectIds.length > 0) {
+          scopePredicates.push({ projectId: { in: filter.scopeFilter.projectIds } });
+          scopePredicates.push({
+            site: { is: { projectId: { in: filter.scopeFilter.projectIds } } },
+          });
+        }
+        if (filter.scopeFilter.siteIds.length > 0) {
+          scopePredicates.push({ siteId: { in: filter.scopeFilter.siteIds } });
+        }
+      }
+      const membershipFilters: Record<string, unknown>[] = [];
+      if (filter.siteId !== undefined) {
+        membershipFilters.push({
+          memberships: {
+            some: {
+              companyId,
+              startedAt: { lte: now },
+              OR: [{ endedAt: null }, { endedAt: { gt: now } }],
+              department: { is: { siteId: filter.siteId } },
+            },
+          },
+        });
+      }
+      if (filter.scopeFilter) {
+        membershipFilters.push({
+          memberships: {
+            some: {
+              companyId,
+              startedAt: { lte: now },
+              OR: [{ endedAt: null }, { endedAt: { gt: now } }],
+              department: {
+                is:
+                  scopePredicates.length > 0
+                    ? { OR: scopePredicates }
+                    : { id: '00000000-0000-0000-0000-000000000000' },
+              },
+            },
+          },
+        });
+      }
       return tx.employee.findMany({
         where: {
           companyId,
           labourEngagements: { none: { companyId } },
           status:
             filter.status !== undefined ? (filter.status as never) : ({ not: 'ARCHIVED' } as never),
+          ...(membershipFilters.length > 0 ? { AND: membershipFilters as never[] } : {}),
           ...(q !== undefined && q !== ''
             ? {
                 OR: [
@@ -732,12 +791,61 @@ export function makeEmployeeRepos(tx: Tx): EmployeeRepos {
     },
     count: (companyId, filter) => {
       const q = filter.q?.trim();
+      const now = new Date();
+      const scopePredicates: Record<string, unknown>[] = [];
+      if (filter.scopeFilter) {
+        if (filter.scopeFilter.headOfficeIds.length > 0) {
+          scopePredicates.push({
+            baseHeadOfficeId: { in: filter.scopeFilter.headOfficeIds },
+          });
+        }
+        if (filter.scopeFilter.projectIds.length > 0) {
+          scopePredicates.push({ projectId: { in: filter.scopeFilter.projectIds } });
+          scopePredicates.push({
+            site: { is: { projectId: { in: filter.scopeFilter.projectIds } } },
+          });
+        }
+        if (filter.scopeFilter.siteIds.length > 0) {
+          scopePredicates.push({ siteId: { in: filter.scopeFilter.siteIds } });
+        }
+      }
+      const membershipFilters: Record<string, unknown>[] = [];
+      if (filter.siteId !== undefined) {
+        membershipFilters.push({
+          memberships: {
+            some: {
+              companyId,
+              startedAt: { lte: now },
+              OR: [{ endedAt: null }, { endedAt: { gt: now } }],
+              department: { is: { siteId: filter.siteId } },
+            },
+          },
+        });
+      }
+      if (filter.scopeFilter) {
+        membershipFilters.push({
+          memberships: {
+            some: {
+              companyId,
+              startedAt: { lte: now },
+              OR: [{ endedAt: null }, { endedAt: { gt: now } }],
+              department: {
+                is:
+                  scopePredicates.length > 0
+                    ? { OR: scopePredicates }
+                    : { id: '00000000-0000-0000-0000-000000000000' },
+              },
+            },
+          },
+        });
+      }
       return tx.employee.count({
         where: {
           companyId,
           labourEngagements: { none: { companyId } },
           status:
             filter.status !== undefined ? (filter.status as never) : ({ not: 'ARCHIVED' } as never),
+          ...(membershipFilters.length > 0 ? { AND: membershipFilters as never[] } : {}),
           ...(q !== undefined && q !== ''
             ? {
                 OR: [

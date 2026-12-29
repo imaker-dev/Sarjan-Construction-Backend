@@ -87,6 +87,7 @@ const AssignmentParams = Type.Object({
 const ListQuery = Type.Object({
   status: Type.Optional(Type.String()),
   q: Type.Optional(Type.String({ maxLength: 100 })),
+  siteId: Type.Optional(Type.String({ format: 'uuid' })),
   cursor: Type.Optional(Type.String()),
   limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
   offset: Type.Optional(Type.Integer({ minimum: 0 })),
@@ -398,7 +399,14 @@ export function employeeRoutes(
 
     app.get(
       '/employees',
-      { schema: { querystring: ListQuery }, ...perm('EMPLOYEE_READ') },
+      {
+        schema: { querystring: ListQuery },
+        preHandler: [
+          app.authenticate,
+          app.tenantCompanyGuard,
+          app.requireAnyScopePermission('EMPLOYEE_READ', companyIdOf),
+        ],
+      },
       async (req) =>
         service.list(
           actorOf(req),
@@ -406,6 +414,7 @@ export function employeeRoutes(
           req.query as {
             status?: string;
             q?: string;
+            siteId?: string;
             cursor?: string;
             limit?: number;
             offset?: number;
