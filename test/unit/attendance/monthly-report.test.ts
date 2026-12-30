@@ -128,7 +128,8 @@ describe('Monthly Attendance Report', () => {
     const { rows, summary } = buildMonthlyAttendanceRows(input);
 
     expect(rows).toHaveLength(2);
-    expect(rows[0].days).toEqual({
+    const [r0, r1] = rows;
+    expect(r0?.days).toEqual({
       '01': 'P',
       '02': 'HD',
       '03': 'L',
@@ -136,9 +137,9 @@ describe('Monthly Attendance Report', () => {
       '05': 'A',
       '06': null,
     });
-    expect(rows[0].totals).toEqual({ P: 1, A: 1, L: 1, H: 1, O: 0, HD: 1 });
+    expect(r0?.totals).toEqual({ P: 1, A: 1, L: 1, H: 1, O: 0, HD: 1 });
 
-    expect(rows[1].days).toEqual({
+    expect(r1?.days).toEqual({
       '01': null,
       '02': null,
       '03': 'L',
@@ -146,7 +147,7 @@ describe('Monthly Attendance Report', () => {
       '05': 'P',
       '06': null,
     });
-    expect(rows[1].totals).toEqual({ P: 1, A: 0, L: 1, H: 1, O: 0, HD: 0 });
+    expect(r1?.totals).toEqual({ P: 1, A: 0, L: 1, H: 1, O: 0, HD: 0 });
 
     expect(summary).toEqual({
       totalPeople: 2,

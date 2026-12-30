@@ -132,6 +132,8 @@ describe('Wallet enhancements', () => {
           ...data,
           version: 2,
         }),
+        updateMany: async () => ({ count: 1 }),
+        findFirstOrThrow: async () => ({ id: TRANSFER, status: 'CLOSED', version: 2 }),
       },
       walletFundingRequest: {
         findFirstOrThrow: async () => ({

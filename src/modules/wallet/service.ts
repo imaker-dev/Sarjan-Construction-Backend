@@ -484,9 +484,7 @@ export class WalletService {
           data: {
             companyId,
             walletId: wallet.id,
-            siteId,
             type: 'CREDIT_FUNDING',
-            direction: 'CREDIT',
             amount: initial,
             balanceAfter: initial,
             currency: INR,
@@ -641,7 +639,9 @@ export class WalletService {
       repos.tx.walletLedgerEntry.findMany({
         where: {
           ...baseWhere,
-          ...(!useOffset && filter.cursor !== undefined ? { seq: { lt: BigInt(filter.cursor) } } : {}),
+          ...(!useOffset && filter.cursor !== undefined
+            ? { seq: { lt: BigInt(filter.cursor) } }
+            : {}),
         },
         orderBy: { seq: 'desc' },
         ...(useOffset ? { skip: offset, take: limit } : { take: limit + 1 }),
@@ -680,8 +680,7 @@ export class WalletService {
             : null,
       };
     });
-    const nextCursor =
-      !useOffset && rows.length > limit ? items[items.length - 1]?.seq : undefined;
+    const nextCursor = !useOffset && rows.length > limit ? items[items.length - 1]?.seq : undefined;
     return {
       items,
       ...(nextCursor !== undefined ? { nextCursor } : {}),
@@ -799,43 +798,49 @@ export class WalletService {
           }
         : {};
 
-    const [ledgerGroups, fundingGroups, transferGroups, expenseGroups, totalVouchers, signedVouchers] =
-      await Promise.all([
-        repos.tx.walletLedgerEntry.groupBy({
-          by: ['walletId', 'type'],
-          where: { companyId, walletId: { in: walletIds }, ...postedRange },
-          _sum: { amount: true },
-          _count: true,
-        }),
-        repos.tx.walletFundingRequest.groupBy({
-          by: ['walletId', 'status'],
-          where: { companyId, walletId: { in: walletIds } },
-          _sum: { draftAmount: true, approvedAmount: true, confirmedAmount: true },
-          _count: true,
-        }),
-        repos.tx.walletTransfer.groupBy({
-          by: ['walletId', 'status'],
-          where: { companyId, walletId: { in: walletIds } },
-          _sum: { amount: true, confirmedAmount: true, discrepancyAmount: true },
-          _count: true,
-        }),
-        repos.tx.walletExpense.groupBy({
-          by: ['walletId', 'status'],
-          where: { companyId, walletId: { in: walletIds }, ...expenseDateRange },
-          _sum: { amount: true },
-          _count: true,
-        }),
-        repos.tx.walletCashVoucher.groupBy({
-          by: ['walletId'],
-          where: { companyId, walletId: { in: walletIds } },
-          _count: true,
-        }),
-        repos.tx.walletCashVoucher.groupBy({
-          by: ['walletId'],
-          where: { companyId, walletId: { in: walletIds }, signedDocumentId: { not: null } },
-          _count: true,
-        }),
-      ]);
+    const [
+      ledgerGroups,
+      fundingGroups,
+      transferGroups,
+      expenseGroups,
+      totalVouchers,
+      signedVouchers,
+    ] = await Promise.all([
+      repos.tx.walletLedgerEntry.groupBy({
+        by: ['walletId', 'type'],
+        where: { companyId, walletId: { in: walletIds }, ...postedRange },
+        _sum: { amount: true },
+        _count: true,
+      }),
+      repos.tx.walletFundingRequest.groupBy({
+        by: ['walletId', 'status'],
+        where: { companyId, walletId: { in: walletIds } },
+        _sum: { draftAmount: true, approvedAmount: true, confirmedAmount: true },
+        _count: true,
+      }),
+      repos.tx.walletTransfer.groupBy({
+        by: ['walletId', 'status'],
+        where: { companyId, walletId: { in: walletIds } },
+        _sum: { amount: true, confirmedAmount: true, discrepancyAmount: true },
+        _count: true,
+      }),
+      repos.tx.walletExpense.groupBy({
+        by: ['walletId', 'status'],
+        where: { companyId, walletId: { in: walletIds }, ...expenseDateRange },
+        _sum: { amount: true },
+        _count: true,
+      }),
+      repos.tx.walletCashVoucher.groupBy({
+        by: ['walletId'],
+        where: { companyId, walletId: { in: walletIds } },
+        _count: true,
+      }),
+      repos.tx.walletCashVoucher.groupBy({
+        by: ['walletId'],
+        where: { companyId, walletId: { in: walletIds }, signedDocumentId: { not: null } },
+        _count: true,
+      }),
+    ]);
 
     const voucherTotalByWallet = new Map(totalVouchers.map((v) => [v.walletId, v._count]));
     const voucherSignedByWallet = new Map(signedVouchers.map((v) => [v.walletId, v._count]));
@@ -1509,7 +1514,8 @@ export class WalletService {
     const amount = money(input.amount, 'amount');
     return this.uow.run(async (repos) => {
       await this.assertFinance(repos, actor, companyId, FINANCE_WALLET_MANAGE, OPS.CREDIT_PROCESS);
-      await repos.tx.$queryRaw`SELECT id FROM "WalletFundingRequest" WHERE id = ${requestId}::uuid AND "companyId" = ${companyId}::uuid FOR UPDATE`;
+      await repos.tx
+        .$queryRaw`SELECT id FROM "WalletFundingRequest" WHERE id = ${requestId}::uuid AND "companyId" = ${companyId}::uuid FOR UPDATE`;
       const request = await repos.tx.walletFundingRequest.findFirst({
         where: { id: requestId, companyId },
       });
@@ -1674,8 +1680,10 @@ export class WalletService {
         select: { id: true, requestId: true },
       });
       if (transferPeek === null) throw new OrgEntityNotFoundError('WALLET_TRANSFER');
-      await repos.tx.$queryRaw`SELECT id FROM "WalletFundingRequest" WHERE id = ${transferPeek.requestId}::uuid AND "companyId" = ${companyId}::uuid FOR UPDATE`;
-      await repos.tx.$queryRaw`SELECT id FROM "WalletTransfer" WHERE id = ${transferId}::uuid AND "companyId" = ${companyId}::uuid FOR UPDATE`;
+      await repos.tx
+        .$queryRaw`SELECT id FROM "WalletFundingRequest" WHERE id = ${transferPeek.requestId}::uuid AND "companyId" = ${companyId}::uuid FOR UPDATE`;
+      await repos.tx
+        .$queryRaw`SELECT id FROM "WalletTransfer" WHERE id = ${transferId}::uuid AND "companyId" = ${companyId}::uuid FOR UPDATE`;
       const transfer = await repos.tx.walletTransfer.findFirst({
         where: { id: transferId, companyId, siteId },
       });
@@ -1967,7 +1975,8 @@ export class WalletService {
     const newAmount = money(input.approvedAmount, 'approvedAmount');
     return this.uow.run(async (repos) => {
       await this.assertFinance(repos, actor, companyId, FINANCE_WALLET_MANAGE, OPS.FUNDING_REVIEW);
-      await repos.tx.$queryRaw`SELECT id FROM "WalletFundingRequest" WHERE id = ${requestId}::uuid AND "companyId" = ${companyId}::uuid FOR UPDATE`;
+      await repos.tx
+        .$queryRaw`SELECT id FROM "WalletFundingRequest" WHERE id = ${requestId}::uuid AND "companyId" = ${companyId}::uuid FOR UPDATE`;
       const request = await repos.tx.walletFundingRequest.findFirst({
         where: { id: requestId, companyId },
       });
@@ -2064,8 +2073,10 @@ export class WalletService {
         select: { id: true, requestId: true },
       });
       if (transferPeek === null) throw new OrgEntityNotFoundError('WALLET_TRANSFER');
-      await repos.tx.$queryRaw`SELECT id FROM "WalletFundingRequest" WHERE id = ${transferPeek.requestId}::uuid AND "companyId" = ${companyId}::uuid FOR UPDATE`;
-      await repos.tx.$queryRaw`SELECT id FROM "WalletTransfer" WHERE id = ${transferId}::uuid AND "companyId" = ${companyId}::uuid FOR UPDATE`;
+      await repos.tx
+        .$queryRaw`SELECT id FROM "WalletFundingRequest" WHERE id = ${transferPeek.requestId}::uuid AND "companyId" = ${companyId}::uuid FOR UPDATE`;
+      await repos.tx
+        .$queryRaw`SELECT id FROM "WalletTransfer" WHERE id = ${transferId}::uuid AND "companyId" = ${companyId}::uuid FOR UPDATE`;
       const transfer = await repos.tx.walletTransfer.findFirst({
         where: { id: transferId, companyId },
       });
@@ -2382,9 +2393,7 @@ export class WalletService {
         ledgerEntry: serializeLedgerEntry(ledgerEntry),
         voucher: voucher !== null ? serializeVoucher(voucher) : null,
         pdfUrl:
-          voucher !== null
-            ? `/api/v1/sites/${siteId}/wallet/vouchers/${voucher.id}/pdf`
-            : null,
+          voucher !== null ? `/api/v1/sites/${siteId}/wallet/vouchers/${voucher.id}/pdf` : null,
         replayed: false,
       };
     });
@@ -2463,8 +2472,7 @@ export class WalletService {
       const [withEvidence] = await this.attachExpenseEvidence(repos, companyId, [expense]);
       return {
         ...withEvidence,
-        cashVoucher:
-          expense.cashVoucher !== null ? serializeVoucher(expense.cashVoucher) : null,
+        cashVoucher: expense.cashVoucher !== null ? serializeVoucher(expense.cashVoucher) : null,
       };
     });
   }

@@ -1,9 +1,6 @@
 import { Type, type Static } from '@sinclair/typebox';
 import type { PrismaClient } from '@prisma/client';
-import {
-  classifyWithOverrides,
-  type ScheduleWeekSpec,
-} from '../schedule/classify.js';
+import { classifyWithOverrides, type ScheduleWeekSpec } from '../schedule/classify.js';
 import type { AccessControlService, ScopeTarget } from '../access-control/service.js';
 import { AttendanceEntityNotFoundError } from './errors.js';
 
@@ -12,9 +9,7 @@ const ATTENDANCE_READ = 'ATTENDANCE_READ';
 export const MonthlyAttendanceReportQuery = Type.Object(
   {
     month: Type.String({ pattern: '^\\d{4}-(?:0[1-9]|1[0-2])$' }),
-    workerClass: Type.Optional(
-      Type.Union([Type.Literal('EMPLOYEE'), Type.Literal('LABOUR')]),
-    ),
+    workerClass: Type.Optional(Type.Union([Type.Literal('EMPLOYEE'), Type.Literal('LABOUR')])),
     projectId: Type.Optional(Type.String({ format: 'uuid' })),
     siteId: Type.Optional(Type.String({ format: 'uuid' })),
     departmentId: Type.Optional(Type.String({ format: 'uuid' })),
@@ -287,9 +282,7 @@ function createScheduleClassifier(
       const effTo = sch.effectiveTo ? sch.effectiveTo.toISOString().slice(0, 10) : null;
       if (effFrom > dateStr || (effTo !== null && effTo < dateStr)) continue;
 
-      const rev = sch.revisions.find(
-        (r) => r.effectiveFrom.toISOString().slice(0, 10) <= dateStr,
-      );
+      const rev = sch.revisions.find((r) => r.effectiveFrom.toISOString().slice(0, 10) <= dateStr);
       if (!rev) continue;
 
       const spec: ScheduleWeekSpec = {
@@ -298,11 +291,11 @@ function createScheduleClassifier(
         rotation:
           rev.rotationAnchor !== null && rev.rotationLengthDays !== null
             ? {
-                anchor: rev.rotationAnchor.toISOString().slice(0, 10),
-                lengthDays: rev.rotationLengthDays,
-                workingOffsets: rev.rotationWorkingOffsets,
-                offOffsets: rev.rotationOffOffsets,
-              }
+              anchor: rev.rotationAnchor.toISOString().slice(0, 10),
+              lengthDays: rev.rotationLengthDays,
+              workingOffsets: rev.rotationWorkingOffsets,
+              offOffsets: rev.rotationOffOffsets,
+            }
             : null,
       };
 
@@ -314,7 +307,10 @@ function createScheduleClassifier(
       const classified = classifyWithOverrides(spec, dateStr, calDates, ov);
 
       if (classified.day === 'HOLIDAY') {
-        return { code: 'H', holidayName: calMap.get(dateStr) ?? allCompanyHolidays.get(dateStr) ?? 'Holiday' };
+        return {
+          code: 'H',
+          holidayName: calMap.get(dateStr) ?? allCompanyHolidays.get(dateStr) ?? 'Holiday',
+        };
       }
       if (classified.day === 'WEEKLY_OFF') {
         return { code: 'O', holidayName: null };
@@ -388,11 +384,14 @@ export function buildMonthlyAttendanceRows(input: MonthlyReportDataInput): {
 
       const daySessions = sessionsByKey.get(`${emp.employeeId}:${dateStr}`) ?? [];
       if (daySessions.length > 0) {
-        const presentUnitsSum = daySessions.reduce((acc, s) => acc + Number(s.presentUnits || 0), 0);
-        const workedMinsSum = daySessions.reduce((acc, s) => acc + Number(s.netDurationMins || 0), 0);
-        const breakCountSum = daySessions.reduce((acc, s) => acc + Number(s.breakCount || 0), 0);
-        const breakMinutesSum = daySessions.reduce((acc, s) => acc + Number(s.breakMinutes || 0), 0);
-        const dayBreakMode = daySessions.find((s) => s.breakMode)?.breakMode ?? null;
+        const presentUnitsSum = daySessions.reduce(
+          (acc, s) => acc + Number(s.presentUnits || 0),
+          0,
+        );
+        const workedMinsSum = daySessions.reduce(
+          (acc, s) => acc + Number(s.netDurationMins || 0),
+          0,
+        );
         const overtimeSum = daySessions.reduce((acc, s) => acc + Number(s.overtimeHours || 0), 0);
         const sortedIn = daySessions
           .map((s) => s.punchInAt)
@@ -571,13 +570,14 @@ export class MonthlyAttendanceReportService {
   constructor(
     private readonly prisma: PrismaClient,
     private readonly authorizer: AccessControlService,
-  ) {}
+  ) { }
 
   private async hasCompanyWideRead(principalId: string, companyId: string): Promise<boolean> {
     if (
       await this.authorizer.hasPermission(principalId, ATTENDANCE_READ, {
         companyId,
         scopeType: 'COMPANY',
+        scopeId: companyId,
       })
     ) {
       return true;
@@ -633,18 +633,18 @@ export class MonthlyAttendanceReportService {
       ...(filter.workerClass === 'LABOUR'
         ? { labourProfile: { isNot: null } }
         : filter.workerClass === 'EMPLOYEE'
-        ? { labourProfile: { is: null } }
-        : {}),
+          ? { labourProfile: { is: null } }
+          : {}),
       ...(filter.departmentId || filter.siteId || filter.projectId
         ? { memberships: { some: membershipFilter } }
         : {}),
       ...(searchTrimmed
         ? {
-            OR: [
-              { displayName: { contains: searchTrimmed, mode: 'insensitive' } },
-              { employeeCode: { contains: searchTrimmed, mode: 'insensitive' } },
-            ],
-          }
+          OR: [
+            { displayName: { contains: searchTrimmed, mode: 'insensitive' } },
+            { employeeCode: { contains: searchTrimmed, mode: 'insensitive' } },
+          ],
+        }
         : {}),
     };
 
@@ -692,15 +692,13 @@ export class MonthlyAttendanceReportService {
         continue;
       }
       const dept = emp.memberships[0]?.department;
-      let target: ScopeTarget = { companyId, scopeType: 'COMPANY' };
+      let target: ScopeTarget = { companyId, scopeType: 'COMPANY', scopeId: companyId };
       if (dept?.siteId) {
         target = { companyId, scopeType: 'SITE', scopeId: dept.siteId };
       } else if (dept?.projectId) {
         target = { companyId, scopeType: 'PROJECT', scopeId: dept.projectId };
       } else if (dept?.baseHeadOfficeId) {
         target = { companyId, scopeType: 'HEAD_OFFICE', scopeId: dept.baseHeadOfficeId };
-      } else if (dept?.id) {
-        target = { companyId, scopeType: 'DEPARTMENT', scopeId: dept.id };
       }
       const allowed = await this.authorizer.hasPermission(principalId, ATTENDANCE_READ, target);
       if (allowed) {
@@ -710,7 +708,7 @@ export class MonthlyAttendanceReportService {
 
     const hasMore = !filter.onlyEmployeeId && authorizedEmployees.length > limit;
     const pageEmployees = hasMore ? authorizedEmployees.slice(0, limit) : authorizedEmployees;
-    const nextCursor = hasMore ? pageEmployees[pageEmployees.length - 1]?.id ?? null : null;
+    const nextCursor = hasMore ? (pageEmployees[pageEmployees.length - 1]?.id ?? null) : null;
 
     const employees: MonthlyReportEmployeeInput[] = pageEmployees.map((emp) => {
       const dept = emp.memberships[0]?.department ?? null;
@@ -736,106 +734,106 @@ export class MonthlyAttendanceReportService {
       employeeIds.length === 0
         ? [[], [], [], []]
         : await Promise.all([
-            this.prisma.attendanceSession.findMany({
-              where: {
-                companyId,
-                employeeId: { in: employeeIds },
-                businessDate: { gte: monthStartStr, lte: monthEndStr },
+          this.prisma.attendanceSession.findMany({
+            where: {
+              companyId,
+              employeeId: { in: employeeIds },
+              businessDate: { gte: monthStartStr, lte: monthEndStr },
+            },
+            select: {
+              employeeId: true,
+              businessDate: true,
+              presentUnits: true,
+              netDurationMins: true,
+              punchInAt: true,
+              punchOutAt: true,
+              scheduledStartAt: true,
+              scheduledEndAt: true,
+              overtimeHours: true,
+              status: true,
+              policy: {
+                select: { breakMode: true },
               },
-              select: {
-                employeeId: true,
-                businessDate: true,
-                presentUnits: true,
-                netDurationMins: true,
-                punchInAt: true,
-                punchOutAt: true,
-                scheduledStartAt: true,
-                scheduledEndAt: true,
-                overtimeHours: true,
-                status: true,
-                policy: {
-                  select: { breakMode: true },
-                },
-                breaks: {
-                  select: {
-                    durationMins: true,
-                    startedAt: true,
-                    endedAt: true,
-                  },
-                },
-              },
-            }),
-            this.prisma.leaveRequest.findMany({
-              where: {
-                companyId,
-                employeeId: { in: employeeIds },
-                status: 'APPROVED',
-                startDate: { lte: monthEndDate },
-                endDate: { gte: monthStartDate },
-              },
-              select: {
-                employeeId: true,
-                startDate: true,
-                endDate: true,
-                leaveType: true,
-                reason: true,
-                isHalfDay: true,
-              },
-            }),
-            this.prisma.holiday.findMany({
-              where: {
-                companyId,
-                status: 'ACTIVE',
-                date: { gte: monthStartDate, lte: monthEndDate },
-              },
-              select: {
-                calendarId: true,
-                date: true,
-                name: true,
-              },
-            }),
-            this.prisma.workSchedule.findMany({
-              where: {
-                companyId,
-                status: 'ACTIVE',
-                effectiveFrom: { lte: monthEndDate },
-                OR: [{ effectiveTo: null }, { effectiveTo: { gte: monthStartDate } }],
-              },
-              select: {
-                id: true,
-                scopeType: true,
-                employeeId: true,
-                departmentId: true,
-                siteId: true,
-                projectId: true,
-                effectiveFrom: true,
-                effectiveTo: true,
-                revisions: {
-                  orderBy: { effectiveFrom: 'desc' },
-                  select: {
-                    effectiveFrom: true,
-                    workingWeekdays: true,
-                    offNthWeekdays: true,
-                    rotationAnchor: true,
-                    rotationLengthDays: true,
-                    rotationWorkingOffsets: true,
-                    rotationOffOffsets: true,
-                    holidayCalendarId: true,
-                  },
-                },
-                overrides: {
-                  where: {
-                    status: 'ACTIVE',
-                    date: { gte: monthStartDate, lte: monthEndDate },
-                  },
-                  select: {
-                    date: true,
-                    disposition: true,
-                  },
+              breaks: {
+                select: {
+                  durationMins: true,
+                  startedAt: true,
+                  endedAt: true,
                 },
               },
-            }),
-          ]);
+            },
+          }),
+          this.prisma.leaveRequest.findMany({
+            where: {
+              companyId,
+              employeeId: { in: employeeIds },
+              status: 'APPROVED',
+              startDate: { lte: monthEndDate },
+              endDate: { gte: monthStartDate },
+            },
+            select: {
+              employeeId: true,
+              startDate: true,
+              endDate: true,
+              leaveType: true,
+              reason: true,
+              isHalfDay: true,
+            },
+          }),
+          this.prisma.holiday.findMany({
+            where: {
+              companyId,
+              status: 'ACTIVE',
+              date: { gte: monthStartDate, lte: monthEndDate },
+            },
+            select: {
+              calendarId: true,
+              date: true,
+              name: true,
+            },
+          }),
+          this.prisma.workSchedule.findMany({
+            where: {
+              companyId,
+              status: 'ACTIVE',
+              effectiveFrom: { lte: monthEndDate },
+              OR: [{ effectiveTo: null }, { effectiveTo: { gte: monthStartDate } }],
+            },
+            select: {
+              id: true,
+              scopeType: true,
+              employeeId: true,
+              departmentId: true,
+              siteId: true,
+              projectId: true,
+              effectiveFrom: true,
+              effectiveTo: true,
+              revisions: {
+                orderBy: { effectiveFrom: 'desc' },
+                select: {
+                  effectiveFrom: true,
+                  workingWeekdays: true,
+                  offNthWeekdays: true,
+                  rotationAnchor: true,
+                  rotationLengthDays: true,
+                  rotationWorkingOffsets: true,
+                  rotationOffOffsets: true,
+                  holidayCalendarId: true,
+                },
+              },
+              overrides: {
+                where: {
+                  status: 'ACTIVE',
+                  date: { gte: monthStartDate, lte: monthEndDate },
+                },
+                select: {
+                  date: true,
+                  disposition: true,
+                },
+              },
+            },
+          }),
+        ]);
 
     const primaryHo = await this.prisma.headOffice.findFirst({
       where: { companyId, status: 'ACTIVE' },
