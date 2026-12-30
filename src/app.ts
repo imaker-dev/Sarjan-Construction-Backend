@@ -92,6 +92,8 @@ import { WalletService } from './modules/wallet/service.js';
 import { PrismaWalletUnitOfWork } from './modules/wallet/repository.js';
 import { safetyRoutes } from './modules/safety/routes.js';
 import { safetyRecordRoutes } from './modules/safety/records/routes.js';
+import { safetyDashboardRoutes } from './modules/safety/dashboard/routes.js';
+import { SafetyDashboardService } from './modules/safety/dashboard/service.js';
 import { SafetyRecordService } from './modules/safety/records/service.js';
 import { SafetyService } from './modules/safety/service.js';
 import { mediaRoutes } from './modules/document/media-routes.js';
@@ -3398,6 +3400,18 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     safetyRecordService.canPrincipalAccessRecord(companyId, recordId, pid),
   );
   await app.register(safetyRecordRoutes(safetyRecordService), { prefix: '/api/v1' });
+  // Safety department dashboard — read-only scoped aggregates. Coverage
+  // anchored on the SAFETY_DASHBOARD_VIEW operation with the same
+  // op-∩-permission rule as the machinery dashboard; per-section domain
+  // authority (hazard audience, labour ops, TVT view, machinery task
+  // eligibility) is enforced inside the service.
+  const safetyDashboardService = new SafetyDashboardService(app.prisma, {
+    resolveReadableScopes: (pid, key, cid) => accessControl.resolveReadableScopes(pid, key, cid),
+    departmentsWhereOperationEffective: (actor, cid, opKey, deptIds) =>
+      opAssignment.departmentsWhereActorOperationEffective(actor, cid, opKey, deptIds),
+    safetyService,
+  });
+  await app.register(safetyDashboardRoutes(safetyDashboardService), { prefix: '/api/v1' });
   const labourService =
     services.labourService ??
     new LabourService(

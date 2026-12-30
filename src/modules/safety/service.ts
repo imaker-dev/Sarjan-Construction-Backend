@@ -114,6 +114,34 @@ export class SafetyService {
     });
   }
 
+  /** Read-only authorization bundle for the Safety dashboard — composes the
+   *  same private helpers the operational reads use (actor → employee/owner,
+   *  leadership flag, effective operations, scope boundary, hazard audience
+   *  visibility) so the dashboard surface can never drift from operational
+   *  authority. Pure read; never mutates. */
+  async dashboardReadContext(
+    actor: ActorContext,
+    companyId: string,
+  ): Promise<{
+    employeeId: string | null;
+    isOwner: boolean;
+    isLeadership: boolean;
+    ops: string[];
+    boundary: { unrestricted: boolean; projectIds: string[]; siteIds: string[] };
+    hazardVisibility: { privileged: boolean; audienceDeptIds: string[] };
+  }> {
+    return this.uow.run(async (repos) => {
+      const { employeeId, isOwner } = await this.resolveReadActor(repos, actor, companyId);
+      const [boundary, hazardVisibility, ops, isLeadership] = await Promise.all([
+        this.getActorBoundary(repos, actor, companyId, employeeId, isOwner),
+        this.hazardVisibility(repos, actor, companyId, employeeId, isOwner),
+        employeeId !== null ? this.resolveOperations(companyId, employeeId) : Promise.resolve([]),
+        repos.access.hasRoleAssignment(companyId, actor.actorId, LEADERSHIP_KEYS, new Date()),
+      ]);
+      return { employeeId, isOwner, isLeadership, ops, boundary, hazardVisibility };
+    });
+  }
+
   /** Read-path actor resolution — no operation required. Recipients open
    *  hazards through the audience predicate (assertHazardVisible / SQL filter),
    *  not through an operation grant; the API permission on the route supplies
