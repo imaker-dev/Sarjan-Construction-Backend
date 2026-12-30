@@ -858,6 +858,31 @@ export class MachineAllocationService {
     }
   }
 
+  private async isPreWorkSubmitterOrContributor(
+    db: PrismaClient | Tx,
+    companyId: string,
+    allocationId: string,
+    employeeId: string,
+  ): Promise<boolean> {
+    const preWork = await db.machineAllocationWorkReport.findFirst({
+      where: { companyId, allocationId, kind: 'PRE_WORK', status: 'SUBMITTED' },
+      select: {
+        revisions: {
+          orderBy: { revision: 'desc' },
+          take: 1,
+          select: {
+            submittedByEmployeeId: true,
+            contributorEmployeeIds: true,
+          },
+        },
+      },
+    });
+    const latest = preWork?.revisions[0];
+    if (!latest) return false;
+    if (latest.submittedByEmployeeId === employeeId) return true;
+    return latest.contributorEmployeeIds.includes(employeeId);
+  }
+
   /** HANDED_OVER → IN_USE — the first durable "running" truth. Explicit;
    *  never inferred from handover, approval, or the scheduled start. */
   async start(
@@ -873,11 +898,24 @@ export class MachineAllocationService {
     },
   ) {
     this.requireGates();
-    await this.requireEmployee(actor, companyId);
+    const caller = await this.requireEmployee(actor, companyId);
     const a0 = await this.loadForMutation(companyId, allocationId);
     if (a0 === null) throw new MachineryEntityNotFoundError('MACHINE_ALLOCATION');
-    await this.assertEitherDeptOp(actor, companyId, a0.machineryDepartmentId, a0.requestingDepartmentId, OP_OPERATION_START);
-    await this.assertSiteScope(actor, companyId, a0.siteId);
+    let authorizedVia: 'OPERATION' | 'PRE_WORK_SUBMITTER' = 'OPERATION';
+    try {
+      await this.assertEitherDeptOp(actor, companyId, a0.machineryDepartmentId, a0.requestingDepartmentId, OP_OPERATION_START);
+      await this.assertSiteScope(actor, companyId, a0.siteId);
+    } catch (err) {
+      if (!(err instanceof ForbiddenError)) throw err;
+      const isSubmitter = await this.isPreWorkSubmitterOrContributor(
+        this.prisma,
+        companyId,
+        allocationId,
+        caller.id,
+      );
+      if (!isSubmitter) throw err;
+      authorizedVia = 'PRE_WORK_SUBMITTER';
+    }
     const reported = input.startedAt ?? new Date();
     try {
       return await this.prisma.$transaction(async (tx) => {
@@ -931,10 +969,35 @@ export class MachineAllocationService {
         await this.assertUsable(tx, companyId, machine, a0.reservedEndAt);
         await this.validateEvidenceDocs(tx, companyId, site, input.photoDocumentIds ?? []);
 
+        const isSubmitter = await this.isPreWorkSubmitterOrContributor(
+          tx,
+          companyId,
+          allocationId,
+          caller.id,
+        );
+        if (authorizedVia === 'PRE_WORK_SUBMITTER' && !isSubmitter) {
+          throw new ForbiddenError(
+            'MACHINERY_OPERATION_FORBIDDEN',
+            'you are not authorized to start work on this allocation',
+          );
+        }
+        const autoHandover = a0.status === 'RESERVED' && isSubmitter;
+        const allowedFrom: ('RESERVED' | 'HANDED_OVER')[] = autoHandover
+          ? ['RESERVED', 'HANDED_OVER']
+          : ['HANDED_OVER'];
+
         await this.guardTransition(
-          tx, companyId, allocationId, input.expectedVersion, ['HANDED_OVER'],
+          tx, companyId, allocationId, input.expectedVersion, allowedFrom,
           {
             status: 'IN_USE',
+            ...(autoHandover
+              ? {
+                  handoverAt: reported,
+                  handoverByPrincipalId: actor.actorId,
+                  handoverToEmployeeId: caller.id,
+                  handoverNotes: 'Auto-recorded on pre-work submitter start',
+                }
+              : {}),
             workStartedAt: reported,
             version: { increment: 1 },
             decisionIdempotencyKey: `start:${input.idempotencyKey}`,
@@ -942,14 +1005,32 @@ export class MachineAllocationService {
           'ALLOCATION_NOT_HANDED_OVER',
           'only a HANDED_OVER allocation can start work',
         );
+        if (autoHandover) {
+          await this.writeEvent(tx, companyId, a0, actor.actorId, 'HANDOVER', 'RESERVED', 'HANDED_OVER', {
+            commandKey: `start:${input.idempotencyKey}:auto-handover`,
+            handoverToEmployeeId: caller.id,
+            autoRecordedOnStart: true,
+          });
+          await this.writeAudit(tx, actor, companyId, 'MACHINE_ALLOCATION_HANDOVER', allocationId, 'RESERVED', 'HANDED_OVER', {
+            code: a0.code,
+            handoverToEmployeeId: caller.id,
+            autoRecordedOnStart: true,
+          });
+        }
         await this.writeEvent(tx, companyId, a0, actor.actorId, 'WORK_STARTED', 'HANDED_OVER', 'IN_USE', {
           commandKey: `start:${input.idempotencyKey}`,
           commandFingerprint: this.commandFingerprint('start', { ...input, startedAt: reported.toISOString() }),
           reportedAt: reported.toISOString(),
           remarks: blankToNull(input.remarks),
           photoDocumentIds: input.photoDocumentIds ?? [],
+          authorizedVia,
+          ...(autoHandover ? { autoHandover: true } : {}),
         });
-        await this.writeAudit(tx, actor, companyId, 'MACHINE_ALLOCATION_WORK_STARTED', allocationId, 'HANDED_OVER', 'IN_USE', { code: a0.code });
+        await this.writeAudit(tx, actor, companyId, 'MACHINE_ALLOCATION_WORK_STARTED', allocationId, 'HANDED_OVER', 'IN_USE', {
+          code: a0.code,
+          authorizedVia,
+          ...(autoHandover ? { autoHandover: true } : {}),
+        });
         await this.notify(tx, companyId, a0, actor.actorId, 'MACHINE_ALLOCATION_WORK_STARTED', `malloc:${allocationId}:start:${input.expectedVersion}`);
         const row = await this.reload(tx, companyId, allocationId);
         return { allocation: this.toSummary(row), replayed: false };

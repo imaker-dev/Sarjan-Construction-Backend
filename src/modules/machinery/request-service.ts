@@ -3841,8 +3841,19 @@ export class MachineRequestService {
             id: true,
             code: true,
             status: true,
+            version: true,
             reservedStartAt: true,
             reservedEndAt: true,
+            operatorEmployeeId: true,
+            operatorState: true,
+            operatorEmployee: {
+              select: { id: true, employeeCode: true, displayName: true },
+            },
+            workReports: {
+              where: { kind: 'PRE_WORK', status: 'SUBMITTED' },
+              select: { id: true },
+              take: 1,
+            },
           },
         }),
       ]);
@@ -3899,11 +3910,18 @@ export class MachineRequestService {
             id: latestAllocation.id,
             code: latestAllocation.code,
             status: latestAllocation.status,
+            version: latestAllocation.version,
             reservedStartAt: latestAllocation.reservedStartAt.toISOString(),
             reservedEndAt: latestAllocation.reservedEndAt.toISOString(),
             custodyOpen: ['HANDED_OVER', 'IN_USE'].includes(latestAllocation.status),
+            operatorEmployeeId: latestAllocation.operatorEmployeeId,
+            operatorState: latestAllocation.operatorState,
+            operatorPending: latestAllocation.operatorState === 'REQUIRED_UNASSIGNED',
+            operator: latestAllocation.operatorEmployee ?? null,
           }
         : null,
+      pre_work_accepted:
+        latestAllocation !== null && latestAllocation.workReports.length > 0,
     };
   }
 }

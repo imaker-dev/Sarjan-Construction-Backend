@@ -76,6 +76,9 @@ export interface MonthlyReportSessionInput {
   scheduledEndAt: Date | null;
   overtimeHours: number;
   status: string;
+  breakMode?: 'FIXED' | 'DYNAMIC' | null;
+  breakCount?: number;
+  breakMinutes?: number;
 }
 
 export interface MonthlyReportLeaveInput {
@@ -156,6 +159,9 @@ export interface MonthlyCalendarDayDetail {
   presentUnits: number;
   lateMinutes: number;
   earlyLeaveMinutes: number;
+  breakMode?: 'FIXED' | 'DYNAMIC' | null;
+  breakCount?: number;
+  breakMinutes?: number;
   leaveType: string | null;
   leaveReason: string | null;
   holidayName: string | null;
@@ -384,6 +390,9 @@ export function buildMonthlyAttendanceRows(input: MonthlyReportDataInput): {
       if (daySessions.length > 0) {
         const presentUnitsSum = daySessions.reduce((acc, s) => acc + Number(s.presentUnits || 0), 0);
         const workedMinsSum = daySessions.reduce((acc, s) => acc + Number(s.netDurationMins || 0), 0);
+        const breakCountSum = daySessions.reduce((acc, s) => acc + Number(s.breakCount || 0), 0);
+        const breakMinutesSum = daySessions.reduce((acc, s) => acc + Number(s.breakMinutes || 0), 0);
+        const dayBreakMode = daySessions.find((s) => s.breakMode)?.breakMode ?? null;
         const overtimeSum = daySessions.reduce((acc, s) => acc + Number(s.overtimeHours || 0), 0);
         const sortedIn = daySessions
           .map((s) => s.punchInAt)
@@ -430,6 +439,9 @@ export function buildMonthlyAttendanceRows(input: MonthlyReportDataInput): {
           presentUnits: Number(presentUnitsSum.toFixed(1)),
           lateMinutes,
           earlyLeaveMinutes,
+          breakMode: dayBreakMode,
+          breakCount: breakCountSum,
+          breakMinutes: breakMinutesSum,
           leaveType: null,
           leaveReason: null,
           holidayName: null,
@@ -741,6 +753,16 @@ export class MonthlyAttendanceReportService {
                 scheduledEndAt: true,
                 overtimeHours: true,
                 status: true,
+                policy: {
+                  select: { breakMode: true },
+                },
+                breaks: {
+                  select: {
+                    durationMins: true,
+                    startedAt: true,
+                    endedAt: true,
+                  },
+                },
               },
             }),
             this.prisma.leaveRequest.findMany({
@@ -833,11 +855,33 @@ export class MonthlyAttendanceReportService {
       daysInMonth,
       todayStr,
       employees,
-      sessions: sessions.map((s) => ({
-        ...s,
-        presentUnits: Number(s.presentUnits),
-        overtimeHours: Number(s.overtimeHours),
-      })),
+      sessions: sessions.map((s) => {
+        const breakList = Array.isArray(s.breaks) ? s.breaks : [];
+        const breakMinutes = breakList.reduce((acc, b) => {
+          const stored = Number(b.durationMins ?? 0);
+          if (stored > 0) return acc + stored;
+          if (b.startedAt && b.endedAt) {
+            return (
+              acc +
+              Math.max(
+                0,
+                Math.round(
+                  (new Date(b.endedAt).getTime() - new Date(b.startedAt).getTime()) / 60000,
+                ),
+              )
+            );
+          }
+          return acc;
+        }, 0);
+        return {
+          ...s,
+          presentUnits: Number(s.presentUnits),
+          overtimeHours: Number(s.overtimeHours),
+          breakMode: s.policy?.breakMode ?? null,
+          breakCount: breakList.length,
+          breakMinutes,
+        };
+      }),
       leaves,
       holidays,
       schedules: schedules.map((sch) => ({

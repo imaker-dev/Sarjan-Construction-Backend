@@ -612,7 +612,7 @@ export function makeSafetyRepos(
       list: async (companyId, filter) => {
         const rows = await tx.safetyHazard.findMany({
           where: buildScopeWhere(companyId, filter),
-          orderBy: { id: 'asc' },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           take: filter.limit + 1,
           ...(filter.cursor !== undefined ? { cursor: { id: filter.cursor }, skip: 1 } : {}),
         });
