@@ -268,9 +268,7 @@ export class ClockInReminderService {
         required: false,
         businessDate,
         reason:
-          existingSession.status === 'IN_PROGRESS'
-            ? 'ACTIVE_SESSION'
-            : 'ALREADY_CLOCKED_IN_TODAY',
+          existingSession.status === 'IN_PROGRESS' ? 'ACTIVE_SESSION' : 'ALREADY_CLOCKED_IN_TODAY',
         shiftStartAt,
         siteId,
         headOfficeId,
@@ -279,7 +277,13 @@ export class ClockInReminderService {
     }
 
     if (emitNotification) {
-      await this.ensureAndPublishNotification(companyId, principalId, employeeId, businessDate, now);
+      await this.ensureAndPublishNotification(
+        companyId,
+        principalId,
+        employeeId,
+        businessDate,
+        now,
+      );
     }
 
     return {

@@ -125,6 +125,8 @@ import { MachineAvailabilityService } from './modules/machinery/availability-ser
 import { machineAvailabilityRoutes } from './modules/machinery/availability-routes.js';
 import { MachineOversightService } from './modules/machinery/oversight-service.js';
 import { machineOversightRoutes } from './modules/machinery/oversight-routes.js';
+import { MachineDashboardService } from './modules/machinery/dashboard/service.js';
+import { machineDashboardRoutes } from './modules/machinery/dashboard/routes.js';
 import { SelfApprovalPolicyService } from './modules/policy/self-approval-service.js';
 import { selfApprovalPolicyRoutes } from './modules/policy/self-approval-routes.js';
 import { MachineScheduleGridService } from './modules/machinery/schedule-grid-service.js';
@@ -2377,6 +2379,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
       (token) => app.jwt.verify<MfaTokenPayload>(token),
     );
 
+  // eslint-disable-next-line prefer-const -- assigned once at ~2971 after scheduleService/notificationPublisher exist; earlier closures read it lazily at socket-connect time
   let clockInReminderService: ClockInReminderService | undefined;
 
   authService ??= new AuthService(
@@ -2480,7 +2483,9 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
         app.jwt.verify<Record<string, unknown>>(token, { algorithms: ['HS256'] } as never),
       onConnected: (binding, ws) => {
         if (clockInReminderService !== undefined) {
-          return clockInReminderService.pushPendingOnSocketConnect(binding, (msg) => ws.send(msg));
+          void clockInReminderService.pushPendingOnSocketConnect(binding, (msg) => {
+            ws.send(msg);
+          });
         }
       },
     }),
@@ -2784,12 +2789,12 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
         const taskId =
           aggType === 'MACHINE_INSPECTION_TASK'
             ? aggregateId
-            : (
+            : ((
                 await app.prisma.machineHealthReport.findFirst({
                   where: { id: aggregateId, companyId },
                   select: { taskId: true },
                 })
-              )?.taskId ?? null;
+              )?.taskId ?? null);
         if (taskId !== null) {
           const emp = await app.prisma.employee.findFirst({
             where: { companyId, principalId: pid, status: 'ACTIVE' },
@@ -3071,6 +3076,21 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   // decision time; every action defaults OFF.
   await app.register(selfApprovalPolicyRoutes(selfApprovalPolicyService), { prefix: '/api/v1' });
   await app.register(machineOversightRoutes(machineOversightService), { prefix: '/api/v1' });
+  // Machine Booking M8 — Machinery department dashboard. Read-only scoped
+  // aggregates; coverage through the shared M1 rule anchored on
+  // MACHINERY_DASHBOARD_VIEW, extra effective-operation checks for the
+  // operator/fuel sections, live domain notifications serve as the
+  // realtime invalidation signal (no dedicated emitters).
+  const machineDashboardService = new MachineDashboardService(
+    app.prisma,
+    machineAvailabilityService,
+    machineClearanceService,
+    {
+      departmentsWhereOperationEffective: (actor, cid, opKey, deptIds) =>
+        opAssignment.departmentsWhereActorOperationEffective(actor, cid, opKey, deptIds),
+    },
+  );
+  await app.register(machineDashboardRoutes(machineDashboardService), { prefix: '/api/v1' });
   // Machine Booking M7 — seven-day hourly schedule grid + category slot
   // search. Planning truth at response time; acceptance remains the only
   // authority for contested slots.

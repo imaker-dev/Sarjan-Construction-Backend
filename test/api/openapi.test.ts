@@ -871,6 +871,17 @@ describe('openapi document', () => {
       'GET /api/v1/machinery/oversight/machines/{id}/activity',
       'GET /api/v1/machinery/schedule/week',
       'GET /api/v1/machinery/schedule/search',
+      // M8 — Machinery department dashboard (read-only scoped aggregates)
+      'GET /api/v1/machinery/dashboard/overview',
+      'GET /api/v1/machinery/dashboard/fleet',
+      'GET /api/v1/machinery/dashboard/fleet/machines',
+      'GET /api/v1/machinery/dashboard/bookings',
+      'GET /api/v1/machinery/dashboard/operators',
+      'GET /api/v1/machinery/dashboard/inspections',
+      'GET /api/v1/machinery/dashboard/fuel',
+      'GET /api/v1/machinery/dashboard/action-required',
+      'GET /api/v1/machinery/dashboard/activity',
+      'GET /api/v1/machinery/dashboard/filters',
       // Diesel/Fuel F1 — storage, stock accounting, transfers, alerts.
       'POST /api/v1/machinery/fuel/storages',
       'GET /api/v1/machinery/fuel/storages',
