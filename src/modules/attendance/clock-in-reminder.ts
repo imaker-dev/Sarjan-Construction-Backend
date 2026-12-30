@@ -121,7 +121,7 @@ export class ClockInReminderService {
     const policy = await this.prisma.attendancePolicy.findFirst({
       where: {
         companyId: emp.companyId,
-        isActive: true,
+        status: 'ACTIVE',
         OR: [
           { scope: 'EMPLOYEE', employeeId: emp.id },
           ...(siteId !== null ? [{ scope: 'SITE' as const, siteId }] : []),

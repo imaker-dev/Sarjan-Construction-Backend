@@ -173,7 +173,7 @@ export class MachineCompetencyService {
     const result = new Map<string, Map<string, ApplicabilityEvaluation>>();
     if (employeeIds.length === 0) return result;
     const now = new Date();
-    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const today = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
 
     const candidates = await db.machineCompetencyApplicability.findMany({
       where: {

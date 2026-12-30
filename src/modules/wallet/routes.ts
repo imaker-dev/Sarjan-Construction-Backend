@@ -101,6 +101,15 @@ const TransferBody = Type.Object(
       maxLength: 120,
       description: 'UTR / voucher / cheque ref',
     }),
+    paymentMode: Type.Optional(
+      Type.Union([
+        Type.Literal('CASH'),
+        Type.Literal('BANK_TRANSFER'),
+        Type.Literal('UPI'),
+        Type.Literal('CHEQUE'),
+      ]),
+    ),
+    evidenceDocumentId: Type.Optional(Uuid),
     transferredAt: Type.Optional(IsoDateTime),
     idempotencyKey: IdemKey,
   },
@@ -259,16 +268,39 @@ export function walletRoutes(service: WalletService) {
         schema: {
           ...WalletTag,
           params: SiteParams,
-          body: Type.Object({}, { additionalProperties: false }),
-          summary: 'Create the site wallet (INR) — idempotent, returns existing on repeat',
+          body: Type.Object(
+            {
+              initialAmount: Type.Optional(MoneyOrZero),
+              paymentMode: Type.Optional(Type.String({ minLength: 1, maxLength: 40 })),
+              referenceNo: Type.Optional(Type.String({ maxLength: 120 })),
+              remarks: Type.Optional(Type.String({ maxLength: 500 })),
+              idempotencyKey: Type.Optional(IdemKey),
+            },
+            { additionalProperties: false },
+          ),
+          summary: 'Create the site wallet (INR) — idempotent, optional opening cash balance',
           description:
-            'Finance creates the single wallet for a site. A repeated call safely returns the ' +
-            'existing wallet (replayed: true). Currency is fixed to INR server-side.',
+            'Finance creates the single wallet for a site. If initialAmount > 0 is supplied, ' +
+            'an immutable CREDIT_FUNDING opening-balance ledger entry is posted atomically in ' +
+            'the same transaction (paymentMode defaults to CASH). A repeated call safely returns ' +
+            'the existing wallet (replayed: true) without crediting again.',
         },
       },
       async (request, reply) => {
         const { siteId } = request.params as { siteId: string };
-        const r = await service.createSiteWallet(actorOf(request), companyIdOf(request), siteId);
+        const body = (request.body ?? {}) as {
+          initialAmount?: string;
+          paymentMode?: string;
+          referenceNo?: string;
+          remarks?: string;
+          idempotencyKey?: string;
+        };
+        const r = await service.createSiteWallet(
+          actorOf(request),
+          companyIdOf(request),
+          siteId,
+          body,
+        );
         return reply.code(r.replayed ? 200 : 201).send(r);
       },
     );

@@ -52,6 +52,8 @@ export interface SubmitInput {
 export interface TransferRecordInput {
   amount: string;
   reference: string;
+  paymentMode?: 'CASH' | 'BANK_TRANSFER' | 'UPI' | 'CHEQUE';
+  evidenceDocumentId?: string;
   transferredAt?: string;
   idempotencyKey: string;
 }

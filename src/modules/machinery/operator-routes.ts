@@ -214,6 +214,26 @@ export function machineOperatorRoutes(service: MachineOperatorService) {
     // ----- update registry fields -----
     const updateSchema = Type.Object(
       {
+        displayName: Type.Optional(Type.String({ minLength: 1, maxLength: 200 })),
+        engagementType: Type.Optional(
+          Nullable(
+            Type.Union([
+              Type.Literal('DIRECT_EMPLOYEE'),
+              Type.Literal('CONTRACTOR_WORKER'),
+              Type.Literal('DAILY_WAGE'),
+              Type.Literal('APPRENTICE'),
+              Type.Literal('CONSULTANT'),
+              Type.Literal('OTHER'),
+            ]),
+          ),
+        ),
+        designation: Type.Optional(Nullable(Type.String({ maxLength: 100 }))),
+        tradeCategory: Type.Optional(Nullable(Type.String({ maxLength: 100 }))),
+        joiningDate: Type.Optional(Nullable(DateOnly)),
+        contactPhone: Type.Optional(Nullable(Type.String({ maxLength: 30 }))),
+        contactEmail: Type.Optional(Nullable(Type.String({ format: 'email', maxLength: 320 }))),
+        emergencyContactName: Type.Optional(Nullable(Type.String({ maxLength: 150 }))),
+        emergencyContactPhone: Type.Optional(Nullable(Type.String({ maxLength: 30 }))),
         dateOfBirth: Type.Optional(Nullable(DateOnly)),
         currentAddress: Type.Optional(Nullable(Type.String({ maxLength: 500 }))),
         permanentAddress: Type.Optional(Nullable(Type.String({ maxLength: 500 }))),
@@ -234,6 +254,15 @@ export function machineOperatorRoutes(service: MachineOperatorService) {
       async (request, reply) => {
         const { employeeId } = request.params as { employeeId: string };
         const body = request.body as {
+          displayName?: string;
+          engagementType?: string | null;
+          designation?: string | null;
+          tradeCategory?: string | null;
+          joiningDate?: string | null;
+          contactPhone?: string | null;
+          contactEmail?: string | null;
+          emergencyContactName?: string | null;
+          emergencyContactPhone?: string | null;
           dateOfBirth?: string | null;
           currentAddress?: string | null;
           permanentAddress?: string | null;

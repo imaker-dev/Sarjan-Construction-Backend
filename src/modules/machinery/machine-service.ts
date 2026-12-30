@@ -699,6 +699,54 @@ export class MachineService {
     return this.uow.run(async (repos) => {
       const machine = await this.loadMachine(repos, companyId, id);
       if (!EDITABLE_STATUSES.has(machine.status)) {
+        if (machine.status === 'REGISTERED') {
+          const allowedRegisteredFields = new Set(['capacityValue', 'capacityUnit']);
+          const providedKeys = Object.keys(input).filter(
+            (k) => k !== 'expectedVersion' && input[k as keyof typeof input] !== undefined,
+          );
+          const isCapacityOnly =
+            providedKeys.length > 0 && providedKeys.every((k) => allowedRegisteredFields.has(k));
+          if (isCapacityOnly) {
+            await this.assertMachineCommand(
+              actor,
+              companyId,
+              machine,
+              PERM_MACHINE_MANAGE,
+              OP_ASSET_UPDATE,
+            );
+            const capacityData: Record<string, unknown> = {};
+            if (input.capacityValue !== undefined) capacityData.capacityValue = input.capacityValue;
+            if (input.capacityUnit !== undefined) capacityData.capacityUnit = input.capacityUnit;
+
+            const updated = await repos.machines.update(
+              companyId,
+              id,
+              input.expectedVersion,
+              capacityData,
+            );
+            if (updated === null) {
+              const current = await repos.machines.findById(companyId, id);
+              if (current === null) throw new MachineryEntityNotFoundError('MACHINE');
+              throw new MachineryVersionConflictError();
+            }
+            await repos.events.record({
+              companyId,
+              machineId: id,
+              type: 'UPDATED',
+              actorPrincipalId: actor.actorId,
+              payload: { fields: Object.keys(capacityData) },
+            });
+            await repos.audit.record(
+              auditEntry(actor, {
+                action: 'MACHINE_CAPACITY_UPDATED',
+                entityType: 'MACHINE',
+                entityId: id,
+                companyId,
+              }),
+            );
+            return updated;
+          }
+        }
         throw new MachineryTransitionError(
           machine.status === 'REGISTERED'
             ? 'a registered machine is frozen in this milestone — identity/ownership/financial changes require the reviewed master-revision flow (later milestone)'

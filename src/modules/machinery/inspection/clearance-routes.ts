@@ -171,7 +171,7 @@ const OpenEpisodeBody = Type.Object(
 
 const RepairEvidenceBody = Type.Object(
   {
-    expectedVersion: Type.Integer({ minimum: 1 }),
+    expectedVersion: Type.Integer({ minimum: 0 }),
     repairEvidenceDocumentIds: Type.Array(Uuid, { minItems: 1, maxItems: 20 }),
     repairNotes: Type.Optional(Type.String({ maxLength: 4000 })),
   },
@@ -180,7 +180,7 @@ const RepairEvidenceBody = Type.Object(
 
 const CloseEpisodeBody = Type.Object(
   {
-    expectedVersion: Type.Integer({ minimum: 1 }),
+    expectedVersion: Type.Integer({ minimum: 0 }),
     closeNotes: Type.String({ minLength: 10, maxLength: 4000 }),
   },
   { additionalProperties: false },

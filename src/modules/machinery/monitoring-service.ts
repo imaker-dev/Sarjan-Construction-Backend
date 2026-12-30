@@ -119,6 +119,15 @@ export class MachineBookingMonitoringService {
     companyId: string,
     opKey: string,
   ): Promise<void> {
+    // Company-wide unrestricted admins / owners (COMPANY scope) always have authority.
+    const scopes = await this.ops.resolveReadableScopes(
+      actor.actorId,
+      'MACHINERY_REQUEST_PORTAL',
+      companyId,
+    );
+    if (scopes?.companyWide) {
+      return;
+    }
     const machineryDepts = await this.prisma.department.findMany({
       where: { companyId, category: 'MACHINERY' },
       select: { id: true },

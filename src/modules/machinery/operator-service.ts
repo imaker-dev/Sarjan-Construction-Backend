@@ -161,6 +161,86 @@ function dateOnly(d: Date | null): string | null {
   return d === null ? null : d.toISOString().slice(0, 10);
 }
 
+export interface OperatorReadinessPendingItem {
+  code: string;
+  message: string;
+}
+
+export interface OperatorReadinessSummary {
+  isQualifiedForAssignment: boolean;
+  eligibility: string;
+  activeSiteSuspensionsCount: number;
+  verifiedDocumentsCount: number;
+  pendingDocumentsCount: number;
+  verifiedCompetenciesCount: number;
+  pendingCompetenciesCount: number;
+  pendingItems: OperatorReadinessPendingItem[];
+}
+
+function buildOperatorReadinessSummary(
+  eligibility: string,
+  activeSiteSuspensionsCount: number,
+  docs: { documentType: string; verificationStatus: string }[],
+  applicabilities: { competency: string; status: string }[],
+): OperatorReadinessSummary {
+  const verifiedDocs = docs.filter((d) => d.verificationStatus === 'VERIFIED');
+  const pendingDocs = docs.filter((d) => d.verificationStatus === 'PENDING');
+  const operatorComps = applicabilities.filter((c) => c.competency === 'OPERATOR');
+  const verifiedComps = operatorComps.filter((c) => c.status === 'APPROVED');
+  const pendingComps = operatorComps.filter((c) => c.status === 'PENDING_REVIEW');
+
+  const pendingItems: OperatorReadinessPendingItem[] = [];
+  if (eligibility !== 'ACTIVE') {
+    pendingItems.push({
+      code: 'ELIGIBILITY_INACTIVE',
+      message: `Operator profile eligibility is ${eligibility}`,
+    });
+  }
+  if (activeSiteSuspensionsCount > 0) {
+    pendingItems.push({
+      code: 'SITE_SUSPENDED',
+      message: `Active suspension at ${activeSiteSuspensionsCount} site(s)`,
+    });
+  }
+  if (docs.length === 0) {
+    pendingItems.push({
+      code: 'NO_DOCUMENTS',
+      message: 'No operator qualification documents uploaded',
+    });
+  } else if (pendingDocs.length > 0) {
+    const types = [...new Set(pendingDocs.map((d) => d.documentType))].join(', ');
+    pendingItems.push({
+      code: 'DOCUMENT_VERIFICATION_PENDING',
+      message: `${pendingDocs.length} document(s) pending verification (${types})`,
+    });
+  }
+  if (verifiedComps.length === 0) {
+    if (pendingComps.length > 0) {
+      pendingItems.push({
+        code: 'COMPETENCY_REVIEW_PENDING',
+        message: `${pendingComps.length} OPERATOR competency applicability pending independent review`,
+      });
+    } else {
+      pendingItems.push({
+        code: 'NO_VERIFIED_COMPETENCY',
+        message: 'No APPROVED OPERATOR competency applicability assigned',
+      });
+    }
+  }
+
+  return {
+    isQualifiedForAssignment:
+      eligibility === 'ACTIVE' && verifiedComps.length > 0 && verifiedDocs.length > 0,
+    eligibility,
+    activeSiteSuspensionsCount,
+    verifiedDocumentsCount: verifiedDocs.length,
+    pendingDocumentsCount: pendingDocs.length,
+    verifiedCompetenciesCount: verifiedComps.length,
+    pendingCompetenciesCount: pendingComps.length,
+    pendingItems,
+  };
+}
+
 const ENGAGEMENT_SELECT = {
   id: true,
   companyId: true,
@@ -612,7 +692,7 @@ export class MachineOperatorService {
     row: ProfileRow,
     tier: 'PUBLIC' | 'RESTRICTED',
   ) {
-    const [employee, suspensions, engagement, docs] = await Promise.all([
+    const [employee, suspensions, engagement, docRows, compRows] = await Promise.all([
       tx.employee.findFirstOrThrow({
         where: { id: row.employeeId, companyId },
         select: {
@@ -638,41 +718,77 @@ export class MachineOperatorService {
         where: { companyId, employeeId: row.employeeId, status: 'OPEN' },
         select: ENGAGEMENT_SELECT,
       }),
-      tier === 'RESTRICTED'
-        ? tx.employeeDocument.findMany({
-            where: { companyId, employeeId: row.employeeId },
-            orderBy: [{ createdAt: 'desc' }],
+      tx.employeeDocument.findMany({
+        where: { companyId, employeeId: row.employeeId },
+        orderBy: [{ createdAt: 'desc' }],
+        select: {
+          id: true,
+          documentId: true,
+          documentType: true,
+          title: true,
+          documentNumber: true,
+          issuingAuthority: true,
+          issueDate: true,
+          expiryDate: true,
+          verificationStatus: true,
+          createdAt: true,
+          document: {
             select: {
-              id: true,
-              documentId: true,
-              documentType: true,
-              title: true,
-              documentNumber: true,
-              issuingAuthority: true,
-              issueDate: true,
-              expiryDate: true,
-              verificationStatus: true,
-              createdAt: true,
-              document: {
-                select: {
-                  originalFileName: true,
-                  contentType: true,
-                  sizeBytes: true,
-                  status: true,
-                },
-              },
+              originalFileName: true,
+              contentType: true,
+              sizeBytes: true,
+              status: true,
             },
-          })
-        : Promise.resolve([]),
+          },
+        },
+      }),
+      tx.machineCompetencyApplicability.findMany({
+        where: { companyId, employeeId: row.employeeId },
+        orderBy: [{ createdAt: 'desc' }],
+        select: {
+          id: true,
+          competency: true,
+          categoryId: true,
+          machineTypeKey: true,
+          manufacturerKey: true,
+          modelKey: true,
+          employeeDocumentId: true,
+          status: true,
+          evaluationOutcome: true,
+          evaluationReason: true,
+          validFrom: true,
+          validUntil: true,
+          version: true,
+        },
+      }),
     ]);
+    const docs = tier === 'RESTRICTED' ? docRows : [];
+    const readinessSummary = buildOperatorReadinessSummary(
+      row.eligibility,
+      suspensions.length,
+      docRows,
+      compRows,
+    );
     const base = this.toPublic(row, employee, suspensions, engagement);
     if (tier === 'PUBLIC') {
       return {
         ...base,
         tradeCategory: employee.tradeCategory,
+        readinessSummary,
         tier: 'PUBLIC' as const,
       };
     }
+    const categoryIds = [
+      ...new Set(compRows.map((c) => c.categoryId).filter((id): id is string => id !== null)),
+    ];
+    const categories =
+      categoryIds.length > 0
+        ? await tx.machineryCategory.findMany({
+            where: { companyId, id: { in: categoryIds } },
+            select: { id: true, key: true, name: true },
+          })
+        : [];
+    const catMap = new Map(categories.map((c) => [c.id, c]));
     return {
       ...base,
       tradeCategory: employee.tradeCategory,
@@ -688,6 +804,27 @@ export class MachineOperatorService {
       permanentAddress: row.permanentAddress,
       eligibilityReason: row.eligibilityReason,
       notes: row.notes,
+      readinessSummary,
+      competencyApplicabilities: compRows.map((c) => {
+        const cat = c.categoryId ? catMap.get(c.categoryId) : undefined;
+        return {
+          id: c.id,
+          competency: c.competency,
+          categoryId: c.categoryId,
+          categoryKey: cat?.key ?? null,
+          categoryName: cat?.name ?? null,
+          machineTypeKey: c.machineTypeKey,
+          manufacturerKey: c.manufacturerKey,
+          modelKey: c.modelKey,
+          employeeDocumentId: c.employeeDocumentId,
+          status: c.status,
+          evaluationOutcome: c.evaluationOutcome,
+          evaluationReason: c.evaluationReason,
+          validFrom: dateOnly(c.validFrom),
+          validUntil: dateOnly(c.validUntil),
+          version: c.version,
+        };
+      }),
       documents: docs.map((d) => ({
         id: d.id,
         documentId: d.documentId,
@@ -819,7 +956,7 @@ export class MachineOperatorService {
         ? encodeCursor(lastRow.createdAt, lastRow.id)
         : null;
     const empIds = page.map((r) => r.employeeId);
-    const [employees, suspensions, engagements] = await Promise.all([
+    const [employees, suspensions, engagements, docRows, compRows] = await Promise.all([
       this.prisma.employee.findMany({
         where: { companyId, id: { in: empIds } },
         select: {
@@ -839,19 +976,49 @@ export class MachineOperatorService {
         where: { companyId, employeeId: { in: empIds }, status: 'OPEN' },
         select: ENGAGEMENT_SELECT,
       }),
+      empIds.length > 0
+        ? this.prisma.employeeDocument.findMany({
+            where: { companyId, employeeId: { in: empIds } },
+            select: { employeeId: true, documentType: true, verificationStatus: true },
+          })
+        : Promise.resolve([]),
+      empIds.length > 0
+        ? this.prisma.machineCompetencyApplicability.findMany({
+            where: { companyId, employeeId: { in: empIds } },
+            select: { employeeId: true, competency: true, status: true },
+          })
+        : Promise.resolve([]),
     ]);
     const empById = new Map(employees.map((e) => [e.id, e]));
     const engByEmp = new Map(engagements.map((e) => [e.employeeId, e]));
     const items = page.flatMap((r) => {
       const employee = empById.get(r.employeeId);
       if (employee === undefined) return [];
+      const empSuspensions = suspensions.filter((x) => x.employeeId === r.employeeId);
+      const empDocs = docRows.filter((d) => d.employeeId === r.employeeId);
+      const empComps = compRows.filter((c) => c.employeeId === r.employeeId);
+      const summary = buildOperatorReadinessSummary(
+        r.eligibility,
+        empSuspensions.length,
+        empDocs,
+        empComps,
+      );
+      const qualificationStatus = summary.isQualifiedForAssignment
+        ? ('QUALIFIED' as const)
+        : summary.pendingDocumentsCount > 0 || summary.pendingCompetenciesCount > 0
+          ? ('PENDING_REVIEW' as const)
+          : ('UNQUALIFIED' as const);
       return [
-        this.toPublic(
-          r,
-          employee,
-          suspensions.filter((x) => x.employeeId === r.employeeId),
-          engByEmp.get(r.employeeId) ?? null,
-        ),
+        {
+          ...this.toPublic(
+            r,
+            employee,
+            empSuspensions,
+            engByEmp.get(r.employeeId) ?? null,
+          ),
+          qualificationStatus,
+          pendingCount: summary.pendingItems.length,
+        },
       ];
     });
     return { items, nextCursor };
@@ -920,6 +1087,15 @@ export class MachineOperatorService {
     companyId: string,
     employeeId: string,
     input: {
+      displayName?: string | undefined;
+      engagementType?: string | null | undefined;
+      designation?: string | null | undefined;
+      tradeCategory?: string | null | undefined;
+      joiningDate?: string | null | undefined;
+      contactPhone?: string | null | undefined;
+      contactEmail?: string | null | undefined;
+      emergencyContactName?: string | null | undefined;
+      emergencyContactPhone?: string | null | undefined;
       dateOfBirth?: string | null | undefined;
       currentAddress?: string | null | undefined;
       permanentAddress?: string | null | undefined;
@@ -931,6 +1107,22 @@ export class MachineOperatorService {
   ) {
     await this.requireEmployee(actor, companyId);
     await this.assertOperatorUpdateAuthority(actor, companyId, employeeId);
+    if (input.displayName !== undefined) {
+      const trimmed = input.displayName.trim();
+      if (trimmed.length === 0 || trimmed.length > 200) {
+        fail('displayName', '1–200 chars');
+      }
+    }
+    if (
+      input.engagementType !== undefined &&
+      input.engagementType !== null &&
+      !ENGAGEMENT_TYPES.has(input.engagementType)
+    ) {
+      fail('engagementType', 'invalid engagement type');
+    }
+    if (input.joiningDate !== undefined && input.joiningDate !== null) {
+      assertDateOnlyLocal('joiningDate', input.joiningDate);
+    }
     if (input.dateOfBirth !== undefined && input.dateOfBirth !== null) {
       assertDateOnlyLocal('dateOfBirth', input.dateOfBirth);
     }
@@ -951,6 +1143,23 @@ export class MachineOperatorService {
           employeeId,
         );
       }
+      const employeePatch: Prisma.EmployeeUncheckedUpdateManyInput = {};
+      if (input.displayName !== undefined) employeePatch.displayName = input.displayName.trim();
+      if (input.engagementType !== undefined)
+        employeePatch.engagementType = input.engagementType as never;
+      if (input.designation !== undefined) employeePatch.designation = input.designation;
+      if (input.tradeCategory !== undefined) employeePatch.tradeCategory = input.tradeCategory;
+      if (input.joiningDate !== undefined) {
+        employeePatch.joiningDate =
+          input.joiningDate === null ? null : new Date(`${input.joiningDate}T00:00:00Z`);
+      }
+      if (input.contactPhone !== undefined) employeePatch.contactPhone = input.contactPhone;
+      if (input.contactEmail !== undefined) employeePatch.contactEmail = input.contactEmail;
+      if (input.emergencyContactName !== undefined)
+        employeePatch.emergencyContactName = input.emergencyContactName;
+      if (input.emergencyContactPhone !== undefined)
+        employeePatch.emergencyContactPhone = input.emergencyContactPhone;
+
       const patch: Prisma.MachineOperatorProfileUncheckedUpdateInput = {};
       if (input.dateOfBirth !== undefined) {
         patch.dateOfBirth =
@@ -972,6 +1181,12 @@ export class MachineOperatorService {
         data: { ...patch, version: { increment: 1 } },
       });
       if (updated.count === 0) throw new MachineryVersionConflictError();
+      if (Object.keys(employeePatch).length > 0) {
+        await tx.employee.updateMany({
+          where: { id: employeeId, companyId },
+          data: { ...employeePatch, version: { increment: 1 } },
+        });
+      }
       await tx.auditLog.create({
         data: auditEntry(actor, {
           companyId,

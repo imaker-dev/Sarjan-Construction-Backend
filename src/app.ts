@@ -60,6 +60,9 @@ import { PrismaFormUnitOfWork } from './modules/form/repository.js';
 import { AttendanceService } from './modules/attendance/service.js';
 import { ClockInReminderService } from './modules/attendance/clock-in-reminder.js';
 import { attendanceRoutes } from './modules/attendance/routes.js';
+import { MonthlyAttendanceReportService } from './modules/attendance/monthly-report.js';
+import { DashboardService } from './modules/dashboard/service.js';
+import { dashboardRoutes } from './modules/dashboard/routes.js';
 import { PrismaAttendanceUnitOfWork } from './modules/attendance/repository.js';
 import { AttendanceWorker } from './modules/attendance/worker.js';
 import {
@@ -2971,7 +2974,17 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
       { scheduleResolver: scheduleService },
       selfApprovalPolicyService,
     );
-  await app.register(attendanceRoutes(attendanceService), { prefix: '/api/v1' });
+  const monthlyAttendanceReportService = new MonthlyAttendanceReportService(
+    app.prisma,
+    accessControl,
+  );
+  await app.register(attendanceRoutes(attendanceService, monthlyAttendanceReportService), {
+    prefix: '/api/v1',
+  });
+  const dashboardService = new DashboardService(app.prisma, accessControl);
+  await app.register(dashboardRoutes(dashboardService), {
+    prefix: '/api/v1',
+  });
   clockInReminderService = new ClockInReminderService(app.prisma, {
     scheduleResolver: scheduleService,
     publisher: notificationPublisher,
@@ -3327,6 +3340,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           accessControl.hasPermission(pid, key, target),
       },
       (companyId, employeeId) => opAssignment.getEffectiveOperations(companyId, employeeId),
+      signMachineMediaUrl,
     );
   await app.register(walletRoutes(walletService), { prefix: '/api/v1' });
   const safetyService =

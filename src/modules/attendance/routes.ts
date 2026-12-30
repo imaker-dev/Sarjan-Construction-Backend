@@ -11,6 +11,14 @@ import {
   type AttendanceService,
 } from './service.js';
 import {
+  EmployeeMonthlyCalendarParams,
+  EmployeeMonthlyCalendarQuery,
+  MonthlyAttendanceReportQuery,
+  type EmployeeMonthlyCalendarFilter,
+  type MonthlyAttendanceReportFilter,
+  type MonthlyAttendanceReportService,
+} from './monthly-report.js';
+import {
   AddTvtAttendeesBody,
   CalculateDailyReportBody,
   CreatePolicyBody,
@@ -122,7 +130,10 @@ const EffectivePolicyQuery = Type.Object({
   employeeId: Type.Optional(Type.String({ format: 'uuid' })),
 });
 
-export function attendanceRoutes(service: AttendanceService) {
+export function attendanceRoutes(
+  service: AttendanceService,
+  monthlyReportService?: MonthlyAttendanceReportService,
+) {
   return async function routes(app: FastifyInstance) {
     const resolveScope = (r: FastifyRequest): ScopeTarget => {
       const companyId = companyIdOf(r);
@@ -838,5 +849,65 @@ export function attendanceRoutes(service: AttendanceService) {
         return reply.send(exported.stream);
       },
     );
+
+    // -----------------------------------------------------------------------
+    // Monthly Attendance Matrix Report & Employee Calendar (Admin/HR/Finance)
+    // -----------------------------------------------------------------------
+
+    if (monthlyReportService) {
+      app.get(
+        '/attendance/monthly-report',
+        {
+          schema: { querystring: MonthlyAttendanceReportQuery },
+          ...anyScopePerm(ATTENDANCE_READ),
+        },
+        async (req) => {
+          return monthlyReportService.getMonthlyReport(
+            actorOf(req).actorId,
+            companyIdOf(req),
+            req.query as MonthlyAttendanceReportFilter,
+          );
+        },
+      );
+
+      app.get(
+        '/attendance/monthly-report/export',
+        {
+          schema: { querystring: MonthlyAttendanceReportQuery },
+          ...anyScopePerm(ATTENDANCE_READ),
+        },
+        async (req, reply) => {
+          const exported = await monthlyReportService.exportMonthlyReportCsv(
+            actorOf(req).actorId,
+            companyIdOf(req),
+            req.query as MonthlyAttendanceReportFilter,
+          );
+          reply.header('content-type', exported.contentType);
+          reply.header('content-disposition', `attachment; filename="${exported.fileName}"`);
+          return reply.send(exported.csv);
+        },
+      );
+
+      app.get(
+        '/attendance/monthly-report/:employeeId',
+        {
+          schema: {
+            params: EmployeeMonthlyCalendarParams,
+            querystring: EmployeeMonthlyCalendarQuery,
+          },
+          ...anyScopePerm(ATTENDANCE_READ),
+        },
+        async (req) => {
+          const { employeeId } = req.params as { employeeId: string };
+          const { month } = req.query as EmployeeMonthlyCalendarFilter;
+          return monthlyReportService.getEmployeeMonthlyCalendar(
+            actorOf(req).actorId,
+            companyIdOf(req),
+            employeeId,
+            month,
+          );
+        },
+      );
+    }
   };
 }

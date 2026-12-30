@@ -150,7 +150,128 @@ export class WalletService {
       companyId: string,
       employeeId: string,
     ) => Promise<string[]>,
+    private readonly signMediaUrl?: (companyId: string, documentId: string) => string,
   ) {}
+
+  private async attachTransferEvidence<T extends { id: string }>(
+    repos: WalletRepos,
+    companyId: string,
+    transfers: T[],
+  ): Promise<
+    Array<
+      T & {
+        evidenceDocuments: Array<{
+          documentId: string;
+          url: string | null;
+          originalFileName: string | null;
+          contentType: string | null;
+        }>;
+      }
+    >
+  > {
+    if (transfers.length === 0) return [];
+    const transferIds = transfers.map((t) => t.id);
+    const links = await repos.tx.documentLink.findMany({
+      where: {
+        companyId,
+        walletTransferId: { in: transferIds },
+        unlinkedAt: null,
+      },
+      include: {
+        document: {
+          select: {
+            id: true,
+            originalFileName: true,
+            contentType: true,
+          },
+        },
+      },
+    });
+    const byTransfer = new Map<
+      string,
+      Array<{
+        documentId: string;
+        url: string | null;
+        originalFileName: string | null;
+        contentType: string | null;
+      }>
+    >();
+    for (const link of links) {
+      if (!link.walletTransferId) continue;
+      const list = byTransfer.get(link.walletTransferId) ?? [];
+      list.push({
+        documentId: link.documentId,
+        url: this.signMediaUrl ? this.signMediaUrl(companyId, link.documentId) : null,
+        originalFileName: link.document?.originalFileName ?? null,
+        contentType: link.document?.contentType ?? null,
+      });
+      byTransfer.set(link.walletTransferId, list);
+    }
+    return transfers.map((t) => ({
+      ...t,
+      evidenceDocuments: byTransfer.get(t.id) ?? [],
+    }));
+  }
+
+  private async attachExpenseEvidence<T extends { id: string }>(
+    repos: WalletRepos,
+    companyId: string,
+    expenses: T[],
+  ): Promise<
+    Array<
+      T & {
+        evidenceDocuments: Array<{
+          documentId: string;
+          url: string | null;
+          originalFileName: string | null;
+          contentType: string | null;
+        }>;
+      }
+    >
+  > {
+    if (expenses.length === 0) return [];
+    const expenseIds = expenses.map((e) => e.id);
+    const links = await repos.tx.documentLink.findMany({
+      where: {
+        companyId,
+        walletExpenseId: { in: expenseIds },
+        unlinkedAt: null,
+      },
+      include: {
+        document: {
+          select: {
+            id: true,
+            originalFileName: true,
+            contentType: true,
+          },
+        },
+      },
+    });
+    const byExpense = new Map<
+      string,
+      Array<{
+        documentId: string;
+        url: string | null;
+        originalFileName: string | null;
+        contentType: string | null;
+      }>
+    >();
+    for (const link of links) {
+      if (!link.walletExpenseId) continue;
+      const list = byExpense.get(link.walletExpenseId) ?? [];
+      list.push({
+        documentId: link.documentId,
+        url: this.signMediaUrl ? this.signMediaUrl(companyId, link.documentId) : null,
+        originalFileName: link.document?.originalFileName ?? null,
+        contentType: link.document?.contentType ?? null,
+      });
+      byExpense.set(link.walletExpenseId, list);
+    }
+    return expenses.map((e) => ({
+      ...e,
+      evidenceDocuments: byExpense.get(e.id) ?? [],
+    }));
+  }
 
   // ------------------------------------------------------------- auth helpers
 
@@ -325,15 +446,56 @@ export class WalletService {
   // -------------------------------------------------------------- wallet CRUD
 
   /** Finance creates (or idempotently returns) the single site wallet — INR. */
-  async createSiteWallet(actor: ActorContext, companyId: string, siteId: string) {
+  async createSiteWallet(
+    actor: ActorContext,
+    companyId: string,
+    siteId: string,
+    input?: {
+      initialAmount?: string;
+      paymentMode?: string;
+      referenceNo?: string;
+      remarks?: string;
+      idempotencyKey?: string;
+    },
+  ) {
+    const initial =
+      input?.initialAmount !== undefined && input.initialAmount.trim() !== ''
+        ? nonneg(input.initialAmount.trim(), 'initialAmount')
+        : ZERO;
+    const paymentMode = input?.paymentMode?.trim() || 'CASH';
+    const refPart = input?.referenceNo?.trim() ? `Ref: ${input.referenceNo.trim()}` : null;
+    const remarksPart = input?.remarks?.trim() || null;
+    const reasonParts = [`Opening balance (${paymentMode})`];
+    if (refPart) reasonParts.push(refPart);
+    if (remarksPart) reasonParts.push(remarksPart);
+    const openingReason = reasonParts.join(' — ');
+
     return this.uow.run(async (repos) => {
       await this.assertFinance(repos, actor, companyId, FINANCE_WALLET_MANAGE, OPS.CREDIT_PROCESS);
       const chain = await this.siteChain(repos, companyId, siteId);
       const existing = await repos.tx.siteWallet.findFirst({ where: { companyId, siteId } });
-      if (existing !== null) return { wallet: existing, replayed: true };
+      if (existing !== null) return { wallet: existing, openingEntry: null, replayed: true };
       const wallet = await repos.tx.siteWallet.create({
-        data: { companyId, siteId, currency: INR },
+        data: { companyId, siteId, currency: INR, balance: initial },
       });
+      let openingEntry: WalletLedgerEntry | null = null;
+      if (initial.gt(ZERO)) {
+        openingEntry = await repos.tx.walletLedgerEntry.create({
+          data: {
+            companyId,
+            walletId: wallet.id,
+            siteId,
+            type: 'CREDIT_FUNDING',
+            direction: 'CREDIT',
+            amount: initial,
+            balanceAfter: initial,
+            currency: INR,
+            reason: openingReason,
+            postedByPrincipalId: actor.actorId,
+            idempotencyKey: input?.idempotencyKey || `wallet-open-${wallet.id}`,
+          },
+        });
+      }
       await repos.audit.record(
         auditEntry(actor, {
           action: 'SITE_WALLET_CREATED',
@@ -344,6 +506,8 @@ export class WalletService {
           changedFields: {
             siteId: { before: null, after: siteId },
             currency: { before: null, after: INR },
+            initialAmount: { before: null, after: initial.toFixed(2) },
+            paymentMode: { before: null, after: initial.gt(ZERO) ? paymentMode : null },
           },
         }),
       );
@@ -354,9 +518,13 @@ export class WalletService {
         aggregateId: wallet.id,
         eventKey: randomUUID(),
         recipientPrincipalIds: await this.siteRecipients(repos, companyId, chain),
-        summary: { siteId, status: wallet.status },
+        summary: {
+          siteId,
+          status: wallet.status,
+          initialAmount: initial.toFixed(2),
+        },
       });
-      return { wallet, replayed: false };
+      return { wallet, openingEntry, replayed: false };
     });
   }
 
@@ -1226,10 +1394,11 @@ export class WalletService {
         where: { companyId, requestId },
         orderBy: { attemptNo: 'asc' },
       });
-      const transfers = await repos.tx.walletTransfer.findMany({
+      const rawTransfers = await repos.tx.walletTransfer.findMany({
         where: { companyId, requestId },
         orderBy: { createdAt: 'asc' },
       });
+      const transfers = await this.attachTransferEvidence(repos, companyId, rawTransfers);
       const links = await repos.tx.documentLink.findMany({
         where: { companyId, walletFundingRequestId: requestId, unlinkedAt: null },
       });
@@ -1320,10 +1489,11 @@ export class WalletService {
         where: { companyId, requestId },
         orderBy: { attemptNo: 'asc' },
       });
-      const transfers = await repos.tx.walletTransfer.findMany({
+      const rawTransfers = await repos.tx.walletTransfer.findMany({
         where: { companyId, requestId },
         orderBy: { createdAt: 'asc' },
       });
+      const transfers = await this.attachTransferEvidence(repos, companyId, rawTransfers);
       return { request, attempts, transfers };
     });
   }
@@ -1405,6 +1575,21 @@ export class WalletService {
       } catch (e) {
         mapOrgWriteError(e, 'WALLET_TRANSFER');
       }
+      if (input.evidenceDocumentId) {
+        try {
+          await repos.tx.documentLink.create({
+            data: {
+              companyId,
+              documentId: input.evidenceDocumentId,
+              entityType: 'WALLET_TRANSFER',
+              walletTransferId: transfer.id,
+              linkedByPrincipalId: actor.actorId,
+            },
+          });
+        } catch (e) {
+          mapOrgWriteError(e, 'DOCUMENT_LINK');
+        }
+      }
       await repos.audit.record(
         auditEntry(actor, {
           action: 'WALLET_TRANSFER_RECORDED',
@@ -1441,10 +1626,11 @@ export class WalletService {
         where: { id: requestId, companyId },
       });
       if (request === null) throw new OrgEntityNotFoundError('WALLET_FUNDING_REQUEST');
-      return repos.tx.walletTransfer.findMany({
+      const rawTransfers = await repos.tx.walletTransfer.findMany({
         where: { companyId, requestId },
         orderBy: { createdAt: 'asc' },
       });
+      return this.attachTransferEvidence(repos, companyId, rawTransfers);
     });
   }
 
@@ -1460,7 +1646,8 @@ export class WalletService {
         where: { id: transferId, companyId, siteId },
       });
       if (transfer === null) throw new OrgEntityNotFoundError('WALLET_TRANSFER');
-      return transfer;
+      const [hydrated] = await this.attachTransferEvidence(repos, companyId, [transfer]);
+      return hydrated;
     });
   }
 
@@ -2249,7 +2436,8 @@ export class WalletService {
         }),
         repos.tx.walletExpense.count({ where: baseWhere }),
       ]);
-      const items = rows.slice(0, limit);
+      const rawItems = rows.slice(0, limit);
+      const items = await this.attachExpenseEvidence(repos, companyId, rawItems);
       const nextCursor =
         !useOffset && rows.length > limit ? items[items.length - 1]?.id : undefined;
       return {
@@ -2272,8 +2460,9 @@ export class WalletService {
         },
       });
       if (expense === null) throw new OrgEntityNotFoundError('WALLET_EXPENSE');
+      const [withEvidence] = await this.attachExpenseEvidence(repos, companyId, [expense]);
       return {
-        ...expense,
+        ...withEvidence,
         cashVoucher:
           expense.cashVoucher !== null ? serializeVoucher(expense.cashVoucher) : null,
       };
@@ -2301,7 +2490,56 @@ export class WalletService {
       await this.assertSite(repos, actor, companyId, siteId, OPS.LEDGER_VIEW, SITE_WALLET_VIEW);
       const voucher = await this.voucherForSite(repos, companyId, siteId, voucherId);
       const total = voucher.lines.reduce((a, l) => a.add(new Decimal(l.amount)), ZERO);
-      return { voucher: serializeVoucher(voucher), total, amountInWords: inrToWords(total) };
+
+      let signedDocument: {
+        documentId: string;
+        url: string | null;
+        originalFileName: string | null;
+        contentType: string | null;
+      } | null = null;
+      if (voucher.signedDocumentId !== null) {
+        const doc = await repos.tx.document.findFirst({
+          where: { id: voucher.signedDocumentId, companyId },
+          select: { id: true, originalFileName: true, contentType: true },
+        });
+        signedDocument = {
+          documentId: voucher.signedDocumentId,
+          url: this.signMediaUrl ? this.signMediaUrl(companyId, voucher.signedDocumentId) : null,
+          originalFileName: doc?.originalFileName ?? null,
+          contentType: doc?.contentType ?? null,
+        };
+      }
+
+      let evidenceDocuments: Array<{
+        documentId: string;
+        url: string | null;
+        originalFileName: string | null;
+        contentType: string | null;
+      }> = [];
+      if (voucher.expenseId !== null) {
+        const links = await repos.tx.documentLink.findMany({
+          where: { companyId, walletExpenseId: voucher.expenseId, unlinkedAt: null },
+          include: {
+            document: {
+              select: { id: true, originalFileName: true, contentType: true },
+            },
+          },
+        });
+        evidenceDocuments = links.map((link) => ({
+          documentId: link.documentId,
+          url: this.signMediaUrl ? this.signMediaUrl(companyId, link.documentId) : null,
+          originalFileName: link.document?.originalFileName ?? null,
+          contentType: link.document?.contentType ?? null,
+        }));
+      }
+
+      return {
+        voucher: serializeVoucher(voucher),
+        total,
+        amountInWords: inrToWords(total),
+        signedDocument,
+        evidenceDocuments,
+      };
     });
   }
 
