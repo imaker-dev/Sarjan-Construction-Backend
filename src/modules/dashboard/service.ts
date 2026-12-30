@@ -1,11 +1,11 @@
 import type { PrismaClient } from '@prisma/client';
 import { ForbiddenError } from '../../common/errors/app-error.js';
 
-type AccessControlLike = {
+interface AccessControlLike {
   hasPermission(
     principalId: string,
     permissionKey: string,
-    target: { scopeType: 'COMPANY'; companyId: string },
+    target: { scopeType: 'COMPANY'; companyId: string; scopeId: string },
   ): Promise<boolean>;
   resolveReadableScopes(
     principalId: string,
@@ -16,9 +16,8 @@ type AccessControlLike = {
     siteIds: string[];
     projectIds: string[];
     headOfficeIds: string[];
-    departmentIds: string[];
   } | null>;
-};
+}
 
 const OPEN_HAZARD_STATUSES = [
   'OPEN',
@@ -129,11 +128,7 @@ export class DashboardService {
     }));
   }
 
-  private async buildAttendanceTrend(
-    companyId: string,
-    dates: string[],
-    siteIds: string[] | null,
-  ) {
+  private async buildAttendanceTrend(companyId: string, dates: string[], siteIds: string[] | null) {
     const sessions = await this.prisma.attendanceSession.findMany({
       where: {
         companyId,
@@ -170,9 +165,7 @@ export class DashboardService {
     const today = isoDate(now);
     const monthStart = monthStartUtc(now);
     const dates =
-      period === 'mtd'
-        ? lastNDays(Math.min(now.getUTCDate(), 31), now)
-        : lastNDays(7, now);
+      period === 'mtd' ? lastNDays(Math.min(now.getUTCDate(), 31), now) : lastNDays(7, now);
 
     const [
       activeProjects,
@@ -317,10 +310,12 @@ export class DashboardService {
       this.accessControl.hasPermission(actorId, 'FINANCE_WALLET_READ', {
         scopeType: 'COMPANY',
         companyId,
+        scopeId: companyId,
       }),
       this.accessControl.hasPermission(actorId, 'FINANCE_WALLET_MANAGE', {
         scopeType: 'COMPANY',
         companyId,
+        scopeId: companyId,
       }),
       this.isCompanyAdmin(actorId, companyId),
     ]);
@@ -468,7 +463,11 @@ export class DashboardService {
   async getSiteDashboard(
     actorId: string,
     companyId: string,
-    filter: { siteId?: string; projectId?: string; period?: '7d' | 'mtd' } = {},
+    filter: {
+      siteId?: string | undefined;
+      projectId?: string | undefined;
+      period?: '7d' | 'mtd' | undefined;
+    } = {},
   ) {
     const period = filter.period ?? '7d';
     const [walletScopes, attendanceScopes, companyAdmin] = await Promise.all([
@@ -478,9 +477,7 @@ export class DashboardService {
     ]);
 
     const companyWide =
-      companyAdmin ||
-      Boolean(walletScopes?.companyWide) ||
-      Boolean(attendanceScopes?.companyWide);
+      companyAdmin || Boolean(walletScopes?.companyWide) || Boolean(attendanceScopes?.companyWide);
 
     const allowedSiteIdSet = new Set([
       ...(walletScopes?.siteIds ?? []),
@@ -498,9 +495,7 @@ export class DashboardService {
           ? {}
           : {
               OR: [
-                ...(allowedSiteIdSet.size > 0
-                  ? [{ id: { in: [...allowedSiteIdSet] } }]
-                  : []),
+                ...(allowedSiteIdSet.size > 0 ? [{ id: { in: [...allowedSiteIdSet] } }] : []),
                 ...(allowedProjectIdSet.size > 0
                   ? [{ projectId: { in: [...allowedProjectIdSet] } }]
                   : []),
@@ -529,9 +524,7 @@ export class DashboardService {
     const now = new Date();
     const today = isoDate(now);
     const dates =
-      period === 'mtd'
-        ? lastNDays(Math.min(now.getUTCDate(), 31), now)
-        : lastNDays(7, now);
+      period === 'mtd' ? lastNDays(Math.min(now.getUTCDate(), 31), now) : lastNDays(7, now);
 
     if (targetSiteIds.length === 0) {
       return {

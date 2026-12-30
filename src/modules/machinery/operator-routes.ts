@@ -4,7 +4,7 @@
 // authority.
 
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { Type } from '@sinclair/typebox';
+import { Type, type TSchema } from '@sinclair/typebox';
 import type { ActorContext } from '../organization/types.js';
 import type { MachineOperatorService, ManagedRegistrationInput } from './operator-service.js';
 import { strictBody, type JsonSchemaNode } from '../../common/http/strict-body.js';
@@ -23,8 +23,7 @@ const companyIdOf = (request: FastifyRequest): string => {
 
 const Uuid = Type.String({ format: 'uuid' });
 const DateOnly = Type.String({ pattern: '^\\d{4}-\\d{2}-\\d{2}$' });
-const Nullable = <T extends ReturnType<typeof Type.String>>(schema: T) =>
-  Type.Union([schema, Type.Null()]);
+const Nullable = <T extends TSchema>(schema: T) => Type.Union([schema, Type.Null()]);
 
 export function machineOperatorRoutes(service: MachineOperatorService) {
   return async function routes(app: FastifyInstance): Promise<void> {

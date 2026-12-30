@@ -36,12 +36,16 @@ function makeMockService(existingWallet: Record<string, unknown> | null = null) 
   };
 
   const service = new WalletService(uow as never, {} as never, {} as never, {} as never);
-  vi.spyOn(service as never, 'assertFinance').mockResolvedValue(undefined as never);
-  vi.spyOn(service as never, 'siteChain').mockResolvedValue({
+  const spyable = service as unknown as Record<
+    'assertFinance' | 'siteChain' | 'siteRecipients',
+    (...args: never[]) => Promise<unknown>
+  >;
+  vi.spyOn(spyable, 'assertFinance').mockResolvedValue(undefined);
+  vi.spyOn(spyable, 'siteChain').mockResolvedValue({
     siteId: 'site-1',
     projectId: 'proj-1',
-  } as never);
-  vi.spyOn(service as never, 'siteRecipients').mockResolvedValue(['p-1'] as never);
+  });
+  vi.spyOn(spyable, 'siteRecipients').mockResolvedValue(['p-1']);
 
   return { service, walletCreate, ledgerCreate, auditRecord, outboxRecord };
 }
@@ -73,6 +77,7 @@ describe('WalletService.createSiteWallet (opening cash balance)', () => {
     expect(String(walletCreate.mock.calls[0]?.[0].data.balance)).toBe('25000.5');
     expect(ledgerCreate).toHaveBeenCalledTimes(1);
     const ledgerData = ledgerCreate.mock.calls[0]?.[0].data;
+    if (ledgerData === undefined) throw new Error('expected one ledger entry create call');
     expect(ledgerData.type).toBe('CREDIT_FUNDING');
     expect(String(ledgerData.amount)).toBe('25000.5');
     expect(String(ledgerData.balanceAfter)).toBe('25000.5');
