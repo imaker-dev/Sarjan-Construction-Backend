@@ -4522,29 +4522,51 @@ export class MachineFuelService {
   ) {
     await this.requireEmployee(actor, companyId);
     const scopes = await this.ops.resolveReadableScopes(actor.actorId, PERM_FUEL_MANAGE, companyId);
-    if (!scopes?.companyWide) {
+    const hasScopedFuelManage =
+      Boolean(scopes?.companyWide) ||
+      (scopes?.projectIds?.length ?? 0) > 0 ||
+      (scopes?.siteIds?.length ?? 0) > 0;
+    if (!hasScopedFuelManage) {
       throw new ForbiddenError(
         ERR.SCOPE_DENIED,
-        'company fuel settings require company-wide fuel manage scope — they govern every storage in the tenant',
+        'fuel settings require company, project, or site fuel manage scope',
       );
     }
-    // The operation must be effective at at least one machinery department —
-    // resolves through the batch evaluator over the company's machinery depts.
-    const depts = await this.prisma.department.findMany({
-      where: { companyId, category: 'MACHINERY', status: 'ACTIVE' },
-      select: { id: true },
-    });
-    const effective = await this.ops.departmentsWhereOperationEffective(
-      actor,
-      companyId,
-      OP_FUEL_RULES_CONFIGURE,
-      depts.map((d) => d.id),
-    );
-    if (effective.size === 0) {
-      throw new ForbiddenError(
-        'OPERATION_NOT_ASSIGNED',
-        `operation ${OP_FUEL_RULES_CONFIGURE} is not assigned at any machinery department`,
+    // The operation must be effective at at least one active machinery department
+    // covering the caller's scope (company-wide, or their project/site scope).
+    if (!scopes?.companyWide) {
+      const deptWhere = {
+        companyId,
+        category: 'MACHINERY' as const,
+        status: 'ACTIVE' as const,
+        OR: [
+          ...((scopes?.siteIds?.length ?? 0) > 0
+            ? [{ siteId: { in: scopes!.siteIds } }]
+            : []),
+          ...((scopes?.projectIds?.length ?? 0) > 0
+            ? [
+                { projectId: { in: scopes!.projectIds } },
+                { site: { projectId: { in: scopes!.projectIds } } },
+              ]
+            : []),
+        ],
+      };
+      const depts = await this.prisma.department.findMany({
+        where: deptWhere,
+        select: { id: true },
+      });
+      const effective = await this.ops.departmentsWhereOperationEffective(
+        actor,
+        companyId,
+        OP_FUEL_RULES_CONFIGURE,
+        depts.map((d) => d.id),
       );
+      if (effective.size === 0) {
+        throw new ForbiddenError(
+          'OPERATION_NOT_ASSIGNED',
+          `operation ${OP_FUEL_RULES_CONFIGURE} is not assigned at any machinery department`,
+        );
+      }
     }
     const autoBelow =
       patch.adjustmentAutoApproveBelowLitres === null

@@ -393,6 +393,15 @@ export function buildMonthlyAttendanceRows(input: MonthlyReportDataInput): {
           0,
         );
         const overtimeSum = daySessions.reduce((acc, s) => acc + Number(s.overtimeHours || 0), 0);
+        const dayBreakMode =
+          daySessions.find((s) => s.breakMode === 'DYNAMIC')?.breakMode ??
+          daySessions.find((s) => s.breakMode !== null && s.breakMode !== undefined)?.breakMode ??
+          null;
+        const breakCountSum = daySessions.reduce((acc, s) => acc + Number(s.breakCount || 0), 0);
+        const breakMinutesSum = daySessions.reduce(
+          (acc, s) => acc + Number(s.breakMinutes || 0),
+          0,
+        );
         const sortedIn = daySessions
           .map((s) => s.punchInAt)
           .filter((t): t is Date => t !== null)
