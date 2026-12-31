@@ -82,7 +82,7 @@ const EmployeeBalanceParams = Type.Object({
 });
 
 const EmployeeBalanceQuery = Type.Object({
-  leaveType: LeaveTypeEnum,
+  leaveType: Type.Optional(LeaveTypeEnum),
   year: Type.Optional(Type.Integer({ minimum: 2000, maximum: 2100 })),
 });
 
@@ -441,15 +441,19 @@ export function leaveRoutes(service: LeaveService) {
           params: EmployeeBalanceParams,
           querystring: EmployeeBalanceQuery,
           description:
-            'Read one employee’s balance for a leave type/year. The owner may read their own; ' +
-            'anyone else needs approver authority at the employee’s resolved department scope.',
+            'Read one employee’s leave balance(s) for a year. When leaveType is omitted, returns ' +
+            'only available leave types with remaining balance > 0 (allocated + carriedOver - used - pending). ' +
+            'The owner may read their own; anyone else needs approver authority at the employee’s resolved department scope.',
         },
         ...perm(LEAVE_READ, atEmployeeParam),
       },
       async (req) => {
         const { employeeId } = req.params as { employeeId: string };
-        const query = req.query as { leaveType: LeaveType; year?: number };
+        const query = req.query as { leaveType?: LeaveType; year?: number };
         const year = query.year ?? new Date().getUTCFullYear();
+        if (query.leaveType === undefined) {
+          return service.listEmployeeAvailableBalances(actorOf(req), companyIdOf(req), employeeId, year);
+        }
         return service.getEmployeeBalance(
           actorOf(req),
           companyIdOf(req),

@@ -226,11 +226,162 @@ interface StorageRow {
 
 const TX_OPTS = { maxWait: 10_000, timeout: 20_000 };
 
+export interface SignedMediaDocument {
+  documentId: string;
+  url: string | null;
+  originalFileName: string | null;
+  contentType: string | null;
+}
+
 export class MachineFuelService {
   constructor(
     private readonly prisma: PrismaClient,
     private readonly ops: FuelOperationAccess,
+    private readonly signMediaUrl?: (companyId: string, documentId: string) => string,
   ) {}
+
+  private async enrichReceiptsWithDocuments<
+    T extends {
+      receiptSlipDocumentIds?: string[] | null;
+      photoDocumentIds?: string[] | null;
+    },
+  >(
+    db: Pick<PrismaClient, 'document'> | Tx,
+    companyId: string,
+    receipts: T[],
+  ): Promise<
+    Array<
+      T & {
+        receiptSlipDocuments: SignedMediaDocument[];
+        photoDocuments: SignedMediaDocument[];
+      }
+    >
+  > {
+    if (receipts.length === 0) return [];
+    const allIds = new Set<string>();
+    for (const r of receipts) {
+      for (const id of r.receiptSlipDocumentIds ?? []) allIds.add(id);
+      for (const id of r.photoDocumentIds ?? []) allIds.add(id);
+    }
+    const metaById = new Map<
+      string,
+      { originalFileName: string | null; contentType: string | null }
+    >();
+    if (allIds.size > 0) {
+      const docs = await db.document.findMany({
+        where: { companyId, id: { in: [...allIds] } },
+        select: { id: true, originalFileName: true, contentType: true },
+      });
+      for (const doc of docs) {
+        metaById.set(doc.id, {
+          originalFileName: doc.originalFileName ?? null,
+          contentType: doc.contentType ?? null,
+        });
+      }
+    }
+    const toSigned = (docIds: string[] | null | undefined): SignedMediaDocument[] =>
+      (docIds ?? []).map((documentId) => {
+        const meta = metaById.get(documentId);
+        return {
+          documentId,
+          url: this.signMediaUrl ? this.signMediaUrl(companyId, documentId) : null,
+          originalFileName: meta?.originalFileName ?? null,
+          contentType: meta?.contentType ?? null,
+        };
+      });
+    return receipts.map((r) => ({
+      ...r,
+      receiptSlipDocuments: toSigned(r.receiptSlipDocumentIds),
+      photoDocuments: toSigned(r.photoDocumentIds),
+    }));
+  }
+
+  private async enrichFillsWithDocuments<
+    T extends {
+      hourMeterPhotoDocumentId?: string | null;
+      odometerPhotoDocumentId?: string | null;
+      fullTankEvidenceDocumentId?: string | null;
+      photoDocumentIds?: string[] | null;
+      dispenserPhotoDocumentIds?: string[] | null;
+      preFillLevelJson?: unknown;
+      postFillLevelJson?: unknown;
+    },
+  >(
+    db: Pick<PrismaClient, 'document'> | Tx,
+    companyId: string,
+    fills: T[],
+  ): Promise<
+    Array<
+      T & {
+        hourMeterPhotoDocument: SignedMediaDocument | null;
+        odometerPhotoDocument: SignedMediaDocument | null;
+        fullTankEvidenceDocument: SignedMediaDocument | null;
+        photoDocuments: SignedMediaDocument[];
+        dispenserPhotoDocuments: SignedMediaDocument[];
+        preFillLevelPhotoDocument: SignedMediaDocument | null;
+        postFillLevelPhotoDocument: SignedMediaDocument | null;
+      }
+    >
+  > {
+    if (fills.length === 0) return [];
+    const levelPhotoId = (json: unknown): string | null => {
+      if (json && typeof json === 'object' && 'photoDocumentId' in json) {
+        const val = (json as { photoDocumentId?: unknown }).photoDocumentId;
+        return typeof val === 'string' && val.length > 0 ? val : null;
+      }
+      return null;
+    };
+    const allIds = new Set<string>();
+    for (const f of fills) {
+      if (f.hourMeterPhotoDocumentId) allIds.add(f.hourMeterPhotoDocumentId);
+      if (f.odometerPhotoDocumentId) allIds.add(f.odometerPhotoDocumentId);
+      if (f.fullTankEvidenceDocumentId) allIds.add(f.fullTankEvidenceDocumentId);
+      for (const id of f.photoDocumentIds ?? []) allIds.add(id);
+      for (const id of f.dispenserPhotoDocumentIds ?? []) allIds.add(id);
+      const preId = levelPhotoId(f.preFillLevelJson);
+      const postId = levelPhotoId(f.postFillLevelJson);
+      if (preId) allIds.add(preId);
+      if (postId) allIds.add(postId);
+    }
+    const metaById = new Map<
+      string,
+      { originalFileName: string | null; contentType: string | null }
+    >();
+    if (allIds.size > 0) {
+      const docs = await db.document.findMany({
+        where: { companyId, id: { in: [...allIds] } },
+        select: { id: true, originalFileName: true, contentType: true },
+      });
+      for (const doc of docs) {
+        metaById.set(doc.id, {
+          originalFileName: doc.originalFileName ?? null,
+          contentType: doc.contentType ?? null,
+        });
+      }
+    }
+    const toOne = (documentId: string | null | undefined): SignedMediaDocument | null => {
+      if (!documentId) return null;
+      const meta = metaById.get(documentId);
+      return {
+        documentId,
+        url: this.signMediaUrl ? this.signMediaUrl(companyId, documentId) : null,
+        originalFileName: meta?.originalFileName ?? null,
+        contentType: meta?.contentType ?? null,
+      };
+    };
+    const toMany = (docIds: string[] | null | undefined): SignedMediaDocument[] =>
+      (docIds ?? []).map((id) => toOne(id)!);
+    return fills.map((f) => ({
+      ...f,
+      hourMeterPhotoDocument: toOne(f.hourMeterPhotoDocumentId),
+      odometerPhotoDocument: toOne(f.odometerPhotoDocumentId),
+      fullTankEvidenceDocument: toOne(f.fullTankEvidenceDocumentId),
+      photoDocuments: toMany(f.photoDocumentIds),
+      dispenserPhotoDocuments: toMany(f.dispenserPhotoDocumentIds),
+      preFillLevelPhotoDocument: toOne(levelPhotoId(f.preFillLevelJson)),
+      postFillLevelPhotoDocument: toOne(levelPhotoId(f.postFillLevelJson)),
+    }));
+  }
 
   // ------------------------------------------------------------------
   // Authority
@@ -1399,10 +1550,14 @@ export class MachineFuelService {
         fp,
       );
       if (replay !== null) {
+        const replayed = await tx.machineFuelReceipt.findFirst({
+          where: { id: replay.entityId, companyId },
+        });
+        const [enriched] = replayed
+          ? await this.enrichReceiptsWithDocuments(tx, companyId, [replayed])
+          : [null];
         return {
-          receipt: await tx.machineFuelReceipt.findFirst({
-            where: { id: replay.entityId, companyId },
-          }),
+          receipt: enriched,
           replayed: true,
         };
       }
@@ -1452,7 +1607,8 @@ export class MachineFuelService {
         receipt.id,
         actor.actorId,
       );
-      return { receipt, replayed: false };
+      const [enriched] = await this.enrichReceiptsWithDocuments(tx, companyId, [receipt]);
+      return { receipt: enriched, replayed: false };
     }, TX_OPTS);
   }
 
@@ -1599,8 +1755,14 @@ export class MachineFuelService {
         fp,
       );
       if (replay !== null) {
+        const replayed = await tx.machineFuelReceipt.findFirst({
+          where: { id: receiptId, companyId },
+        });
+        const [enriched] = replayed
+          ? await this.enrichReceiptsWithDocuments(tx, companyId, [replayed])
+          : [null];
         return {
-          receipt: await tx.machineFuelReceipt.findFirst({ where: { id: receiptId, companyId } }),
+          receipt: enriched,
           replayed: true,
         };
       }
@@ -1645,8 +1807,14 @@ export class MachineFuelService {
         receiptId,
         actor.actorId,
       );
+      const refreshed = await tx.machineFuelReceipt.findFirst({
+        where: { id: receiptId, companyId },
+      });
+      const [enriched] = refreshed
+        ? await this.enrichReceiptsWithDocuments(tx, companyId, [refreshed])
+        : [null];
       return {
-        receipt: await tx.machineFuelReceipt.findFirst({ where: { id: receiptId, companyId } }),
+        receipt: enriched,
         replayed: false,
       };
     }, TX_OPTS);
@@ -1683,8 +1851,14 @@ export class MachineFuelService {
         fp,
       );
       if (replay !== null) {
+        const replayed = await tx.machineFuelReceipt.findFirst({
+          where: { id: receiptId, companyId },
+        });
+        const [enriched] = replayed
+          ? await this.enrichReceiptsWithDocuments(tx, companyId, [replayed])
+          : [null];
         return {
-          receipt: await tx.machineFuelReceipt.findFirst({ where: { id: receiptId, companyId } }),
+          receipt: enriched,
           replayed: true,
         };
       }
@@ -1780,8 +1954,14 @@ export class MachineFuelService {
         receiptId,
         actor.actorId,
       );
+      const posted = await tx.machineFuelReceipt.findFirst({
+        where: { id: receiptId, companyId },
+      });
+      const [enriched] = posted
+        ? await this.enrichReceiptsWithDocuments(tx, companyId, [posted])
+        : [null];
       return {
-        receipt: await tx.machineFuelReceipt.findFirst({ where: { id: receiptId, companyId } }),
+        receipt: enriched,
         replayed: false,
       };
     }, TX_OPTS);
@@ -1815,8 +1995,14 @@ export class MachineFuelService {
         fp,
       );
       if (replay !== null) {
+        const replayed = await tx.machineFuelReceipt.findFirst({
+          where: { id: receiptId, companyId },
+        });
+        const [enriched] = replayed
+          ? await this.enrichReceiptsWithDocuments(tx, companyId, [replayed])
+          : [null];
         return {
-          receipt: await tx.machineFuelReceipt.findFirst({ where: { id: receiptId, companyId } }),
+          receipt: enriched,
           replayed: true,
         };
       }
@@ -4203,7 +4389,8 @@ export class MachineFuelService {
     if (receipt === null) throw new AppError(404, ERR.RECEIPT_NOT_FOUND, 'receipt not found');
     const storage = await this.loadStorage(companyId, receipt.storageId);
     await this.assertReadAuthority(actor, companyId, storage);
-    return receipt;
+    const [enriched] = await this.enrichReceiptsWithDocuments(this.prisma, companyId, [receipt]);
+    return enriched!;
   }
 
   async listReceipts(
@@ -4230,8 +4417,9 @@ export class MachineFuelService {
       take: limit + 1,
     });
     const page = rows.slice(0, limit);
+    const enriched = await this.enrichReceiptsWithDocuments(this.prisma, companyId, page);
     return {
-      items: page,
+      items: enriched,
       nextCursor: rows.length > limit ? (page[page.length - 1]?.id ?? null) : null,
     };
   }
@@ -4504,6 +4692,76 @@ export class MachineFuelService {
         version: 0,
       }
     );
+  }
+
+  /**
+   * Lists only ACTIVE sites covered by the caller's PERM_FUEL_READ scope
+   * (companyWide, siteIds, projectIds, or headOfficeIds). Prevents fuel
+   * pickers on mobile/web from displaying sites where fuel endpoints would 403.
+   */
+  async listSites(
+    actor: ActorContext,
+    companyId: string,
+    query: { q?: string },
+  ) {
+    await this.requireEmployee(actor, companyId);
+    const scopes = await this.ops.resolveReadableScopes(actor.actorId, PERM_FUEL_READ, companyId);
+    if (scopes === null) {
+      throw new ForbiddenError(ERR.SCOPE_DENIED, 'no fuel read permission in this company');
+    }
+
+    const andFilters: Array<Record<string, unknown>> = [];
+    if (!scopes.companyWide) {
+      const scopeOr: Array<Record<string, unknown>> = [];
+      if (scopes.siteIds.length > 0) scopeOr.push({ id: { in: scopes.siteIds } });
+      if (scopes.projectIds.length > 0) scopeOr.push({ projectId: { in: scopes.projectIds } });
+      if (scopes.headOfficeIds.length > 0) {
+        scopeOr.push({ project: { headOfficeId: { in: scopes.headOfficeIds } } });
+      }
+      if (scopeOr.length === 0) return { items: [] };
+      andFilters.push({ OR: scopeOr });
+    }
+
+    const search = query.q?.trim();
+    if (search) {
+      andFilters.push({
+        OR: [
+          { name: { contains: search, mode: 'insensitive' } },
+          { code: { contains: search, mode: 'insensitive' } },
+        ],
+      });
+    }
+
+    const rows = await this.prisma.site.findMany({
+      where: {
+        companyId,
+        status: 'ACTIVE',
+        ...(andFilters.length > 0 ? { AND: andFilters } : {}),
+      } as never,
+      orderBy: [{ name: 'asc' }, { id: 'asc' }],
+      select: {
+        id: true,
+        code: true,
+        name: true,
+        status: true,
+        projectId: true,
+        project: {
+          select: { id: true, code: true, name: true, headOfficeId: true },
+        },
+      },
+    });
+
+    return {
+      items: rows.map((s) => ({
+        id: s.id,
+        code: s.code,
+        name: s.name,
+        status: s.status,
+        projectId: s.projectId,
+        projectCode: s.project.code,
+        projectName: s.project.name,
+      })),
+    };
   }
 
   /**
@@ -7426,8 +7684,9 @@ export class MachineFuelService {
       );
     }
     const page = visible.slice(0, limit);
+    const enriched = await this.enrichFillsWithDocuments(this.prisma, companyId, page);
     return {
-      items: page,
+      items: enriched,
       nextCursor: visible.length > limit ? (page[page.length - 1]?.id ?? null) : null,
     };
   }

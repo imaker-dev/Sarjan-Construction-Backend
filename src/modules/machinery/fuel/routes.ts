@@ -1030,6 +1030,28 @@ export function machineFuelRoutes(fuelService: MachineFuelService) {
       },
     );
 
+    // ---- sites covered by caller's fuel read scope --------------------
+    app.get(
+      '/machinery/fuel/sites',
+      {
+        preHandler: read,
+        schema: {
+          querystring: Type.Object(
+            {
+              q: Type.Optional(Type.String({ minLength: 1, maxLength: 120 })),
+            },
+            { additionalProperties: false },
+          ),
+        },
+      },
+      async (request) =>
+        fuelService.listSites(
+          actorOf(request),
+          companyIdOf(request),
+          request.query as { q?: string },
+        ),
+    );
+
     // ---- lightweight recipient/operator picker (no EMPLOYEE_READ needed) ---
     app.get(
       '/machinery/fuel/recipients',

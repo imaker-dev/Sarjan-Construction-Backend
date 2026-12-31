@@ -3221,15 +3221,19 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   // adjustments, reversals, transfers, low-stock alerts. Same operation-access
   // closure as the other machinery services; the service owns all authority
   // resolution and the posting core.
-  const machineFuelService = new MachineFuelService(app.prisma, {
-    assertOperationAtDepartment: (actor, cid, deptId, opKey) =>
-      opAssignment.assertOperationAtDepartment(actor, cid, deptId, opKey),
-    effectiveOperationsAtDepartment: (cid, empId, deptId) =>
-      opAssignment.getEffectiveOperationsAtDepartment(cid, empId, deptId),
-    departmentsWhereOperationEffective: (actor, cid, opKey, deptIds) =>
-      opAssignment.departmentsWhereActorOperationEffective(actor, cid, opKey, deptIds),
-    resolveReadableScopes: (pid, key, cid) => accessControl.resolveReadableScopes(pid, key, cid),
-  });
+  const machineFuelService = new MachineFuelService(
+    app.prisma,
+    {
+      assertOperationAtDepartment: (actor, cid, deptId, opKey) =>
+        opAssignment.assertOperationAtDepartment(actor, cid, deptId, opKey),
+      effectiveOperationsAtDepartment: (cid, empId, deptId) =>
+        opAssignment.getEffectiveOperationsAtDepartment(cid, empId, deptId),
+      departmentsWhereOperationEffective: (actor, cid, opKey, deptIds) =>
+        opAssignment.departmentsWhereActorOperationEffective(actor, cid, opKey, deptIds),
+      resolveReadableScopes: (pid, key, cid) => accessControl.resolveReadableScopes(pid, key, cid),
+    },
+    signMachineMediaUrl,
+  );
   await app.register(machineFuelRoutes(machineFuelService), { prefix: '/api/v1' });
   // Diesel/Fuel F3 — machine level observations, external fills (never a
   // stock movement), consumption cycles with supersession provenance;

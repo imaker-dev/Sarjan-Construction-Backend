@@ -1163,6 +1163,19 @@ export class LeaveService {
     });
   }
 
+  private static remainingLeaveDays(b: LeaveBalance): number {
+    return (
+      Number(b.allocatedDays) +
+      Number(b.carriedOverDays) -
+      Number(b.usedDays) -
+      Number(b.pendingDays)
+    );
+  }
+
+  private static onlyAvailableBalances(rows: LeaveBalance[]): LeaveBalance[] {
+    return rows.filter((b) => LeaveService.remainingLeaveDays(b) > 0);
+  }
+
   async listBalances(
     actor: ActorContext,
     companyId: string,
@@ -1183,7 +1196,7 @@ export class LeaveService {
         }
         const rows = await repos.balances.list(companyId, filter);
         const now = new Date();
-        return this.filterRowsByDepartmentScope(
+        const scoped = await this.filterRowsByDepartmentScope(
           repos,
           companyId,
           rows,
@@ -1191,6 +1204,7 @@ export class LeaveService {
           () => now,
           scopeFilter,
         );
+        return filter?.employeeId !== undefined ? LeaveService.onlyAvailableBalances(scoped) : scoped;
       }
 
       if (
@@ -1200,7 +1214,8 @@ export class LeaveService {
       ) {
         const target = await this.employeeScopeAt(repos, companyId, filter.employeeId, new Date());
         await this.assertApproverAt(actor.actorId, target);
-        return repos.balances.list(companyId, filter);
+        const rows = await repos.balances.list(companyId, filter);
+        return LeaveService.onlyAvailableBalances(rows);
       }
 
       if (!isManagerOrSupervisor) {
@@ -1208,10 +1223,30 @@ export class LeaveService {
           ...filter,
           employeeId: callerEmp ? callerEmp.id : '00000000-0000-0000-0000-000000000000',
         };
-        return repos.balances.list(companyId, effectiveFilter);
+        const rows = await repos.balances.list(companyId, effectiveFilter);
+        return LeaveService.onlyAvailableBalances(rows);
       }
 
-      return repos.balances.list(companyId, filter);
+      const rows = await repos.balances.list(companyId, filter);
+      return filter?.employeeId !== undefined ? LeaveService.onlyAvailableBalances(rows) : rows;
+    });
+  }
+
+  async listEmployeeAvailableBalances(
+    actor: ActorContext,
+    companyId: string,
+    employeeId: string,
+    year: number,
+  ): Promise<LeaveBalance[]> {
+    return this.uow.run(async (repos) => {
+      const callerEmp = await repos.employees.findByPrincipal(companyId, actor.actorId);
+      const isOwn = callerEmp !== null && callerEmp.id === employeeId;
+      if (!isOwn) {
+        const target = await this.employeeScopeAt(repos, companyId, employeeId, new Date());
+        await this.assertApproverAt(actor.actorId, target);
+      }
+      const rows = await repos.balances.list(companyId, { employeeId, year });
+      return LeaveService.onlyAvailableBalances(rows);
     });
   }
 
