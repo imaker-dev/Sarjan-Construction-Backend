@@ -30,7 +30,17 @@ const CLAIM_TTL_MS = 24 * 60 * 60 * 1000;
  *  (scoped) employee invite. Membership in any one of these departments,
  *  inside the caller's authorized boundary, is sufficient — behaviour for
  *  SAFETY is unchanged because the category set is additive only. */
-const DELEGATED_INVITE_CATEGORIES = ['SAFETY', 'MACHINERY'] as const;
+const DELEGATED_INVITE_CATEGORIES = [
+  'SAFETY',
+  'MACHINERY',
+  'OPERATIONS',
+  'SITE_ENGINEERING',
+  'QUALITY',
+  'STORE',
+  'PROCUREMENT',
+  'KITCHEN',
+  'CUSTOM',
+] as const;
 export function normalizeClaimToken(raw: string): string {
   const trimmed = raw.trim();
   const match = /^(?:token[:=_-\s]*)?([0-9a-f]{64})$/i.exec(trimmed);

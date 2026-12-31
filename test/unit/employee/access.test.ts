@@ -1013,9 +1013,9 @@ describe('EmployeeAccessService.scopedInvite', () => {
     expect(s.principals).toHaveLength(0);
   });
 
-  it('rejects a scoped invite for a member of a non-SAFETY department only', async () => {
+  it('rejects a scoped invite for a member of a restricted category (FINANCE)', async () => {
     const s = store();
-    safetyMember(s, { category: 'OPERATIONS' });
+    safetyMember(s, { category: 'FINANCE' });
     const svc = withAuthz(
       s,
       authzFor([{ scopeType: 'SITE', scopeId: 'st-1' }], { employeeInvite: true }),
@@ -1023,6 +1023,17 @@ describe('EmployeeAccessService.scopedInvite', () => {
     await expect(svc.scopedInvite(PI, COMPANY, 'e-1', 'w@co.test')).rejects.toBeInstanceOf(
       AccessDeniedError,
     );
+  });
+
+  it('allows a scoped invite for an in-boundary SITE_ENGINEERING or OPERATIONS member', async () => {
+    const s = store();
+    safetyMember(s, { category: 'OPERATIONS' });
+    const svc = withAuthz(
+      s,
+      authzFor([{ scopeType: 'SITE', scopeId: 'st-1' }], { employeeInvite: true }),
+    );
+    const res = await svc.scopedInvite(PI, COMPANY, 'e-1', 'ops@co.test');
+    expect(res.claimCode).toBeTruthy();
   });
 
   it('rejects a scoped invite for an employee with no safety membership', async () => {
