@@ -4506,6 +4506,151 @@ export class MachineFuelService {
     );
   }
 
+  /**
+   * Lightweight recipient/operator picker for fuel dispensing & requests.
+   * Requires PERM_FUEL_READ (never EMPLOYEE_READ) and returns only minimal
+   * non-sensitive picker fields scoped to the caller's readable fuel scope.
+   */
+  async listRecipients(
+    actor: ActorContext,
+    companyId: string,
+    query: {
+      siteId?: string;
+      q?: string;
+      limit?: number;
+      cursor?: string;
+    },
+  ) {
+    await this.requireEmployee(actor, companyId);
+    const scopes = await this.ops.resolveReadableScopes(actor.actorId, PERM_FUEL_READ, companyId);
+    if (scopes === null) {
+      throw new ForbiddenError(ERR.SCOPE_DENIED, 'no fuel read permission in this company');
+    }
+
+    const limit = Math.min(Math.max(query.limit ?? 50, 1), 100);
+    const siteId = query.siteId;
+    let membershipFilter: Record<string, unknown> | undefined;
+
+    if (siteId !== undefined) {
+      const site = await this.prisma.site.findFirst({
+        where: { id: siteId, companyId },
+        select: { id: true, projectId: true, project: { select: { headOfficeId: true } } },
+      });
+      if (site === null) {
+        throw new AppError(404, ERR.SCOPE_DENIED, 'site not found');
+      }
+      const headOfficeId = site.project?.headOfficeId ?? null;
+      const covered =
+        scopes.companyWide ||
+        scopes.siteIds.includes(site.id) ||
+        (site.projectId !== null && scopes.projectIds.includes(site.projectId)) ||
+        (headOfficeId !== null && scopes.headOfficeIds.includes(headOfficeId));
+      if (!covered) {
+        throw new ForbiddenError(
+          ERR.SCOPE_DENIED,
+          'fuel recipient list for this site is outside your readable scope',
+        );
+      }
+      membershipFilter = {
+        some: { endedAt: null, department: { siteId: site.id } },
+      };
+    } else if (!scopes.companyWide) {
+      const scopeOr: Array<Record<string, unknown>> = [];
+      if (scopes.siteIds.length > 0) scopeOr.push({ siteId: { in: scopes.siteIds } });
+      if (scopes.projectIds.length > 0) {
+        scopeOr.push({ projectId: { in: scopes.projectIds } });
+        scopeOr.push({ site: { projectId: { in: scopes.projectIds } } });
+      }
+      if (scopes.headOfficeIds.length > 0) {
+        scopeOr.push({ baseHeadOfficeId: { in: scopes.headOfficeIds } });
+      }
+      if (scopeOr.length === 0) {
+        throw new ForbiddenError(
+          ERR.SCOPE_DENIED,
+          'no site, project, or head-office fuel read scope assigned',
+        );
+      }
+      membershipFilter = {
+        some: { endedAt: null, department: { OR: scopeOr } },
+      };
+    }
+
+    const search = query.q?.trim();
+    const where: Record<string, unknown> = {
+      companyId,
+      status: 'ACTIVE',
+      ...(membershipFilter !== undefined ? { memberships: membershipFilter } : {}),
+      ...(search
+        ? {
+            OR: [
+              { displayName: { contains: search, mode: 'insensitive' } },
+              { employeeCode: { contains: search, mode: 'insensitive' } },
+              { designation: { contains: search, mode: 'insensitive' } },
+            ],
+          }
+        : {}),
+    };
+
+    const rows = await this.prisma.employee.findMany({
+      where: where as never,
+      orderBy: [{ displayName: 'asc' }, { id: 'asc' }],
+      take: limit + 1,
+      ...(query.cursor !== undefined ? { cursor: { id: query.cursor }, skip: 1 } : {}),
+      select: {
+        id: true,
+        employeeCode: true,
+        displayName: true,
+        designation: true,
+        machineOperatorProfile: {
+          select: { eligibility: true },
+        },
+        memberships: {
+          where: { endedAt: null },
+          orderBy: [{ isPrimary: 'desc' }, { startedAt: 'desc' }],
+          take: 1,
+          select: {
+            department: {
+              select: { id: true, name: true },
+            },
+          },
+        },
+      },
+    });
+
+    const hasMore = rows.length > limit;
+    const page = hasMore ? rows.slice(0, limit) : rows;
+    const suspendedIds = new Set<string>();
+    if (siteId !== undefined && page.length > 0) {
+      const suspensions = await this.prisma.machineOperatorSiteSuspension.findMany({
+        where: {
+          companyId,
+          siteId,
+          status: 'OPEN',
+          employeeId: { in: page.map((e) => e.id) },
+        },
+        select: { employeeId: true },
+      });
+      for (const s of suspensions) suspendedIds.add(s.employeeId);
+    }
+
+    return {
+      items: page.map((e) => {
+        const primaryDept = e.memberships[0]?.department ?? null;
+        return {
+          id: e.id,
+          employeeCode: e.employeeCode,
+          displayName: e.displayName,
+          designation: e.designation,
+          departmentId: primaryDept?.id ?? null,
+          departmentName: primaryDept?.name ?? null,
+          isActiveOperator: e.machineOperatorProfile?.eligibility === 'ACTIVE',
+          isSiteSuspended: suspendedIds.has(e.id),
+        };
+      }),
+      nextCursor: hasMore ? (page[page.length - 1]?.id ?? null) : null,
+    };
+  }
+
   async updateCompanySettings(
     actor: ActorContext,
     companyId: string,

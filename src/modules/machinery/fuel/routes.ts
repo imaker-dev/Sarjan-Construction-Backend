@@ -1030,6 +1030,36 @@ export function machineFuelRoutes(fuelService: MachineFuelService) {
       },
     );
 
+    // ---- lightweight recipient/operator picker (no EMPLOYEE_READ needed) ---
+    app.get(
+      '/machinery/fuel/recipients',
+      {
+        preHandler: read,
+        schema: {
+          querystring: Type.Object(
+            {
+              siteId: Type.Optional(Uuid),
+              q: Type.Optional(Type.String({ minLength: 1, maxLength: 120 })),
+              limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
+              cursor: Type.Optional(Uuid),
+            },
+            { additionalProperties: false },
+          ),
+        },
+      },
+      async (request) =>
+        fuelService.listRecipients(
+          actorOf(request),
+          companyIdOf(request),
+          request.query as {
+            siteId?: string;
+            q?: string;
+            limit?: number;
+            cursor?: string;
+          },
+        ),
+    );
+
     // ---- company settings ---------------------------------------------
     app.get('/machinery/fuel/settings', { preHandler: read }, async (request) =>
       fuelService.getCompanySettings(actorOf(request), companyIdOf(request)),
