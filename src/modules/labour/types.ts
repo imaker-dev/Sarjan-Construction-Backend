@@ -108,6 +108,9 @@ export interface AttachedDocumentRecord {
   title: string;
   documentNumber: string | null;
   expiryDate: Date | null;
+  verificationStatus?: string;
+  rejectionReason?: string | null;
+  version?: number;
   createdAt: Date;
 }
 

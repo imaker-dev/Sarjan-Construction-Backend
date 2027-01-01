@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  MonthlyAttendanceReportService,
   buildMonthlyAttendanceRows,
   buildMonthlyReportCsv,
   csvEscapeCell,
@@ -187,5 +188,88 @@ describe('Monthly Attendance Report', () => {
     const lines = csv.slice(1).trim().split('\r\n');
     expect(lines[0]).toBe('Employee,Code,Type,Department,Site,1,2,3,P,A,L,H,O,HD');
     expect(lines[1]).toBe('Rahul,EMP-001,EMPLOYEE,Civil,Site A,P,A,H,1,1,0,1,0,0');
+  });
+});
+
+describe('MonthlyAttendanceReportService — labour calendar & workerClass filter', () => {
+  function makeMockPrisma(capturedWhere: Array<Record<string, unknown>>, rows: unknown[]) {
+    return {
+      employee: {
+        findMany: async (args: { where: Record<string, unknown> }) => {
+          capturedWhere.push(args.where);
+          return rows;
+        },
+      },
+      attendanceSession: { findMany: async () => [] },
+      leaveRequest: { findMany: async () => [] },
+      holiday: { findMany: async () => [] },
+      workSchedule: { findMany: async () => [] },
+      headOffice: { findFirst: async () => ({ timezone: 'Asia/Kolkata' }) },
+    };
+  }
+
+  it('does not exclude labourers when fetching a single-employee monthly calendar and resolves scope from engagement', async () => {
+    const capturedWhere: Array<Record<string, unknown>> = [];
+    const scopeChecks: Array<{ scopeType: string; scopeId: string }> = [];
+    const prisma = makeMockPrisma(capturedWhere, [
+      {
+        id: 'lab-1',
+        employeeCode: 'LAB-00006',
+        displayName: 'BB-1',
+        designation: null,
+        joiningDate: new Date('2027-01-01T00:00:00.000Z'),
+        labourProfile: null,
+        labourEngagements: [
+          {
+            id: 'eng-1',
+            siteId: 'site-1',
+            site: { id: 'site-1', name: 'Mundra Warehouse', projectId: 'proj-1' },
+            projectId: 'proj-1',
+            project: { id: 'proj-1', name: 'Mundra Project' },
+          },
+        ],
+        memberships: [],
+      },
+    ]);
+    const authorizer = {
+      hasPermission: async (
+        _principalId: string,
+        _perm: string,
+        target: { scopeType: string; scopeId: string },
+      ) => {
+        if (target.scopeType === 'COMPANY') return false;
+        scopeChecks.push({ scopeType: target.scopeType, scopeId: target.scopeId });
+        return target.scopeType === 'SITE' && target.scopeId === 'site-1';
+      },
+    };
+
+    const svc = new MonthlyAttendanceReportService(prisma as never, authorizer as never);
+    const result = await svc.getEmployeeMonthlyCalendar('actor-1', 'comp-1', 'lab-1', '2027-01');
+
+    expect(capturedWhere[0]).toMatchObject({ companyId: 'comp-1', status: 'ACTIVE', id: 'lab-1' });
+    expect(capturedWhere[0]).not.toHaveProperty('labourProfile');
+    expect(capturedWhere[0]).not.toHaveProperty('labourEngagements');
+    expect(scopeChecks).toEqual([{ scopeType: 'SITE', scopeId: 'site-1' }]);
+    expect(result.employee.workerClass).toBe('LABOUR');
+    expect(result.employee.siteName).toBe('Mundra Warehouse');
+    expect(result.employee.projectName).toBe('Mundra Project');
+  });
+
+  it('excludes labourers by default in the monthly report list and includes them when workerClass=LABOUR', async () => {
+    const capturedWhere: Array<Record<string, unknown>> = [];
+    const prisma = makeMockPrisma(capturedWhere, []);
+    const authorizer = { hasPermission: async () => true };
+    const svc = new MonthlyAttendanceReportService(prisma as never, authorizer as never);
+
+    await svc.getMonthlyReport('actor-1', 'comp-1', { month: '2027-01' });
+    expect(capturedWhere[0]).toMatchObject({
+      labourProfile: { is: null },
+      labourEngagements: { none: { companyId: 'comp-1' } },
+    });
+
+    await svc.getMonthlyReport('actor-1', 'comp-1', { month: '2027-01', workerClass: 'LABOUR' });
+    expect(capturedWhere[1]).toMatchObject({
+      labourProfile: { isNot: null },
+    });
   });
 });

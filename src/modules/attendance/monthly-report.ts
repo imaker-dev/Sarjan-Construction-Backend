@@ -619,12 +619,14 @@ export class MonthlyAttendanceReportService {
       companyId,
       status: 'ACTIVE',
       ...(filter.onlyEmployeeId ? { id: filter.onlyEmployeeId } : {}),
-      ...(filter.workerClass === 'LABOUR'
-        ? { labourProfile: { isNot: null } }
-        : {
-            labourProfile: { is: null },
-            labourEngagements: { none: { companyId } },
-          }),
+      ...(filter.onlyEmployeeId && !filter.workerClass
+        ? {}
+        : filter.workerClass === 'LABOUR'
+          ? { labourProfile: { isNot: null } }
+          : {
+              labourProfile: { is: null },
+              labourEngagements: { none: { companyId } },
+            }),
       ...(filter.departmentId || filter.siteId || filter.projectId
         ? { memberships: { some: membershipFilter } }
         : {}),
@@ -652,6 +654,18 @@ export class MonthlyAttendanceReportService {
         designation: true,
         joiningDate: true,
         labourProfile: { select: { id: true } },
+        labourEngagements: {
+          where: { companyId },
+          orderBy: [{ status: 'asc' }, { joiningDate: 'desc' }],
+          take: 1,
+          select: {
+            id: true,
+            siteId: true,
+            site: { select: { id: true, name: true, projectId: true } },
+            projectId: true,
+            project: { select: { id: true, name: true } },
+          },
+        },
         memberships: {
           where: { endedAt: null },
           orderBy: [{ isPrimary: 'desc' }, { startedAt: 'desc' }],
@@ -682,11 +696,16 @@ export class MonthlyAttendanceReportService {
         continue;
       }
       const dept = emp.memberships[0]?.department;
+      const eng = emp.labourEngagements?.[0];
       let target: ScopeTarget = { companyId, scopeType: 'COMPANY', scopeId: companyId };
       if (dept?.siteId) {
         target = { companyId, scopeType: 'SITE', scopeId: dept.siteId };
+      } else if (eng?.siteId) {
+        target = { companyId, scopeType: 'SITE', scopeId: eng.siteId };
       } else if (dept?.projectId) {
         target = { companyId, scopeType: 'PROJECT', scopeId: dept.projectId };
+      } else if (eng?.projectId) {
+        target = { companyId, scopeType: 'PROJECT', scopeId: eng.projectId };
       } else if (dept?.baseHeadOfficeId) {
         target = { companyId, scopeType: 'HEAD_OFFICE', scopeId: dept.baseHeadOfficeId };
       }
@@ -702,18 +721,20 @@ export class MonthlyAttendanceReportService {
 
     const employees: MonthlyReportEmployeeInput[] = pageEmployees.map((emp) => {
       const dept = emp.memberships[0]?.department ?? null;
+      const eng = emp.labourEngagements?.[0] ?? null;
+      const isLabour = Boolean(emp.labourProfile) || Boolean(eng);
       return {
         employeeId: emp.id,
         employeeCode: emp.employeeCode,
         displayName: emp.displayName,
-        workerClass: emp.labourProfile ? 'LABOUR' : 'EMPLOYEE',
+        workerClass: isLabour ? 'LABOUR' : 'EMPLOYEE',
         designation: emp.designation,
         departmentId: dept?.id ?? null,
         departmentName: dept?.name ?? null,
-        siteId: dept?.site?.id ?? null,
-        siteName: dept?.site?.name ?? null,
-        projectId: dept?.project?.id ?? dept?.site?.projectId ?? null,
-        projectName: dept?.project?.name ?? null,
+        siteId: dept?.site?.id ?? eng?.site?.id ?? null,
+        siteName: dept?.site?.name ?? eng?.site?.name ?? null,
+        projectId: dept?.project?.id ?? dept?.site?.projectId ?? eng?.project?.id ?? eng?.site?.projectId ?? null,
+        projectName: dept?.project?.name ?? eng?.project?.name ?? null,
         joiningDate: emp.joiningDate,
       };
     });
