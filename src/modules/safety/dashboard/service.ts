@@ -1962,7 +1962,9 @@ export class SafetyDashboardService {
         id: true,
         status: true,
         siteId: true,
+        projectId: true,
         machineId: true,
+        purpose: true,
         dueAt: true,
         deadlineAt: true,
         assignmentMode: true,
@@ -2401,6 +2403,435 @@ export class SafetyDashboardService {
       })),
       nextCursor: last !== undefined ? encodeTimeCursor(last.at, last.id) : null,
       note: 'feed rows pass the same audience/scope visibility their source record enforces',
+    };
+  }
+
+  // ==================================================================
+  // UPCOMING — one chronological feed of dated future/past-due work across
+  // every domain the caller can see. Each source domain keeps its own
+  // authorization: TVT_SESSION_VIEW, machinery-inspection eligibility,
+  // CAPA ops, record audience, labour DIRECTORY_OPS. Domains without real
+  // schedule semantics (hazards, safety inspections) are honestly absent —
+  // they surface through /actions, never invented here.
+  // ==================================================================
+  async upcoming(actor: ActorContext, companyId: string, filter: DashboardFilter) {
+    const ctx = await this.context(actor, companyId, filter);
+    const sites = await this.coveredSites(ctx);
+    const days = Math.min(filter.dueWithinDays ?? 7, 31);
+    const endInstant = new Date(ctx.now.getTime() + days * 86_400_000);
+    const dateMap = siteBusinessDates(ctx.now, sites, filter.businessDate);
+    const endDateMap = new Map<string, string>(
+      sites.map((s) => [
+        s.id,
+        filter.businessDate !== undefined
+          ? (() => {
+              const d = new Date(filter.businessDate + 'T00:00:00.000Z');
+              d.setUTCDate(d.getUTCDate() + days);
+              return d.toISOString().slice(0, 10);
+            })()
+          : localDateFor(endInstant, s.timezone),
+      ]),
+    );
+
+    interface Item {
+      type: string;
+      id: string;
+      title: string;
+      siteId: string | null;
+      projectId: string | null;
+      at: string | null;
+      businessDate: string | null;
+      status: string;
+      severity: string | null;
+      overdue: boolean;
+      section: string;
+    };
+    const items: Item[] = [];
+    const sections: Record<string, { available: boolean; reason?: string }> = {};
+
+    // ---- TVT sessions (scheduled + currently open) --------------------
+    const tvtOpen = ctx.isOwner || ctx.ops.has(OP_TVT_SESSION_VIEW);
+    sections.tvt = tvtOpen
+      ? { available: true }
+      : { available: false, reason: 'TVT_SESSION_VIEW_REQUIRED' };
+    if (tvtOpen && sites.length > 0) {
+      const rows = await this.prisma.safetyTvtSession.findMany({
+        where: {
+          companyId,
+          status: { in: ['SCHEDULED', 'OPEN'] },
+          siteId: { in: sites.map((s) => s.id) },
+          scheduledStartAt: { not: null, lte: endInstant },
+        },
+        select: {
+          id: true,
+          siteId: true,
+          projectId: true,
+          title: true,
+          topic: true,
+          status: true,
+          businessDate: true,
+          scheduledStartAt: true,
+          scheduledEndAt: true,
+          expectedCount: true,
+        },
+        orderBy: { scheduledStartAt: 'asc' },
+        take: 500,
+      });
+      for (const s of rows) {
+        const at = s.scheduledStartAt;
+        if (at === null) continue;
+        items.push({
+          type: 'TVT_SESSION',
+          id: s.id,
+          title: s.title ?? s.topic,
+          siteId: s.siteId,
+          projectId: s.projectId,
+          at: at.toISOString(),
+          businessDate: s.businessDate,
+          status: s.status,
+          severity: null,
+          overdue: s.status === 'SCHEDULED' && at.getTime() <= ctx.now.getTime(),
+          section: 'tvt',
+        });
+      }
+    }
+
+    // ---- Machinery inspection tasks pooled/assigned to Safety ----------
+    const eligible = await this.machineTaskEligibility(ctx);
+    const tasksAvailable = eligible.available || ctx.employeeId !== null;
+    sections.machineInspections = tasksAvailable
+      ? { available: true }
+      : {
+          available: false,
+          reason: eligible.reason ?? 'NO_EMPLOYEE_RECORD',
+        };
+    if (tasksAvailable) {
+      const tasks = await this.machineTasks(ctx, eligible, filter);
+      const due = tasks.filter((t) => {
+        const d = t.dueAt ?? t.deadlineAt;
+        return d !== null && d.getTime() <= endInstant.getTime();
+      });
+      const machineIds = [...new Set(due.map((t) => t.machineId))];
+      const machines =
+        machineIds.length === 0
+          ? []
+          : await this.prisma.machine.findMany({
+              where: { companyId, id: { in: machineIds } },
+              select: { id: true, code: true, name: true },
+            });
+      const machineLabel = new Map(machines.map((m) => [m.id, `${m.code} — ${m.name}`]));
+      for (const t of due) {
+        const d = t.dueAt ?? t.deadlineAt;
+        if (d === null) continue;
+        items.push({
+          type: 'MACHINE_INSPECTION_TASK',
+          id: t.id,
+          title: `${t.purpose}${machineLabel.has(t.machineId) ? ' · ' + (machineLabel.get(t.machineId) ?? '') : ''}`,
+          siteId: t.siteId,
+          projectId: t.projectId,
+          at: d.toISOString(),
+          businessDate: null,
+          status: `${t.status}/${t.kind}`,
+          severity: null,
+          overdue: d.getTime() <= ctx.now.getTime(),
+          section: 'inspections',
+        });
+      }
+    }
+
+    // ---- CAPA actions with a real due date ----------------------------
+    const cWhere = this.capaWhere(ctx, filter);
+    sections.capa =
+      cWhere === null
+        ? { available: false, reason: 'CAPA_OPS_REQUIRED: no corrective-action operation is effective' }
+        : { available: true };
+    if (cWhere !== null) {
+      const maxEnd = [...endDateMap.values()].sort().at(-1);
+      const rows = await this.prisma.safetyCorrectiveAction.findMany({
+        where: {
+          ...cWhere,
+          status: { notIn: ['VERIFIED', 'CLOSED'] },
+          dueDate: { not: null, ...(maxEnd !== undefined ? { lte: maxEnd } : {}) },
+        },
+        select: {
+          id: true,
+          title: true,
+          siteId: true,
+          projectId: true,
+          priority: true,
+          status: true,
+          dueDate: true,
+          assignedToEmployeeId: true,
+          hazardId: true,
+        },
+        take: 1000,
+      });
+      for (const c of rows) {
+        const due = c.dueDate;
+        if (due === null) continue;
+        const siteEnd = endDateMap.get(c.siteId) ?? maxEnd;
+        if (siteEnd !== undefined && due > siteEnd) continue;
+        const siteToday = dateMap.get(c.siteId);
+        const overdue =
+          siteToday !== undefined ? due < siteToday : due < ctx.now.toISOString().slice(0, 10);
+        if (filter.overdueOnly === true && !overdue) continue;
+        items.push({
+          type: 'CAPA_ACTION',
+          id: c.id,
+          title: c.title,
+          siteId: c.siteId,
+          projectId: c.projectId,
+          at: null,
+          businessDate: due,
+          status: c.status,
+          severity: c.priority,
+          overdue,
+          section: 'hazards',
+        });
+      }
+    }
+
+    // ---- Daily safety record obligations in the window -----------------
+    const recordPrivileged = ctx.isLeadership || this.hasAnyOp(ctx, RECORD_PRIVILEGED_OPS);
+    const audience = recordAudienceWhere(ctx, recordPrivileged);
+    sections.records = { available: true };
+    if (sites.length > 0) {
+      const scopeSites =
+        filter.siteId !== undefined ? sites.filter((s) => s.id === filter.siteId) : sites;
+      const minDate = [...dateMap.values()].sort()[0];
+      const maxDate = [...endDateMap.values()].sort().at(-1);
+      const windows =
+        minDate === undefined || maxDate === undefined || scopeSites.length === 0
+          ? []
+          : await this.prisma.safetyRecordRequirement.findMany({
+              where: {
+                companyId,
+                siteId: { in: scopeSites.map((s) => s.id) },
+                effectiveFrom: { lte: new Date(maxDate + 'T00:00:00.000Z') },
+                AND: [
+                  {
+                    OR: [
+                      { effectiveTo: null },
+                      { effectiveTo: { gte: new Date(minDate + 'T00:00:00.000Z') } },
+                    ],
+                  },
+                ],
+              },
+              select: {
+                siteId: true,
+                recordTypeId: true,
+                effectiveFrom: true,
+                effectiveTo: true,
+              },
+            });
+      if (windows.length > 0 && minDate !== undefined && maxDate !== undefined) {
+        // Expand each window to per-site-date obligations inside the window.
+        const obligations: { siteId: string; recordTypeId: string; date: string }[] = [];
+        for (const w of windows) {
+          const start = dateMap.get(w.siteId);
+          const end = endDateMap.get(w.siteId);
+          if (start === undefined || end === undefined) continue;
+          const first = w.effectiveFrom.toISOString().slice(0, 10) > start
+            ? w.effectiveFrom.toISOString().slice(0, 10)
+            : start;
+          const last =
+            w.effectiveTo !== null && w.effectiveTo.toISOString().slice(0, 10) < end
+              ? w.effectiveTo.toISOString().slice(0, 10)
+              : end;
+          const day = new Date(first + 'T00:00:00.000Z');
+          const lastDay = new Date(last + 'T00:00:00.000Z');
+          while (day <= lastDay) {
+            obligations.push({
+              siteId: w.siteId,
+              recordTypeId: w.recordTypeId,
+              date: day.toISOString().slice(0, 10),
+            });
+            day.setUTCDate(day.getUTCDate() + 1);
+          }
+        }
+        const submitted =
+          obligations.length === 0
+            ? []
+            : await this.prisma.safetyRecord.findMany({
+                where: {
+                  companyId,
+                  siteId: { in: scopeSites.map((s) => s.id) },
+                  ...audience,
+                  status: { in: ['SUBMITTED', 'UNDER_REVIEW', 'ACCEPTED'] },
+                  workDate: {
+                    gte: new Date(minDate + 'T00:00:00.000Z'),
+                    lte: new Date(maxDate + 'T00:00:00.000Z'),
+                  },
+                },
+                select: { siteId: true, recordTypeId: true, workDate: true },
+              });
+        const satisfied = new Set(
+          submitted.map(
+            (r) => `${r.siteId}:${r.recordTypeId}:${r.workDate.toISOString().slice(0, 10)}`,
+          ),
+        );
+        const typeIds = [...new Set(obligations.map((o) => o.recordTypeId))];
+        const types = await this.prisma.safetyRecordType.findMany({
+          where: { companyId, id: { in: typeIds } },
+          select: { id: true, key: true, name: true },
+        });
+        const typeName = new Map(types.map((t) => [t.id, t.name]));
+        const seen = new Set<string>();
+        for (const o of obligations) {
+          const key = `${o.siteId}:${o.recordTypeId}:${o.date}`;
+          if (seen.has(key) || satisfied.has(key)) continue;
+          seen.add(key);
+          const siteToday = dateMap.get(o.siteId);
+          const overdue = siteToday !== undefined && o.date < siteToday;
+          if (filter.overdueOnly === true && !overdue) continue;
+          items.push({
+            type: 'SAFETY_RECORD',
+            id: key,
+            title: typeName.get(o.recordTypeId) ?? o.recordTypeId,
+            siteId: o.siteId,
+            projectId: null,
+            at: null,
+            businessDate: o.date,
+            status: 'DUE',
+            severity: null,
+            overdue,
+            section: 'records',
+          });
+        }
+      }
+    }
+
+    // ---- Labour/contractor document expiry in the window ---------------
+    const docsOpen = ctx.isOwner || this.hasAnyOp(ctx, LABOUR_DIRECTORY_OPS);
+    sections.documents = docsOpen
+      ? { available: true }
+      : { available: false, reason: 'LABOUR_DIRECTORY_OPS_REQUIRED' };
+    if (docsOpen && sites.length > 0) {
+      const engagements = await this.prisma.labourEngagement.findMany({
+        where: {
+          companyId,
+          status: 'ACTIVE',
+          startedAt: { lte: ctx.now },
+          siteId: { in: sites.map((s) => s.id) },
+          ...(filter.siteId !== undefined ? { siteId: filter.siteId } : {}),
+          ...(filter.employeeId !== undefined ? { employeeId: filter.employeeId } : {}),
+          ...(filter.contractorId !== undefined ? { contractorId: filter.contractorId } : {}),
+          ...(filter.skillCategory !== undefined
+            ? { skillCategory: filter.skillCategory as never }
+            : {}),
+        },
+        select: { employeeId: true, contractorId: true, siteId: true },
+      });
+      const empIds = [...new Set(engagements.map((r) => r.employeeId))];
+      const conIds = [
+        ...new Set(engagements.map((r) => r.contractorId).filter((c): c is string => c !== null)),
+      ];
+      const [empDocs, conDocs] = await Promise.all([
+        empIds.length === 0
+          ? Promise.resolve([])
+          : this.prisma.employeeDocument.findMany({
+              where: { companyId, employeeId: { in: empIds }, expiryDate: { not: null } },
+              select: {
+                id: true,
+                employeeId: true,
+                documentType: true,
+                verificationStatus: true,
+                expiryDate: true,
+              },
+            }),
+        conIds.length === 0
+          ? Promise.resolve([])
+          : this.prisma.contractorDocument.findMany({
+              where: { companyId, contractorId: { in: conIds }, expiryDate: { not: null } },
+              select: { id: true, contractorId: true, documentType: true, expiryDate: true },
+            }),
+      ]);
+      // Earliest engaged-site local date decides expiry (same conservative
+      // rule as the documents section).
+      const empDate = new Map<string, string>();
+      const conDate = new Map<string, string>();
+      for (const e of engagements) {
+        const d = dateMap.get(e.siteId);
+        if (d === undefined) continue;
+        const cur = empDate.get(e.employeeId);
+        if (cur === undefined || d < cur) empDate.set(e.employeeId, d);
+        if (e.contractorId !== null) {
+          const cc = conDate.get(e.contractorId);
+          if (cc === undefined || d < cc) conDate.set(e.contractorId, d);
+        }
+      }
+      const pushDoc = (
+        id: string,
+        ownerRef: string,
+        docType: string,
+        expiry: Date,
+        today: string,
+        status: string,
+      ) => {
+        const exp = expiry.toISOString().slice(0, 10);
+        const horizon = new Date(today + 'T00:00:00.000Z');
+        horizon.setUTCDate(horizon.getUTCDate() + days);
+        if (exp > horizon.toISOString().slice(0, 10)) return;
+        const overdue = exp < today;
+        if (filter.overdueOnly === true && !overdue) return;
+        items.push({
+          type: 'DOCUMENT_EXPIRY',
+          id,
+          title: `${docType} · ${ownerRef}`,
+          siteId: null,
+          projectId: null,
+          at: null,
+          businessDate: exp,
+          status,
+          severity: null,
+          overdue,
+          section: 'documents',
+        });
+      };
+      for (const d of empDocs) {
+        const today = empDate.get(d.employeeId);
+        if (today === undefined || d.expiryDate === null) continue;
+        pushDoc(d.id, `employee:${d.employeeId}`, d.documentType, d.expiryDate, today, d.verificationStatus);
+      }
+      for (const d of conDocs) {
+        const today = conDate.get(d.contractorId);
+        if (today === undefined || d.expiryDate === null) continue;
+        pushDoc(d.id, `contractor:${d.contractorId}`, d.documentType, d.expiryDate, today, 'EXPIRY_ONLY');
+      }
+    }
+
+    const keyOf = (i: Item) => i.at ?? `${i.businessDate}T23:59:59.000Z`;
+    items.sort((a, b) => (keyOf(a) < keyOf(b) ? -1 : keyOf(a) > keyOf(b) ? 1 : 0));
+    const truncated = items.length > 500;
+    const page = items.slice(0, 500);
+    const byType: Record<string, number> = {};
+    let overdueCount = 0;
+    for (const i of page) {
+      byType[i.type] = (byType[i.type] ?? 0) + 1;
+      if (i.overdue) overdueCount += 1;
+    }
+    return {
+      ...this.meta(ctx, filter),
+      window: {
+        days,
+        start: ctx.now.toISOString(),
+        end: endInstant.toISOString(),
+        businessDateBasis:
+          'TVT/machine-task items compare UTC instants; CAPA/record/document items compare each row against ITS OWN site-local business date',
+      },
+      sections,
+      totals: {
+        items: page.length,
+        overdue: overdueCount,
+        byType,
+        truncated,
+      },
+      items: page,
+      notes: [
+        'SafetyHazard and SafetyInspection carry no schedule/due field — pending hazard and inspection work surfaces through /actions, never as invented upcoming events.',
+        'SAFETY_RECORD items are configured obligations (SafetyRecordRequirement windows) with no submitted record for that date — not inferred missing records.',
+        'MACHINE_INSPECTION_TASK status suffix marks MINE (personally assigned) vs POOL (claimable department task).',
+      ],
     };
   }
 

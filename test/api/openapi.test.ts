@@ -899,6 +899,7 @@ describe('openapi document', () => {
       'GET /api/v1/safety/dashboard/inspections',
       'GET /api/v1/safety/dashboard/actions',
       'GET /api/v1/safety/dashboard/activity',
+      'GET /api/v1/safety/dashboard/upcoming',
       'GET /api/v1/safety/dashboard/filter-options',
       // Diesel/Fuel F1 — storage, stock accounting, transfers, alerts.
       'POST /api/v1/machinery/fuel/storages',

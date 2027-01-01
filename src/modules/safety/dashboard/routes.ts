@@ -99,6 +99,19 @@ const ActivityQuery = Type.Object(
   { additionalProperties: false },
 );
 
+const UpcomingQuery = Type.Object(
+  {
+    ...ScopeFields,
+    employeeId: Type.Optional(Uuid),
+    contractorId: Type.Optional(Uuid),
+    skillCategory: Type.Optional(
+      Type.Union([Type.Literal('SKILLED'), Type.Literal('UNSKILLED'), Type.Literal('ALL_ROUNDER')]),
+    ),
+    overdueOnly: Type.Optional(Type.Union([Type.Literal('true'), Type.Literal('false')])),
+  },
+  { additionalProperties: false },
+);
+
 const FilterOptionsQuery = Type.Object(
   { siteId: Type.Optional(Uuid), projectId: Type.Optional(Uuid) },
   { additionalProperties: false },
@@ -247,6 +260,22 @@ export function safetyDashboardRoutes(service: SafetyDashboardService) {
           ...baseFilter(q),
           cursor: q.cursor as string | undefined,
           limit: q.limit as number | undefined,
+        });
+      },
+    );
+
+    app.get(
+      '/safety/dashboard/upcoming',
+      { schema: { tags: ['Safety Dashboard'], querystring: UpcomingQuery }, ...gate },
+      async (req) => {
+        const q = req.query as RawQuery;
+        return service.upcoming(actorOf(req), companyIdOf(req), {
+          ...baseFilter(q),
+          employeeId: q.employeeId as string | undefined,
+          contractorId: q.contractorId as string | undefined,
+          skillCategory: q.skillCategory as string | undefined,
+          overdueOnly:
+            q.overdueOnly === 'true' ? true : q.overdueOnly === 'false' ? false : undefined,
         });
       },
     );

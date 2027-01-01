@@ -1075,6 +1075,63 @@ maybe('actions & activity', () => {
 });
 
 // ==================================================================
+// Upcoming feed
+// ==================================================================
+maybe('upcoming feed', () => {
+  it('aggregates dated work across domains with honest overdue flags', async () => {
+    const res = await api(tokens.staffA, 'GET', '/safety/dashboard/upcoming');
+    expect(res.status).toBe(200);
+    const items = res.body.items as any[];
+    const types = items.map((i) => i.type);
+    expect(types).toContain('TVT_SESSION'); // sess2 OPEN, starts +1h
+    expect(types).toContain('MACHINE_INSPECTION_TASK'); // safety-pool task due +4h
+    expect(types).toContain('CAPA_ACTION'); // due yesterday
+    expect(types).toContain('SAFETY_RECORD'); // rtB unmet today + future obligations
+    expect(types).toContain('DOCUMENT_EXPIRY'); // labour1 doc expired yesterday
+    const capa = items.find((i) => i.type === 'CAPA_ACTION');
+    expect(capa.overdue).toBe(true);
+    const task = items.find((i) => i.type === 'MACHINE_INSPECTION_TASK');
+    expect(task.overdue).toBe(false);
+    expect(task.status).toMatch(/POOL/);
+    // closed CAPA with null dueDate never appears
+    expect(items.filter((i) => i.type === 'CAPA_ACTION')).toHaveLength(1);
+    expect(res.body.sections.tvt.available).toBe(true);
+    expect(res.body.sections.documents.available).toBe(true);
+    expect(res.body.totals.overdue).toBeGreaterThanOrEqual(2);
+    expect(res.body.totals.truncated).toBe(false);
+    // chronological order — timestamped then date-only keys non-decreasing
+    const keys = items.map((i) => i.at ?? `${i.businessDate}T23:59:59.000Z`);
+    for (let idx = 1; idx < keys.length; idx += 1) {
+      expect((keys[idx] as string) >= (keys[idx - 1] as string)).toBe(true);
+    }
+  });
+
+  it('machine-inspection section reports unavailable for a dept without the ops', async () => {
+    const res = await api(tokens.staffC, 'GET', '/safety/dashboard/upcoming');
+    expect(res.status).toBe(200);
+    expect(res.body.sections.machineInspections.available).toBe(false);
+    expect(res.body.sections.machineInspections.reason).toBeTruthy();
+    const types = (res.body.items as any[]).map((i) => i.type);
+    expect(types).not.toContain('MACHINE_INSPECTION_TASK');
+    expect(types).toContain('TVT_SESSION'); // limited dept still holds TVT_SESSION_VIEW
+  });
+
+  it('overdueOnly keeps only past-due items', async () => {
+    const res = await api(tokens.staffA, 'GET', '/safety/dashboard/upcoming?overdueOnly=true');
+    expect(res.status).toBe(200);
+    for (const i of res.body.items as any[]) expect(i.overdue).toBe(true);
+  });
+
+  it('owner sees every section available', async () => {
+    const res = await api(tokens.owner, 'GET', '/safety/dashboard/upcoming?dueWithinDays=7');
+    expect(res.status).toBe(200);
+    for (const s of Object.values(res.body.sections as Record<string, { available: boolean }>)) {
+      expect(s.available).toBe(true);
+    }
+  });
+});
+
+// ==================================================================
 // Filter options
 // ==================================================================
 maybe('filter options', () => {
