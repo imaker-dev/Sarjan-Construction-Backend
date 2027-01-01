@@ -2480,6 +2480,8 @@ export class SafetyDashboardService {
       for (const s of rows) {
         const at = s.scheduledStartAt;
         if (at === null) continue;
+        const overdue = s.status === 'SCHEDULED' && at.getTime() <= ctx.now.getTime();
+        if (filter.overdueOnly === true && !overdue) continue;
         items.push({
           type: 'TVT_SESSION',
           id: s.id,
@@ -2490,7 +2492,7 @@ export class SafetyDashboardService {
           businessDate: s.businessDate,
           status: s.status,
           severity: null,
-          overdue: s.status === 'SCHEDULED' && at.getTime() <= ctx.now.getTime(),
+          overdue,
           section: 'tvt',
         });
       }
@@ -2523,6 +2525,8 @@ export class SafetyDashboardService {
       for (const t of due) {
         const d = t.dueAt ?? t.deadlineAt;
         if (d === null) continue;
+        const overdue = d.getTime() <= ctx.now.getTime();
+        if (filter.overdueOnly === true && !overdue) continue;
         items.push({
           type: 'MACHINE_INSPECTION_TASK',
           id: t.id,
@@ -2533,7 +2537,7 @@ export class SafetyDashboardService {
           businessDate: null,
           status: `${t.status}/${t.kind}`,
           severity: null,
-          overdue: d.getTime() <= ctx.now.getTime(),
+          overdue,
           section: 'inspections',
         });
       }
