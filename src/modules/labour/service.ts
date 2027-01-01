@@ -2216,6 +2216,94 @@ export class LabourService {
     });
   }
 
+  /** Site-access compliance markers on the engagement: medical fitness,
+   *  safety induction, PPE issuance. Reviewer-set; null clears a marker back
+   *  to pending. Only the provided fields change — all are optional. */
+  async patchEngagementCompliance(
+    actor: ActorContext,
+    companyId: string,
+    employeeId: string,
+    engagementId: string,
+    input: {
+      fitnessStatus?: string | null;
+      fitnessUntil?: string | null;
+      safetyInductionAt?: string | null;
+      ppeIssuedAt?: string | null;
+      expectedVersion: number;
+    },
+  ): Promise<LabourEngagement> {
+    return this.uow.run(async (repos) => {
+      const access = await this.resolveActor(repos, actor, companyId);
+      this.requireOperation(access, OP_LABOUR_RECORD_CREATE);
+      const engagement = await repos.engagements.findById(companyId, engagementId);
+      if (engagement?.employeeId !== employeeId) {
+        throw new LabourEntityNotFoundError('LabourEngagement');
+      }
+      await this.assertRecordScope(repos, actor, companyId, engagement, access);
+
+      const dateOnly = (v: string | null | undefined, field: string): Date | null | undefined => {
+        if (v === undefined) return undefined;
+        if (v === null) return null;
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) {
+          throw new LabourValidationError(field, 'must be yyyy-mm-dd or null');
+        }
+        const d = new Date(v + 'T00:00:00.000Z');
+        if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== v) {
+          throw new LabourValidationError(field, 'must be a real calendar date');
+        }
+        return d;
+      };
+
+      const data: Record<string, unknown> = {};
+      if (input.fitnessStatus !== undefined) {
+        if (input.fitnessStatus !== null && !['FIT', 'UNFIT'].includes(input.fitnessStatus)) {
+          throw new LabourValidationError('fitnessStatus', 'must be FIT, UNFIT or null');
+        }
+        data.fitnessStatus = input.fitnessStatus;
+        // UNFIT clears the validity window; FIT keeps/requires fitnessUntil.
+        if (input.fitnessStatus === 'UNFIT') data.fitnessUntil = null;
+      }
+      const fitnessUntil = dateOnly(input.fitnessUntil, 'fitnessUntil');
+      if (fitnessUntil !== undefined) data.fitnessUntil = fitnessUntil;
+      if (
+        (data.fitnessStatus ?? engagement.fitnessStatus) === 'FIT' &&
+        (data.fitnessUntil !== undefined ? data.fitnessUntil : engagement.fitnessUntil) === null
+      ) {
+        throw new LabourValidationError('fitnessUntil', 'required when fitnessStatus is FIT');
+      }
+      const induction = dateOnly(input.safetyInductionAt, 'safetyInductionAt');
+      if (induction !== undefined) data.safetyInductionAt = induction;
+      const ppe = dateOnly(input.ppeIssuedAt, 'ppeIssuedAt');
+      if (ppe !== undefined) data.ppeIssuedAt = ppe;
+      if (Object.keys(data).length === 0) {
+        throw new LabourValidationError('body', 'at least one compliance field is required');
+      }
+
+      const updated = await repos.engagements.updateIfVersion(
+        companyId,
+        engagementId,
+        input.expectedVersion,
+        data,
+      );
+      if (updated === null) throw new LabourConflictError();
+      await repos.audit.record(
+        auditEntry(actor, {
+          action: 'LABOUR_ENGAGEMENT_COMPLIANCE',
+          entityType: 'LABOUR_ENGAGEMENT',
+          entityId: engagementId,
+          companyId,
+          changedFields: Object.fromEntries(
+            Object.keys(data).map((k) => [
+              k,
+              { before: (engagement as unknown as Record<string, unknown>)[k] ?? null, after: data[k] },
+            ]),
+          ),
+        }),
+      );
+      return updated;
+    });
+  }
+
   async uploadLabourPhoto(
     actor: ActorContext,
     companyId: string,
@@ -3106,6 +3194,8 @@ export class LabourService {
     jobRole: string | null;
     fitnessStatus: string | null;
     fitnessUntil: Date | null;
+    safetyInductionAt: Date | null;
+    ppeIssuedAt: Date | null;
     site: { id: string; code: string; name: string } | null;
     projectId: string | null;
     contractor: { id: string; name: string; type: string } | null;
@@ -3141,6 +3231,8 @@ export class LabourService {
       jobRole: string | null;
       fitnessStatus: string | null;
       fitnessUntil: Date | null;
+      safetyInductionAt: Date | null;
+      ppeIssuedAt: Date | null;
       site: { id: string; code: string; name: string } | null;
       projectId: string | null;
       contractor: { id: string; name: string; type: string } | null;
@@ -3213,6 +3305,8 @@ export class LabourService {
         jobRole: engagement.jobRole,
         fitnessStatus: engagement.fitnessStatus,
         fitnessUntil: engagement.fitnessUntil,
+        safetyInductionAt: engagement.safetyInductionAt,
+        ppeIssuedAt: engagement.ppeIssuedAt,
         site: site !== null ? { id: site.id, code: site.code, name: site.name } : null,
         projectId: engagement.projectId,
         contractor:

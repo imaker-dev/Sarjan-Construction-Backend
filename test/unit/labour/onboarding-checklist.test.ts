@@ -95,6 +95,8 @@ describe('Onboarding counts, missing items, and Site Engineer reminders', () => 
       status: 'ACTIVE' as const,
       fitnessStatus: null,
       fitnessUntil: null,
+      safetyInductionAt: null,
+      ppeIssuedAt: null,
       version: 0,
       idempotencyKey: null,
       createdByPrincipalId: null,

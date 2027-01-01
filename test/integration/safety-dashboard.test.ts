@@ -1106,11 +1106,13 @@ maybe('upcoming feed', () => {
     }
   });
 
-  it('machine-inspection section reports unavailable for a dept without the ops', async () => {
+  it('machine-inspection section serves only personally-assigned tasks for a dept without the ops', async () => {
+    // staffC's limited dept lacks machinery-inspection ops — the safety-pool
+    // channel is closed. The personally-assigned channel stays open for any
+    // employee, so the section reports available but yields no items.
     const res = await api(tokens.staffC, 'GET', '/safety/dashboard/upcoming');
     expect(res.status).toBe(200);
-    expect(res.body.sections.machineInspections.available).toBe(false);
-    expect(res.body.sections.machineInspections.reason).toBeTruthy();
+    expect(res.body.sections.machineInspections.available).toBe(true);
     const types = (res.body.items as any[]).map((i) => i.type);
     expect(types).not.toContain('MACHINE_INSPECTION_TASK');
     expect(types).toContain('TVT_SESSION'); // limited dept still holds TVT_SESSION_VIEW

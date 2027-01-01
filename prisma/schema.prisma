@@ -4859,6 +4859,10 @@ model LabourEngagement {
   // Full medical records/reports are out of scope for this module.
   fitnessStatus           String?                @db.VarChar(10) // FIT | UNFIT
   fitnessUntil            DateTime?              @db.Date
+  // Safety induction completed on this date (site-local); null = pending.
+  safetyInductionAt       DateTime?              @db.Date
+  // PPE issued/handover date; null = not issued (non-compliant).
+  ppeIssuedAt             DateTime?              @db.Date
   version                 Int                    @default(0)
   idempotencyKey          String?                @db.VarChar(80)
   createdByPrincipalId    String?                @db.Uuid
