@@ -7,6 +7,7 @@ import type {
   ScopeType,
 } from '@prisma/client';
 import { Prisma, type DepartmentCategory } from '@prisma/client';
+import { signalRawWrite } from '../cache/prisma-extension.js';
 import { mapOrgWriteError } from '../organization/errors.js';
 import { resolveSequenceCode } from '../sequence/service.js';
 import {
@@ -272,6 +273,7 @@ export function makeDepartmentRepos(tx: Tx): DepartmentRepos {
               )
             )
           ON CONFLICT ("companyId", "departmentId", "operationKey") DO NOTHING`;
+        await signalRawWrite(tx, companyId, [`authz:${companyId}`]);
       },
     },
     memberships: {

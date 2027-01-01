@@ -28,6 +28,14 @@ export interface AppConfig {
   SWAGGER_UI: boolean;
   APP_BASE_URL: string;
   CLAIM_URL_ORIGINS: string;
+  // GET-response cache — generation-stamped Redis entries (docs/API-CACHING-*).
+  GET_CACHE_ENABLED: boolean;
+  GET_CACHE_DEBUG_HEADERS: boolean;
+  GET_CACHE_TTL_OVERRIDES: Record<string, number>;
+  GET_CACHE_INV_POLL_MS: number;
+  GET_CACHE_INV_CLAIM_DELAY_SEC: number;
+  GET_CACHE_MAX_BYTES: number;
+  GET_CACHE_TTL_JITTER_PCT: number;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
@@ -97,6 +105,35 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     // "no request origin is ever trusted". In production only https://
     // origins may appear in emailed claim links.
     CLAIM_URL_ORIGINS: env.CLAIM_URL_ORIGINS ?? '',
+    // On by default — the hardened guarantees were verified on disposable
+    // infra (docs/API-CACHING-TTL-INVALIDATION.md); set to 'false' to opt out.
+    GET_CACHE_ENABLED: env.GET_CACHE_ENABLED !== 'false',
+    GET_CACHE_DEBUG_HEADERS:
+      env.GET_CACHE_DEBUG_HEADERS !== undefined
+        ? env.GET_CACHE_DEBUG_HEADERS === 'true'
+        : nodeEnv !== 'production',
+    GET_CACHE_TTL_OVERRIDES: ((): Record<string, number> => {
+      const raw = env.GET_CACHE_TTL_OVERRIDES;
+      if (raw === undefined || raw === '') return {};
+      try {
+        const parsed = JSON.parse(raw) as Record<string, unknown>;
+        const out: Record<string, number> = {};
+        for (const [ns, v] of Object.entries(parsed)) {
+          if (typeof v === 'number' && Number.isFinite(v) && v > 0 && v <= 86400) out[ns] = v;
+        }
+        return out;
+      } catch {
+        errors.push('GET_CACHE_TTL_OVERRIDES must be a JSON map of namespace -> ttl seconds');
+        return {};
+      }
+    })(),
+    GET_CACHE_INV_POLL_MS: num('GET_CACHE_INV_POLL_MS', 2000),
+    // Optional scheduling optimization — not a correctness mechanism.
+    // Intents committed in a transaction are invisible to the claim query
+    // until commit; 0 is always safe (a duplicate bump is harmless).
+    GET_CACHE_INV_CLAIM_DELAY_SEC: num('GET_CACHE_INV_CLAIM_DELAY_SEC', 3),
+    GET_CACHE_MAX_BYTES: num('GET_CACHE_MAX_BYTES', 262144),
+    GET_CACHE_TTL_JITTER_PCT: num('GET_CACHE_TTL_JITTER_PCT', 10),
   };
 
   // Document storage: optional in dev; when set it must be an absolute path

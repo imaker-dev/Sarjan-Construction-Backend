@@ -8,6 +8,10 @@
 import 'dotenv/config';
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
+import {
+  withCacheInvalidation,
+  installTransactionBoundary,
+} from '../src/modules/cache/prisma-extension.js';
 import pg from 'pg';
 import {
   reconcileDefaultLeaveTypes,
@@ -26,7 +30,10 @@ if (DATABASE_URL === undefined || DATABASE_URL.trim() === '') {
 }
 
 const pool = new pg.Pool({ connectionString: DATABASE_URL });
-const prisma = new PrismaClient({ adapter: new PrismaPg(pool) });
+// Script writes produce durable cache-invalidation intents through the
+// same extension as app.prisma; the app worker drains them on next pass.
+const prisma = withCacheInvalidation(new PrismaClient({ adapter: new PrismaPg(pool) }));
+installTransactionBoundary(prisma);
 
 prisma
   .$transaction(

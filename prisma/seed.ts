@@ -6,6 +6,10 @@ import { PrismaClient } from '@prisma/client';
 import { PERMISSIONS } from '../src/modules/access-control/catalogue.js';
 
 import { PrismaPg } from '@prisma/adapter-pg';
+import {
+  withCacheInvalidation,
+  installTransactionBoundary,
+} from '../src/modules/cache/prisma-extension.js';
 import pg from 'pg';
 
 const connectionString = process.env.DATABASE_URL;
@@ -14,7 +18,10 @@ if (!connectionString) {
   process.exit(1);
 }
 const pool = new pg.Pool({ connectionString });
-const prisma = new PrismaClient({ adapter: new PrismaPg(pool) });
+// Script writes produce durable cache-invalidation intents through the
+// same extension as app.prisma; the app worker drains them on next pass.
+const prisma = withCacheInvalidation(new PrismaClient({ adapter: new PrismaPg(pool) }));
+installTransactionBoundary(prisma);
 
 async function main() {
   for (const key of PERMISSIONS) {

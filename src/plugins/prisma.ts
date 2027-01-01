@@ -3,6 +3,10 @@ import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import pg from 'pg';
 import type { FastifyInstance } from 'fastify';
+import {
+  withCacheInvalidation,
+  installTransactionBoundary,
+} from '../modules/cache/prisma-extension.js';
 
 declare module 'fastify' {
   interface FastifyInstance {
@@ -30,7 +34,13 @@ export default fp(
     pool.on('error', (err) => {
       app.log.error({ err }, 'unexpected idle postgres client error');
     });
-    const prisma = new PrismaClient({ adapter: new PrismaPg(pool) });
+    // The cache write-hooks ride inside every business transaction — writes
+    // enqueue durable CacheInvalidationIntent rows, and the $transaction
+    // boundary wrapper flushes generation bumps strictly AFTER commit (tx
+    // clients inherit the extension, so workers/jobs are covered with no
+    // call-site edits).
+    const prisma = withCacheInvalidation(new PrismaClient({ adapter: new PrismaPg(pool) }));
+    installTransactionBoundary(prisma);
 
     app.decorate('prisma', prisma);
 

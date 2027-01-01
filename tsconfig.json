@@ -27,7 +27,8 @@
     "prisma.config.ts",
     "prisma/bootstrap.ts",
     "prisma/reconcile-owner-permissions.ts",
-    "prisma/seed.ts"
+    "prisma/seed.ts",
+    "prisma/machinery-inventory.ts"
   ],
   "exclude": ["node_modules", "dist"]
 }

@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import type { LeaveType } from '@prisma/client';
 import { SYSTEM_PRINCIPAL_ID } from './bootstrap.js';
+import { signalRawWrite } from '../cache/prisma-extension.js';
+import { GLOBAL_SCOPE } from '../cache/service.js';
 import {
   FINANCE_API_PERMISSIONS,
   MACHINERY_API_PERMISSIONS,
@@ -359,7 +361,7 @@ export interface SafetyOpsReconcileTx {
 export async function reconcileSafetyRecordDepartmentOps(
   tx: SafetyOpsReconcileTx,
 ): Promise<number> {
-  return tx.$executeRaw`
+  const count = await tx.$executeRaw`
     INSERT INTO "DepartmentOperation" ("id", "companyId", "departmentId", "operationKey")
     SELECT gen_random_uuid(), d."companyId", d."id", o."key"
     FROM "Department" d
@@ -373,6 +375,10 @@ export async function reconcileSafetyRecordDepartmentOps(
       AND d."status" = 'ACTIVE'
       AND d."scopeType" IN ('PROJECT', 'SITE')
     ON CONFLICT ("companyId", "departmentId", "operationKey") DO NOTHING`;
+  // Cross-company authz-structure write the model hooks cannot see — the
+  // global generation covers every affected tenant.
+  await signalRawWrite(tx as never, GLOBAL_SCOPE, ['g:all']);
+  return count;
 }
 
 /**
@@ -399,7 +405,7 @@ export async function reconcileMachineryDepartmentOps(tx: {
 }): Promise<number> {
   const { Prisma } = await import('@prisma/client');
   const { MACHINERY_OPERATION_BUNDLE_CURRENT } = await import('./machinery-bundle.js');
-  return tx.$executeRaw`
+  const count = await tx.$executeRaw`
     INSERT INTO "DepartmentOperation" ("id", "companyId", "departmentId", "operationKey")
     SELECT gen_random_uuid(), d."companyId", d."id", o."key"
     FROM "Department" d
@@ -408,6 +414,8 @@ export async function reconcileMachineryDepartmentOps(tx: {
       AND d."scopeType" = ANY(o."appliesTo")
     WHERE d."category" = 'MACHINERY'
     ON CONFLICT ("companyId", "departmentId", "operationKey") DO NOTHING`;
+  await signalRawWrite(tx as never, GLOBAL_SCOPE, ['g:all']);
+  return count;
 }
 
 /**
@@ -429,7 +437,7 @@ export async function reconcileRequesterDepartmentOps(tx: {
 }): Promise<number> {
   const { Prisma } = await import('@prisma/client');
   const { MACHINERY_REQUESTER_SEEDED_KEYS } = await import('./machinery-bundle.js');
-  return tx.$executeRaw`
+  const count = await tx.$executeRaw`
     INSERT INTO "DepartmentOperation" ("id", "companyId", "departmentId", "operationKey")
     SELECT gen_random_uuid(), d."companyId", d."id", o."key"
     FROM "Department" d
@@ -438,6 +446,8 @@ export async function reconcileRequesterDepartmentOps(tx: {
       AND d."scopeType" = ANY(o."appliesTo")
     WHERE d."category" <> 'MACHINERY'
     ON CONFLICT ("companyId", "departmentId", "operationKey") DO NOTHING`;
+  await signalRawWrite(tx as never, GLOBAL_SCOPE, ['g:all']);
+  return count;
 }
 
 /**

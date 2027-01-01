@@ -14,6 +14,7 @@
 // row is suppressed — and retries never duplicate an outbox event.
 
 import { Prisma, type PrismaClient } from '@prisma/client';
+import { signalRawWrite } from '../cache/prisma-extension.js';
 import type { ActorContext } from '../organization/types.js';
 import type { MachineAllocationService } from './allocation-service.js';
 import type { MachineRequestService } from './request-service.js';
@@ -463,6 +464,7 @@ export class MachineBookingMonitoringService {
   ): Promise<T[]> {
     return this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`INSERT INTO "MachineBookingMonitorCursor" ("companyId","phase") VALUES (${companyId}::uuid, ${phase}) ON CONFLICT ("companyId","phase") DO NOTHING`;
+      await signalRawWrite(tx, companyId, ['dom:machinery']);
       const cur = await tx.$queryRaw<{ cursor: string | null }[]>`
         SELECT "cursor" FROM "MachineBookingMonitorCursor"
         WHERE "companyId" = ${companyId}::uuid AND "phase" = ${phase}

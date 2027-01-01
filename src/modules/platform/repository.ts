@@ -1,4 +1,6 @@
 import { Prisma, type Company, type PrismaClient } from '@prisma/client';
+import { signalRawWrite } from '../cache/prisma-extension.js';
+import { GLOBAL_SCOPE } from '../cache/service.js';
 import type { DefaultLeaveTypeTemplate } from '../setup/leave-defaults.js';
 import { AppError, ConflictError } from '../../common/errors/app-error.js';
 import type { AuditRepository } from '../organization/repository.js';
@@ -207,6 +209,7 @@ export function makePlatformRepos(tx: Tx): PlatformRepos {
         // INSERT ON CONFLICT is atomic — no aborted-tx risk under concurrent
         // inserts of the same global Permission key (unlike findUnique+insert).
         await tx.$queryRaw`INSERT INTO "Permission" (id, key) VALUES (gen_random_uuid(), ${key}) ON CONFLICT (key) DO NOTHING`;
+        await signalRawWrite(tx, GLOBAL_SCOPE, ['g:all']);
         return tx.permission.findUniqueOrThrow({ where: { key } });
       },
     },

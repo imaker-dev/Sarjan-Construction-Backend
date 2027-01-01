@@ -43,6 +43,7 @@
 //    starve smaller plans, and every tick terminates in bounded time.
 
 import type { Prisma, PrismaClient } from '@prisma/client';
+import { signalRawWrite } from '../../cache/prisma-extension.js';
 import { diffLocalDays, localDateFor, nextLocalDate } from '../../../common/zoned-time.js';
 import { occurrenceDates, resolveOccurrenceInstants } from './plan-validation.js';
 import type { PlanSnapshot } from './plan-types.js';
@@ -831,6 +832,7 @@ export class MachineInspectionMaterializationService {
         WHERE "id" = ${occurrenceId}::uuid AND "companyId" = ${companyId}::uuid
           AND "status" = 'PENDING'
           AND "selectionInitializedAt" IS NULL`;
+      await signalRawWrite(this.prisma, companyId, ['dom:machinery']);
       if (won === 0) {
         const reloaded = await this.prisma.machineInspectionOccurrence.findFirst({
           where: { id: occurrenceId, companyId },
@@ -970,6 +972,7 @@ export class MachineInspectionMaterializationService {
         WHERE "id" = ${occurrenceId}::uuid
           AND "companyId" = ${companyId}::uuid
           AND "status" = 'PENDING'`;
+      await signalRawWrite(this.prisma, companyId, ['dom:machinery']);
     } catch {
       // Accounting failure never masks the original error.
     }

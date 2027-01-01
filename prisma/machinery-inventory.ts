@@ -18,6 +18,10 @@
 import 'dotenv/config';
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
+import {
+  withCacheInvalidation,
+  installTransactionBoundary,
+} from '../src/modules/cache/prisma-extension.js';
 import pg from 'pg';
 import { MACHINERY_OPERATION_BUNDLE_V1 } from '../src/modules/setup/machinery-bundle.js';
 
@@ -31,7 +35,7 @@ const LEGACY_KEYS = new Set([
   'PROJECT_MACHINERY_REPORT_VIEW',
 ]);
 
-const BUNDLE = new Set(MACHINERY_OPERATION_BUNDLE_V1);
+const BUNDLE = new Set<string>(MACHINERY_OPERATION_BUNDLE_V1);
 const SEED_PROXIMITY_MS = 5_000;
 
 const DATABASE_URL = process.env.DATABASE_URL;
@@ -41,7 +45,10 @@ if (DATABASE_URL === undefined || DATABASE_URL.trim() === '') {
 }
 
 const pool = new pg.Pool({ connectionString: DATABASE_URL });
-const prisma = new PrismaClient({ adapter: new PrismaPg(pool) });
+// Script writes produce durable cache-invalidation intents through the
+// same extension as app.prisma; the app worker drains them on next pass.
+const prisma = withCacheInvalidation(new PrismaClient({ adapter: new PrismaPg(pool) }));
+installTransactionBoundary(prisma);
 
 async function main() {
   const departments = await prisma.department.findMany({
@@ -79,7 +86,7 @@ async function main() {
     const auditedKeys = new Set<string>();
     for (const a of auditRows) {
       const fields = (a.changedFields ?? {}) as Record<string, { after?: unknown }>;
-      const key = fields['operationKey']?.after;
+      const key = fields.operationKey?.after;
       if (typeof key === 'string') auditedKeys.add(key);
     }
 
@@ -123,7 +130,7 @@ async function main() {
 }
 
 main()
-  .catch((err) => {
+  .catch((err: unknown) => {
     console.error(err);
     process.exitCode = 1;
   })

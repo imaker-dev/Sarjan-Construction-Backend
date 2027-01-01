@@ -1950,6 +1950,8 @@ model OutboxEvent {
   // Relay poll: pending events due now; lease-expiry sweep.
   @@index([status, nextAttemptAt, id])
   @@index([status, leaseUntil])
+  // Cache-invalidation watermark scan: committed events ordered by write time.
+  @@index([createdAt, id])
 }
 
 model Notification {
@@ -8155,4 +8157,24 @@ model MachineFuelRecomputeJob {
   @@index([companyId, machineId, status])
   @@index([status, nextAttemptAt, id])
   @@index([status, leaseUntil])
+}
+
+// Durable cache-invalidation delivery queue — written in the same transaction
+// as the business write it belongs to; the CacheInvalidationWorker marks
+// deliveredAt only after the Redis generation bump succeeds. Crash/lease/
+// Redis-outage safe: undelivered rows are retried, deliveries are idempotent.
+model CacheInvalidationIntent {
+  id            String    @id @default(uuid()) @db.Uuid
+  // Scope of the generation keys to bump — usually a company uuid; the
+  // GLOBAL_SCOPE sentinel (__global__) carries g:all bumps, hence varchar.
+  scope         String    @db.VarChar(80)
+  tags          String[]
+  createdAt     DateTime  @default(now()) @db.Timestamptz
+  deliveredAt   DateTime? @db.Timestamptz
+  attempts      Int       @default(0)
+  lastAttemptAt DateTime? @db.Timestamptz
+  lastError     String?   @db.VarChar(500)
+
+  @@index([deliveredAt, lastAttemptAt, id])
+  @@index([scope])
 }

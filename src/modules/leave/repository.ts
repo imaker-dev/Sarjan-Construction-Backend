@@ -11,6 +11,7 @@ import {
   type PrismaClient,
 } from '@prisma/client';
 import { resolveSequenceCode } from '../sequence/service.js';
+import { signalRawWrite } from '../cache/prisma-extension.js';
 import { scopedUpdate, type AuditRepository } from '../organization/repository.js';
 import type { AuditRecord } from '../organization/types.js';
 import type { OutboxEmitInput } from '../notification/types.js';
@@ -541,6 +542,7 @@ export function makeLeaveRepos(tx: Tx): LeaveRepos {
       if (result === 0) {
         throw new InsufficientLeaveBalanceError(0, days);
       }
+      await signalRawWrite(tx, companyId, ['dom:leave']);
       return tx.leaveBalance.findUniqueOrThrow({
         where: {
           companyId_employeeId_leaveType_year: {
@@ -575,6 +577,7 @@ export function makeLeaveRepos(tx: Tx): LeaveRepos {
           `Leave balance record not found for employee ${employeeId}`,
         );
       }
+      await signalRawWrite(tx, companyId, ['dom:leave']);
       return tx.leaveBalance.findUniqueOrThrow({
         where: {
           companyId_employeeId_leaveType_year: {
@@ -608,6 +611,7 @@ export function makeLeaveRepos(tx: Tx): LeaveRepos {
           `Leave balance record not found for employee ${employeeId}`,
         );
       }
+      await signalRawWrite(tx, companyId, ['dom:leave']);
       return tx.leaveBalance.findUniqueOrThrow({
         where: {
           companyId_employeeId_leaveType_year: {
@@ -641,6 +645,7 @@ export function makeLeaveRepos(tx: Tx): LeaveRepos {
           `Leave balance record not found for employee ${employeeId}`,
         );
       }
+      await signalRawWrite(tx, companyId, ['dom:leave']);
       return tx.leaveBalance.findUniqueOrThrow({
         where: {
           companyId_employeeId_leaveType_year: {

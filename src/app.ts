@@ -24,6 +24,12 @@ import {
 } from './modules/notification/redis-adapters.js';
 import { notificationRoutes } from './modules/notification/routes.js';
 import notificationWorkerPlugin from './plugins/notification-worker.js';
+import getCachePlugin from './modules/cache/plugin.js';
+import { ResponseCacheService } from './modules/cache/service.js';
+import {
+  CacheInvalidationWorker,
+  bindInvalidationRuntime,
+} from './modules/cache/invalidation.js';
 import { OrganizationService } from './modules/organization/service.js';
 import { DelegationService } from './modules/organization/delegation.js';
 import { delegationRoutes } from './modules/organization/delegation-routes.js';
@@ -2505,6 +2511,53 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
       },
     ),
   });
+
+  // GET-response cache — generation-stamped Redis entries over eligible
+  // routes (policy table: modules/cache/policies.ts; full inventory in
+  // docs/API-CACHING-TTL-INVALIDATION.md). The onRoute wrapper must register
+  // BEFORE any domain route plugin so it can wrap their handlers.
+  const responseCache = new ResponseCacheService(app.redis, {
+    enabled: app.config.GET_CACHE_ENABLED,
+    maxBytes: app.config.GET_CACHE_MAX_BYTES,
+    ttlJitterPct: app.config.GET_CACHE_TTL_JITTER_PCT,
+    ttlOverrides: app.config.GET_CACHE_TTL_OVERRIDES,
+  });
+  bindInvalidationRuntime({
+    bump: (companyId, tags) => responseCache.bump(companyId, tags),
+    markUnsafe: () => {
+      responseCache.markUnsafe();
+    },
+    markDelivered: async (intentIds) => {
+      await app.prisma.cacheInvalidationIntent.updateMany({
+        where: { id: { in: [...intentIds] }, deliveredAt: null },
+        data: { deliveredAt: new Date() },
+      });
+    },
+  });
+  await app.register(getCachePlugin, {
+    cache: responseCache,
+    debugHeaders: app.config.GET_CACHE_DEBUG_HEADERS,
+  });
+  // Durable invalidation delivery: claims committed CacheInvalidationIntent
+  // rows (written in-transaction by the prisma extension) under
+  // FOR UPDATE SKIP LOCKED and replays generation bumps — covers crashes
+  // and Redis outages that dropped the post-commit bump.
+  const cacheInvalidationWorker = new CacheInvalidationWorker(
+    app.prisma,
+    responseCache,
+    app.config.GET_CACHE_INV_POLL_MS,
+    (msg, meta) => {
+      app.log.warn(meta ?? {}, msg);
+    },
+    app.config.GET_CACHE_INV_CLAIM_DELAY_SEC,
+  );
+  if (app.config.NODE_ENV !== 'test') {
+    cacheInvalidationWorker.start();
+    app.addHook('onClose', async () => {
+      cacheInvalidationWorker.stop();
+    });
+  }
+  app.decorate('cacheInvalidationWorker', cacheInvalidationWorker);
 
   // Domain route plugins, versioned.
   const storageDir = app.config.DOCUMENT_STORAGE_DIR ?? join(tmpdir(), 'sarjan-docs');
