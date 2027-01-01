@@ -109,6 +109,8 @@ function makeDocUow() {
         status: 'ACTIVE',
         fitnessStatus: null,
         fitnessUntil: null,
+        safetyInductionAt: null,
+        ppeIssuedAt: null,
         version: 0,
         idempotencyKey: null,
         createdByPrincipalId: null,

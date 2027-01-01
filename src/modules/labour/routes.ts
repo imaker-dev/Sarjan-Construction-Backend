@@ -295,6 +295,19 @@ const EndEngagementBody = Type.Object(
   { additionalProperties: false },
 );
 
+const EngagementComplianceBody = Type.Object(
+  {
+    fitnessStatus: Type.Optional(
+      Type.Union([Type.Literal('FIT'), Type.Literal('UNFIT'), Type.Null()]),
+    ),
+    fitnessUntil: Type.Optional(Type.Union([DateOnly, Type.Null()])),
+    safetyInductionAt: Type.Optional(Type.Union([DateOnly, Type.Null()])),
+    ppeIssuedAt: Type.Optional(Type.Union([DateOnly, Type.Null()])),
+    expectedVersion: Type.Integer({ minimum: 0 }),
+  },
+  { additionalProperties: false },
+);
+
 const IssueCardBody = Type.Object(
   { reason: Type.Optional(Type.String({ maxLength: 255 })) },
   { additionalProperties: false },
@@ -768,6 +781,40 @@ export function labourRoutes(service: LabourService) {
           req.body as CreateEngagementInput & { source: LabourEngagementSource },
         );
         return reply.code(201).send(res);
+      },
+    );
+
+    app.patch(
+      '/labours/:id/engagements/:eid/compliance',
+      {
+        schema: {
+          tags: ['Labour'],
+          description:
+            'Set/clear the site-access compliance markers on an engagement: medical ' +
+            'fitness (fitnessStatus FIT|UNFIT + fitnessUntil), safety induction ' +
+            '(safetyInductionAt) and PPE issuance (ppeIssuedAt). Only the provided ' +
+            'fields change; null clears a marker back to pending. UNFIT clears ' +
+            'fitnessUntil; FIT requires fitnessUntil. Version-checked.',
+          params: EngagementParams,
+          body: EngagementComplianceBody,
+        },
+        ...guarded,
+      },
+      async (req) => {
+        const p = req.params as { id: string; eid: string };
+        return service.patchEngagementCompliance(
+          actorOf(req),
+          companyIdOf(req),
+          p.id,
+          p.eid,
+          req.body as {
+            fitnessStatus?: 'FIT' | 'UNFIT' | null;
+            fitnessUntil?: string | null;
+            safetyInductionAt?: string | null;
+            ppeIssuedAt?: string | null;
+            expectedVersion: number;
+          },
+        );
       },
     );
 

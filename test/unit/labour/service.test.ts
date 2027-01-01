@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { LabourService } from '../../../src/modules/labour/service.js';
 import {
+  LabourConflictError,
   LabourDuplicateEngagementError,
   LabourEntityNotFoundError,
   LabourValidationError,
@@ -119,6 +120,8 @@ function makeEngagement(overrides: Partial<LabourEngagement> = {}): LabourEngage
     status: 'ACTIVE',
     fitnessStatus: 'FIT',
     fitnessUntil: new Date('2027-06-01T00:00:00.000Z'),
+    safetyInductionAt: null,
+    ppeIssuedAt: null,
     version: 0,
     idempotencyKey: 'idem-eng-1',
     createdByPrincipalId: ACTOR_ID,
@@ -757,6 +760,92 @@ describe('LabourService — identity, dedupe and engagement lifecycle', () => {
     });
     expect(result.cardRevoked).toBe(true);
     expect(state.cards?.find((c) => c.id === card.id)?.status).toBe('REVOKED');
+  });
+});
+
+describe('LabourService — engagement compliance markers', () => {
+  it('sets fitness, induction and PPE markers in one versioned update', async () => {
+    const eng = makeEngagement({ fitnessStatus: null, fitnessUntil: null });
+    const updated = await svc({ engagements: [eng] }).patchEngagementCompliance(
+      actor,
+      COMPANY_ID,
+      WORKER_ID,
+      ENG_ID,
+      {
+        fitnessStatus: 'FIT',
+        fitnessUntil: '2027-06-30',
+        safetyInductionAt: '2026-12-02',
+        ppeIssuedAt: '2026-12-02',
+        expectedVersion: 0,
+      },
+    );
+    expect(updated.fitnessStatus).toBe('FIT');
+    expect(updated.fitnessUntil?.toISOString()).toBe('2027-06-30T00:00:00.000Z');
+    expect(updated.safetyInductionAt?.toISOString()).toBe('2026-12-02T00:00:00.000Z');
+    expect(updated.ppeIssuedAt?.toISOString()).toBe('2026-12-02T00:00:00.000Z');
+    expect(updated.version).toBe(1);
+  });
+
+  it('clears a marker back to pending with null', async () => {
+    const eng = makeEngagement({ ppeIssuedAt: new Date('2026-12-02T00:00:00.000Z') });
+    const updated = await svc({ engagements: [eng] }).patchEngagementCompliance(
+      actor,
+      COMPANY_ID,
+      WORKER_ID,
+      ENG_ID,
+      { ppeIssuedAt: null, expectedVersion: 0 },
+    );
+    expect(updated.ppeIssuedAt).toBeNull();
+    expect(updated.fitnessStatus).toBe('FIT');
+  });
+
+  it('UNFIT clears the fitness validity window', async () => {
+    const updated = await svc({ engagements: [makeEngagement()] }).patchEngagementCompliance(
+      actor,
+      COMPANY_ID,
+      WORKER_ID,
+      ENG_ID,
+      { fitnessStatus: 'UNFIT', expectedVersion: 0 },
+    );
+    expect(updated.fitnessStatus).toBe('UNFIT');
+    expect(updated.fitnessUntil).toBeNull();
+  });
+
+  it('FIT requires fitnessUntil', async () => {
+    const eng = makeEngagement({ fitnessStatus: null, fitnessUntil: null });
+    await expect(
+      svc({ engagements: [eng] }).patchEngagementCompliance(actor, COMPANY_ID, WORKER_ID, ENG_ID, {
+        fitnessStatus: 'FIT',
+        expectedVersion: 0,
+      }),
+    ).rejects.toThrow(LabourValidationError);
+  });
+
+  it('rejects an empty compliance body and a stale version', async () => {
+    const eng = makeEngagement();
+    const s = svc({ engagements: [eng] });
+    await expect(
+      s.patchEngagementCompliance(actor, COMPANY_ID, WORKER_ID, ENG_ID, { expectedVersion: 0 }),
+    ).rejects.toThrow(LabourValidationError);
+    await expect(
+      s.patchEngagementCompliance(actor, COMPANY_ID, WORKER_ID, ENG_ID, {
+        ppeIssuedAt: '2026-12-02',
+        expectedVersion: 9,
+      }),
+    ).rejects.toThrow(LabourConflictError);
+  });
+
+  it('hides engagements belonging to another employee', async () => {
+    const eng = makeEngagement({ employeeId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' });
+    await expect(
+      svc({ engagements: [eng] }).patchEngagementCompliance(
+        actor,
+        COMPANY_ID,
+        WORKER_ID,
+        eng.id,
+        { ppeIssuedAt: '2026-12-02', expectedVersion: 0 },
+      ),
+    ).rejects.toThrow(LabourEntityNotFoundError);
   });
 });
 
