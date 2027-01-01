@@ -115,7 +115,12 @@ export interface SiteRepository {
   findById(companyId: string, id: string): Promise<Site | null>;
   list(
     companyId: string,
-    filter?: { status?: OrgNodeStatus; projectId?: string; scopeFilter?: OrgScopeFilter },
+    filter?: {
+      status?: OrgNodeStatus;
+      projectId?: string;
+      includeArchived?: boolean;
+      scopeFilter?: OrgScopeFilter;
+    },
   ): Promise<Site[]>;
   create(
     companyId: string,
@@ -390,7 +395,11 @@ export function makeOrgRepos(tx: Tx): OrgRepos {
         return tx.site.findMany({
           where: {
             companyId,
-            status: filter?.status ?? { not: 'ARCHIVED' },
+            ...(filter?.status !== undefined
+              ? { status: filter.status }
+              : filter?.includeArchived
+                ? {}
+                : { status: { not: 'ARCHIVED' } }),
             ...(filter?.projectId ? { projectId: filter.projectId } : {}),
             ...(scopeOr !== null ? { OR: scopeOr } : {}),
           },

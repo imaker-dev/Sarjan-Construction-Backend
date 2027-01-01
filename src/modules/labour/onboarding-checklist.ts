@@ -41,10 +41,13 @@ export function evaluateLabourOnboarding(params: {
       category: 'DOCUMENT',
     });
   }
+  const normalizedFitness = params.fitnessStatus?.trim().toUpperCase() ?? '';
+  const hasValidFitness =
+    normalizedFitness.length > 0 && normalizedFitness !== 'UNFIT';
   if (
     !params.documentTypes.has('FITNESS_CERTIFICATE') &&
     !params.documentTypes.has('BANK_DETAILS') &&
-    (!params.fitnessStatus || params.fitnessStatus.trim().length === 0)
+    !hasValidFitness
   ) {
     missing.push({
       key: 'FITNESS_OR_BANK',
@@ -59,22 +62,32 @@ export function evaluateLabourOnboarding(params: {
   };
 }
 
-export function evaluateContractorOnboarding(contractor: {
-  contactPhone?: string | null;
-  contactEmail?: string | null;
-  address?: string | null;
-  gstNumber?: string | null;
-  panNumber?: string | null;
-  workOrderRef?: string | null;
-  labourLicenceNo?: string | null;
-  labourLicenceValidUntil?: Date | null;
-  wcPolicyNo?: string | null;
-  wcPolicyValidUntil?: Date | null;
-  bankAccountName?: string | null;
-  bankAccountNo?: string | null;
-  bankIfscCode?: string | null;
-}): OnboardingStatus {
+export function evaluateContractorOnboarding(
+  contractor: {
+    contactPhone?: string | null;
+    contactEmail?: string | null;
+    address?: string | null;
+    gstNumber?: string | null;
+    panNumber?: string | null;
+    workOrderRef?: string | null;
+    labourLicenceNo?: string | null;
+    labourLicenceValidUntil?: Date | null;
+    wcPolicyNo?: string | null;
+    wcPolicyValidUntil?: Date | null;
+    bankAccountName?: string | null;
+    bankAccountNo?: string | null;
+    bankIfscCode?: string | null;
+  },
+  now: Date = new Date(),
+): OnboardingStatus {
   const missing: OnboardingMissingItem[] = [];
+  const todayUtcMs = Date.UTC(
+    now.getUTCFullYear(),
+    now.getUTCMonth(),
+    now.getUTCDate(),
+  );
+  const isExpired = (d: Date | null | undefined): boolean =>
+    d == null || d.getTime() < todayUtcMs;
 
   if (!contractor.contactPhone?.trim()) {
     missing.push({ key: 'CONTACT_PHONE', label: 'Contact Phone', category: 'PROFILE' });
@@ -94,14 +107,20 @@ export function evaluateContractorOnboarding(contractor: {
   if (!contractor.workOrderRef?.trim()) {
     missing.push({ key: 'WORK_ORDER_REF', label: 'Work Order Reference', category: 'CONTRACT' });
   }
-  if (!contractor.labourLicenceNo?.trim() || contractor.labourLicenceValidUntil == null) {
+  if (
+    !contractor.labourLicenceNo?.trim() ||
+    isExpired(contractor.labourLicenceValidUntil)
+  ) {
     missing.push({
       key: 'LABOUR_LICENCE',
       label: 'Labour Licence & Validity',
       category: 'COMPLIANCE',
     });
   }
-  if (!contractor.wcPolicyNo?.trim() || contractor.wcPolicyValidUntil == null) {
+  if (
+    !contractor.wcPolicyNo?.trim() ||
+    isExpired(contractor.wcPolicyValidUntil)
+  ) {
     missing.push({
       key: 'WC_POLICY',
       label: 'WC Insurance Policy & Validity',

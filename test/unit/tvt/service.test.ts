@@ -693,12 +693,10 @@ describe('startSession', () => {
     expect(out.startedAt).not.toBeNull();
   });
 
-  it('allows early manual start of an AUTOMATIC session', async () => {
+  it('rejects manual start of an AUTOMATIC session', async () => {
     const svc = makeService(db);
-    const s = seedSession(db); // AUTOMATIC, scheduledStartAt in the future
-    const out = await svc.startSession(actor, COMPANY, s.id);
-    expect(out.status).toBe('OPEN');
-    expect(out.startedByPrincipalId).toBe(ACTOR);
+    const s = seedSession(db); // AUTOMATIC, starts automatically at scheduled time
+    await expect(svc.startSession(actor, COMPANY, s.id)).rejects.toBeInstanceOf(TvtValidationError);
   });
 
   it('rejects manual start after the scheduled end', async () => {

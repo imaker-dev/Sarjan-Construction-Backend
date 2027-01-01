@@ -411,7 +411,11 @@ export function safetyRecordRoutes(service: SafetyRecordService) {
             'range)/status/department/contractor/assignee; keyset cursor pagination.',
           querystring: RecordListQuery,
         },
-        ...perm('SAFETY_RECORD_READ', companyScope),
+        preHandler: [
+          app.authenticate,
+          app.tenantCompanyGuard,
+          app.requireAnyScopePermission('SAFETY_RECORD_READ', companyIdOf),
+        ],
       },
       async (req) => {
         const q = req.query as Record<string, unknown>;

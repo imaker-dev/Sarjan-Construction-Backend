@@ -15,6 +15,7 @@ import {
 import pg from 'pg';
 import {
   reconcileDefaultLeaveTypes,
+  reconcileDefaultSafetyRecordTypes,
   reconcileHoAdminRoles,
   reconcileOwnerPermissions,
   reconcileSafetyRecordDepartmentOps,
@@ -41,13 +42,14 @@ prisma
       const a = await reconcileOwnerPermissions(tx);
       const b = await reconcileHoAdminRoles(tx);
       const c = await reconcileDefaultLeaveTypes(tx);
+      const c2 = await reconcileDefaultSafetyRecordTypes(tx);
       const d = await reconcileSafetyRecordDepartmentOps(tx);
       const e = await reconcileMachineryDepartmentOps(tx);
       // Requester rollout: operation backfill must precede the placement
       // grant backfill; the role/permission template arrives via b.
       const f = await reconcileRequesterDepartmentOps(tx);
       const g = await reconcileRequesterPlacements(tx);
-      return a + b + c + d + e + f + g;
+      return a + b + c + c2 + d + e + f + g;
     },
     { timeout: 60_000, maxWait: 10_000 },
   )

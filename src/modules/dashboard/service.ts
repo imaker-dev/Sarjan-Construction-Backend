@@ -491,6 +491,7 @@ export class DashboardService {
     const accessibleSites = await this.prisma.site.findMany({
       where: {
         companyId,
+        status: { not: 'ARCHIVED' },
         ...(companyWide
           ? {}
           : {

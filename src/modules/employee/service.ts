@@ -213,6 +213,7 @@ export interface DepartmentMemberItem {
   isPrimary: boolean;
   startedAt: Date;
   endedAt: Date | null;
+  version: number;
   department: {
     id: string;
     code: string;
@@ -453,6 +454,7 @@ const memberItem = (m: DepartmentMembershipDetail): DepartmentMemberItem => ({
   isPrimary: m.isPrimary,
   startedAt: m.startedAt,
   endedAt: m.endedAt,
+  version: (m as { version?: number }).version ?? 0,
   department:
     m.department === null || m.department === undefined
       ? null

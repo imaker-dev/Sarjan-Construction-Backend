@@ -236,12 +236,14 @@ export class MachineHealthService {
         'MACHINERY_CATEGORY_CONFIGURE',
         companyId,
       );
+      if (scopes === null) {
+        throw new ForbiddenError('ACCESS_DENIED', 'Insufficient permission for this scope');
+      }
+      if (scopes.companyWide) return;
       if (
-        scopes === null ||
-        (!scopes.companyWide &&
-          scopes.headOfficeIds.length === 0 &&
-          scopes.projectIds.length === 0 &&
-          scopes.siteIds.length === 0)
+        scopes.headOfficeIds.length === 0 &&
+        scopes.projectIds.length === 0 &&
+        scopes.siteIds.length === 0
       ) {
         throw new ForbiddenError('ACCESS_DENIED', 'Insufficient permission for this scope');
       }
@@ -251,6 +253,7 @@ export class MachineHealthService {
         'MACHINERY_CATEGORY_CONFIGURE',
         COMPANY_TARGET(companyId),
       );
+      return;
     }
     const deptIds = await this.machineryDepartmentIds(companyId);
     const effective = await this.batchEvaluator(actor, companyId, operationKey, deptIds);

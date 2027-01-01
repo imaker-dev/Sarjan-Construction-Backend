@@ -2632,6 +2632,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
             documentId,
             exp,
             sig,
+            resource: 'COMPANY_LOGO',
           }),
       },
     ),

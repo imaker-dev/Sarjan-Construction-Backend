@@ -582,31 +582,11 @@ export class MonthlyAttendanceReportService {
   ) { }
 
   private async hasCompanyWideRead(principalId: string, companyId: string): Promise<boolean> {
-    if (
-      await this.authorizer.hasPermission(principalId, ATTENDANCE_READ, {
-        companyId,
-        scopeType: 'COMPANY',
-        scopeId: companyId,
-      })
-    ) {
-      return true;
-    }
-    const hos = await this.prisma.headOffice.findMany({
-      where: { companyId, status: 'ACTIVE' },
-      select: { id: true },
+    return this.authorizer.hasPermission(principalId, ATTENDANCE_READ, {
+      companyId,
+      scopeType: 'COMPANY',
+      scopeId: companyId,
     });
-    for (const ho of hos) {
-      if (
-        await this.authorizer.hasPermission(principalId, ATTENDANCE_READ, {
-          companyId,
-          scopeType: 'HEAD_OFFICE',
-          scopeId: ho.id,
-        })
-      ) {
-        return true;
-      }
-    }
-    return false;
   }
 
   private async loadMonthPayload(
@@ -641,9 +621,10 @@ export class MonthlyAttendanceReportService {
       ...(filter.onlyEmployeeId ? { id: filter.onlyEmployeeId } : {}),
       ...(filter.workerClass === 'LABOUR'
         ? { labourProfile: { isNot: null } }
-        : filter.workerClass === 'EMPLOYEE'
-          ? { labourProfile: { is: null } }
-          : {}),
+        : {
+            labourProfile: { is: null },
+            labourEngagements: { none: { companyId } },
+          }),
       ...(filter.departmentId || filter.siteId || filter.projectId
         ? { memberships: { some: membershipFilter } }
         : {}),

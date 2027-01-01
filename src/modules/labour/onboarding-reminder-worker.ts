@@ -71,7 +71,7 @@ export async function processDailyOnboardingDigest(
           department: {
             companyId: site.companyId,
             status: 'ACTIVE',
-            category: 'SITE_ENGINEERING',
+            category: { in: ['SITE_ENGINEERING', 'SAFETY'] },
             siteId: site.id,
           },
           employee: { principalId: { not: null }, status: 'ACTIVE' },

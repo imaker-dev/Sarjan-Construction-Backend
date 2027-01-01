@@ -144,17 +144,10 @@ export class LeaveService {
   }
 
   private async isSupervisorOrManager(actorId: string, companyId: string): Promise<boolean> {
-    try {
-      await this.assertAnyScope(actorId, LEAVE_MANAGE, companyId);
-      return true;
-    } catch {
-      try {
-        await this.assertAnyScope(actorId, LEAVE_APPROVE, companyId);
-        return true;
-      } catch {
-        return false;
-      }
-    }
+    const companyScope = companyTarget(companyId);
+    const canManage = await this.authorizer.hasPermission(actorId, LEAVE_MANAGE, companyScope);
+    if (canManage) return true;
+    return this.authorizer.hasPermission(actorId, LEAVE_APPROVE, companyScope);
   }
 
   private async assertSupervisorOrManager(actorId: string, companyId: string): Promise<void> {

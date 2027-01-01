@@ -7,6 +7,7 @@ import {
   TENANT_ROLE_TEMPLATES,
 } from '../setup/role-templates.js';
 import { DEFAULT_LEAVE_TYPES } from '../setup/leave-defaults.js';
+import { DEFAULT_SAFETY_RECORD_TYPES } from '../setup/safety-record-defaults.js';
 import {
   OrgEntityNotFoundError,
   OrgValidationError,
@@ -186,6 +187,11 @@ export class PlatformService {
       // Default leave type definitions (CL, SL, EL, LOP) for the new tenant.
       if (repos.leaveTypeDefs !== undefined) {
         await repos.leaveTypeDefs.createMany(company.id, DEFAULT_LEAVE_TYPES);
+      }
+
+      // Default daily safety record types (ACTIVE, revision 1) for the new tenant.
+      if (repos.safetyRecordTypes !== undefined) {
+        await repos.safetyRecordTypes.seedDefaults(company.id, DEFAULT_SAFETY_RECORD_TYPES);
       }
 
       // Pending admin: suspended until claim completes; placeholder hash is a

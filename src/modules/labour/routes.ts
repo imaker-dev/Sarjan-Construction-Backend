@@ -379,23 +379,39 @@ export function labourRoutes(service: LabourService) {
       if (!req.isMultipart()) {
         throw new LabourValidationError('file', 'multipart/form-data required for document upload');
       }
-      const part = await req.file();
-      if (!part) {
+      let fileBuffer: Buffer | null = null;
+      let fileName = '';
+      let declaredContentType: string | undefined;
+      const fields: Record<string, string> = {};
+      for await (const part of req.parts()) {
+        if (part.type === 'file') {
+          if (fileBuffer === null) {
+            fileBuffer = await part.toBuffer();
+            fileName = part.filename;
+            declaredContentType = part.mimetype;
+          } else {
+            // Drain extra file parts so the stream finishes cleanly.
+            await part.toBuffer();
+          }
+        } else {
+          fields[part.fieldname] =
+            typeof part.value === 'string' ? part.value : String(part.value ?? '');
+        }
+      }
+      if (fileBuffer === null) {
         throw new LabourValidationError('file', 'file is required');
       }
-      const buffer = await part.toBuffer();
-      const fields = part.fields as Record<string, { value?: string } | undefined>;
-      const documentType = fields.documentType?.value?.trim() ?? '';
+      const documentType = (fields.documentType ?? '').trim();
       if (documentType.length === 0) {
         throw new LabourValidationError('documentType', 'documentType is required');
       }
-      const title = fields.title?.value;
-      const documentNumber = fields.documentNumber?.value;
-      const expiryDate = fields.expiryDate?.value;
+      const title = fields.title;
+      const documentNumber = fields.documentNumber;
+      const expiryDate = fields.expiryDate;
       return {
-        body: buffer,
-        fileName: part.filename,
-        declaredContentType: part.mimetype,
+        body: fileBuffer,
+        fileName,
+        ...(declaredContentType !== undefined ? { declaredContentType } : {}),
         documentType,
         ...(title !== undefined ? { title } : {}),
         ...(documentNumber !== undefined ? { documentNumber } : {}),
@@ -516,6 +532,7 @@ export function labourRoutes(service: LabourService) {
                 documentId: q.doc ?? '',
                 exp: Number(q.exp ?? ''),
                 sig: q.sig,
+                resource: 'CONTRACTOR_DOCUMENT',
               })
             : await service.getContractorDocumentStream(actorOf(req), companyIdOf(req), id, docId);
         return reply
@@ -670,6 +687,7 @@ export function labourRoutes(service: LabourService) {
                 documentId: q.doc ?? '',
                 exp: Number(q.exp ?? ''),
                 sig: q.sig,
+                resource: 'LABOUR_PHOTO',
               })
             : await service.getLabourPhoto(actorOf(req), companyIdOf(req), id);
         return reply
@@ -723,6 +741,7 @@ export function labourRoutes(service: LabourService) {
                 documentId: q.doc ?? '',
                 exp: Number(q.exp ?? ''),
                 sig: q.sig,
+                resource: 'LABOUR_DOCUMENT',
               })
             : await service.getLabourDocumentStream(actorOf(req), companyIdOf(req), id, docId);
         return reply

@@ -8,10 +8,12 @@ import type {
 } from './types.js';
 
 export function resolveDefaultMailConfig(): MailConfig {
+  const smtpPort = process.env.SMTP_PORT ? Number(process.env.SMTP_PORT) : 465;
   return {
     smtpHost: process.env.SMTP_HOST ?? 'imaker.in',
-    smtpPort: process.env.SMTP_PORT ? Number(process.env.SMTP_PORT) : 465,
-    smtpSecure: process.env.SMTP_SECURE !== undefined ? process.env.SMTP_SECURE === 'true' : true,
+    smtpPort,
+    smtpSecure:
+      process.env.SMTP_SECURE !== undefined ? process.env.SMTP_SECURE === 'true' : smtpPort === 465,
     smtpUser: process.env.SMTP_USER ?? 'info@imaker.in',
     smtpPass: process.env.SMTP_PASS ?? process.env.SMTP_PASSWORD ?? '',
     fromName: process.env.MAIL_FROM_NAME ?? 'Sarjan Construction ERP',
@@ -53,10 +55,9 @@ export class MailService {
 
   private initTransporter(): void {
     // When the domain is behind Cloudflare proxy, direct mail traffic routes to the mail server IP
-    const host =
-      this.config.smtpHost === 'imaker.in' || this.config.smtpHost === 'mail.imaker.in'
-        ? '103.180.163.66'
-        : this.config.smtpHost;
+    const isImakerMail =
+      this.config.smtpHost === 'imaker.in' || this.config.smtpHost === 'mail.imaker.in';
+    const host = isImakerMail ? '103.180.163.66' : this.config.smtpHost;
 
     const rejectUnauthorized =
       process.env.SMTP_TLS_REJECT_UNAUTHORIZED === 'false' ? false : true;
@@ -74,7 +75,7 @@ export class MailService {
       },
       tls: {
         rejectUnauthorized,
-        servername: 'imaker.in',
+        ...(isImakerMail ? { servername: 'imaker.in' } : {}),
       },
     });
   }

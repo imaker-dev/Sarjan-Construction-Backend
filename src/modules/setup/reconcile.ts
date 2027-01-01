@@ -9,6 +9,7 @@ import {
   TENANT_ROLE_TEMPLATES,
 } from './role-templates.js';
 import { DEFAULT_LEAVE_TYPES } from './leave-defaults.js';
+import { DEFAULT_SAFETY_RECORD_TYPES } from './safety-record-defaults.js';
 
 /**
  * Additive owner-permission reconcile: grants only the employee keys to
@@ -340,6 +341,100 @@ export async function reconcileDefaultLeaveTypes(tx: LeaveReconcileTx): Promise<
       skipDuplicates: true,
     });
     added += res.count;
+  }
+  return added;
+}
+
+export interface SafetyRecordTypeReconcileTx {
+  company: {
+    findMany(args: { where: { isPlatform: boolean } }): Promise<{ id: string }[]>;
+  };
+  safetyRecordType: {
+    findMany(args: {
+      where: { companyId: string };
+      select: { key: true };
+    }): Promise<{ key: string }[]>;
+    create(args: {
+      data: {
+        companyId: string;
+        key: string;
+        name: string;
+        description: string;
+        descriptor: unknown;
+        requireSafetyVerification: boolean;
+        status: 'ACTIVE';
+        latestRevision: number;
+        currentVersionId: null;
+      };
+    }): Promise<{ id: string }>;
+    update(args: {
+      where: { id: string };
+      data: { currentVersionId: string };
+    }): Promise<{ id: string }>;
+  };
+  safetyRecordTypeVersion: {
+    create(args: {
+      data: {
+        companyId: string;
+        recordTypeId: string;
+        revision: number;
+        descriptor: unknown;
+        requireSafetyVerification: boolean;
+        publishedByPrincipalId: null;
+      };
+    }): Promise<{ id: string }>;
+  };
+}
+
+/**
+ * Idempotently provisions DEFAULT_SAFETY_RECORD_TYPES as ACTIVE (revision 1)
+ * for existing customer companies that are missing them. Existing keys are
+ * left untouched so customized or retired types are never overwritten.
+ * Creates each type with `currentVersionId: null` first, then inserts its
+ * revision 1 snapshot and links it, satisfying the triple composite FK.
+ */
+export async function reconcileDefaultSafetyRecordTypes(
+  tx: SafetyRecordTypeReconcileTx,
+): Promise<number> {
+  const companies = await tx.company.findMany({ where: { isPlatform: false } });
+  let added = 0;
+  for (const { id: companyId } of companies) {
+    const existing = await tx.safetyRecordType.findMany({
+      where: { companyId },
+      select: { key: true },
+    });
+    const usedKeys = new Set(existing.map((e) => e.key));
+    const missing = DEFAULT_SAFETY_RECORD_TYPES.filter((t) => !usedKeys.has(t.key));
+    for (const item of missing) {
+      const created = await tx.safetyRecordType.create({
+        data: {
+          companyId,
+          key: item.key,
+          name: item.name,
+          description: item.description,
+          descriptor: item.descriptor,
+          requireSafetyVerification: item.requireSafetyVerification,
+          status: 'ACTIVE',
+          latestRevision: 1,
+          currentVersionId: null,
+        },
+      });
+      const versionRow = await tx.safetyRecordTypeVersion.create({
+        data: {
+          companyId,
+          recordTypeId: created.id,
+          revision: 1,
+          descriptor: item.descriptor,
+          requireSafetyVerification: item.requireSafetyVerification,
+          publishedByPrincipalId: null,
+        },
+      });
+      await tx.safetyRecordType.update({
+        where: { id: created.id },
+        data: { currentVersionId: versionRow.id },
+      });
+      added += 1;
+    }
   }
   return added;
 }

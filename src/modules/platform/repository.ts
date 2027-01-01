@@ -2,6 +2,7 @@ import { Prisma, type Company, type PrismaClient } from '@prisma/client';
 import { signalRawWrite } from '../cache/prisma-extension.js';
 import { GLOBAL_SCOPE } from '../cache/service.js';
 import type { DefaultLeaveTypeTemplate } from '../setup/leave-defaults.js';
+import type { DefaultSafetyRecordTypeTemplate } from '../setup/safety-record-defaults.js';
 import { AppError, ConflictError } from '../../common/errors/app-error.js';
 import type { AuditRepository } from '../organization/repository.js';
 import type { AuditRecord } from '../organization/types.js';
@@ -104,6 +105,12 @@ export interface PlatformRepos {
   audit: AuditRepository;
   leaveTypeDefs?: {
     createMany(companyId: string, items: readonly DefaultLeaveTypeTemplate[]): Promise<void>;
+  };
+  safetyRecordTypes?: {
+    seedDefaults(
+      companyId: string,
+      items: readonly DefaultSafetyRecordTypeTemplate[],
+    ): Promise<void>;
   };
 }
 
@@ -343,6 +350,45 @@ export function makePlatformRepos(tx: Tx): PlatformRepos {
           })),
           skipDuplicates: true,
         });
+      },
+    },
+    safetyRecordTypes: {
+      seedDefaults: async (companyId, items) => {
+        const existing = await tx.safetyRecordType.findMany({
+          where: { companyId },
+          select: { key: true },
+        });
+        const usedKeys = new Set(existing.map((e) => e.key));
+        for (const item of items) {
+          if (usedKeys.has(item.key)) continue;
+          const created = await tx.safetyRecordType.create({
+            data: {
+              companyId,
+              key: item.key,
+              name: item.name,
+              description: item.description,
+              descriptor: item.descriptor as never,
+              requireSafetyVerification: item.requireSafetyVerification,
+              status: 'ACTIVE',
+              latestRevision: 1,
+              currentVersionId: null,
+            },
+          });
+          const versionRow = await tx.safetyRecordTypeVersion.create({
+            data: {
+              companyId,
+              recordTypeId: created.id,
+              revision: 1,
+              descriptor: item.descriptor as never,
+              requireSafetyVerification: item.requireSafetyVerification,
+              publishedByPrincipalId: null,
+            },
+          });
+          await tx.safetyRecordType.update({
+            where: { id: created.id },
+            data: { currentVersionId: versionRow.id },
+          });
+        }
       },
     },
   };

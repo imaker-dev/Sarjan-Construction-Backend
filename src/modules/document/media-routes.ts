@@ -193,6 +193,7 @@ export function mediaRoutes(deps: MediaRoutesDeps) {
               documentId: q.doc,
               exp: Number(q.exp),
               sig: q.sig,
+              resource: 'MEDIA',
             });
           if (!valid) {
             throw new ForbiddenError('INVALID_SIGNATURE', 'Invalid or expired media URL');

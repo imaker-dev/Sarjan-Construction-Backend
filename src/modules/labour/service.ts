@@ -521,6 +521,32 @@ export class LabourService {
 
   // ------------------------------------------------------------- contractors
 
+  private async assertContractorInBoundary(
+    repos: LabourRepos,
+    actor: ActorContext,
+    companyId: string,
+    contractor: { siteIds?: readonly string[] | null },
+    access: ActorAccess,
+  ): Promise<void> {
+    if (access.isOwner) return;
+    const siteIds = Array.isArray(contractor.siteIds) ? contractor.siteIds : [];
+    // Company-wide contractors (no siteIds restriction) are visible to any
+    // caller holding the required contractor permission.
+    if (siteIds.length === 0) return;
+    const boundary = await this.getActorBoundary(repos, actor, companyId, access);
+    if (boundary.unrestricted) return;
+    if (siteIds.some((sid) => boundary.siteIds.includes(sid))) return;
+    if (boundary.projectIds.length > 0 && repos.sites.findByIds !== undefined) {
+      const siteMap = await repos.sites.findByIds(companyId, siteIds);
+      for (const s of siteMap.values()) {
+        if (boundary.projectIds.includes((s as { projectId?: string }).projectId ?? '')) {
+          return;
+        }
+      }
+    }
+    throw new ForbiddenError('ACCESS_DENIED', 'Insufficient permission for this contractor scope');
+  }
+
   private async canViewContractorSensitive(
     repos: LabourRepos,
     actor: ActorContext,
@@ -845,7 +871,15 @@ export class LabourService {
       );
       const pageNum = filter.page !== undefined && filter.page >= 1 ? filter.page : 1;
       const page = await repos.contractors.list(companyId, filter);
-      const contractorIds = page.items.map((c) => c.id);
+      const boundary = await this.getActorBoundary(repos, actor, companyId, access);
+      const scopedItems = boundary.unrestricted
+        ? page.items
+        : page.items.filter((c) => {
+            const cSiteIds = Array.isArray(c.siteIds) ? c.siteIds : [];
+            if (cSiteIds.length === 0) return true;
+            return cSiteIds.some((sid) => boundary.siteIds.includes(sid));
+          });
+      const contractorIds = scopedItems.map((c) => c.id);
       const activeEngagements =
         contractorIds.length > 0 && repos.engagements.findActiveByContractors !== undefined
           ? await repos.engagements.findActiveByContractors(companyId, contractorIds)
@@ -878,7 +912,7 @@ export class LabourService {
           entry.present.add(eng.employeeId);
         }
       }
-      const projected = page.items.map((c) => {
+      const projected = scopedItems.map((c) => {
         const onboarding = evaluateContractorOnboarding(c);
         const counts = contractorWorkers.get(c.id);
         const activeWorkersCount = counts ? counts.active.size : 0;
@@ -942,6 +976,7 @@ export class LabourService {
       await this.requireContractorReadAccess(repos, actor, companyId, access);
       const contractor = await repos.contractors.findById(companyId, id);
       if (contractor === null) throw new LabourEntityNotFoundError('Contractor');
+      await this.assertContractorInBoundary(repos, actor, companyId, contractor, access);
       const includeSensitive = await this.canViewContractorSensitive(
         repos,
         actor,
@@ -994,6 +1029,7 @@ export class LabourService {
       ]);
       const contractor = await repos.contractors.findById(companyId, contractorId);
       if (contractor === null) throw new LabourEntityNotFoundError('Contractor');
+      await this.assertContractorInBoundary(repos, actor, companyId, contractor, access);
       const onboarding = evaluateContractorOnboarding(contractor);
       if (onboarding.onboardingPendingCount === 0) {
         return {
@@ -1002,6 +1038,9 @@ export class LabourService {
           onboardingPendingCount: 0,
           onboardingMissing: [],
         };
+      }
+      if (input.siteId !== undefined) {
+        await this.assertSiteInBoundary(repos, actor, companyId, input.siteId, access);
       }
       const targetSiteIds =
         input.siteId !== undefined
@@ -1313,9 +1352,13 @@ export class LabourService {
       // ------------------------------------------------------------- card
       let card = await repos.cards.findActiveForEmployee(companyId, employeeId);
       if (card === null) {
-        const cardSerialNo = repos.sequences
-          ? await repos.sequences.resolveCode(companyId, 'LABOUR')
-          : formatLabourId(await repos.cardCounter.allocate(companyId));
+        // Reuse the newly allocated employeeCode so worker ID and card serial
+        // match and we never burn two LABOUR sequence numbers on registration.
+        const cardSerialNo = !reusedEmployee
+          ? employeeCode
+          : repos.sequences
+            ? await repos.sequences.resolveCode(companyId, 'LABOUR')
+            : formatLabourId(await repos.cardCounter.allocate(companyId));
         card = await repos.cards.create({
           companyId,
           employeeId,
@@ -1839,7 +1882,16 @@ export class LabourService {
           metadata: { restrictedFieldsChanged: hasRestricted },
         }),
       );
-      return repos.employees.findById(companyId, employeeId);
+      const fresh = await repos.employees.findById(companyId, employeeId);
+      if (!fresh) return null;
+      const canSeeSensitive = access.isOwner || access.ops.has(OP_LABOUR_SENSITIVE_VIEW);
+      if (!canSeeSensitive) {
+        const redacted = { ...fresh };
+        delete (redacted as { emergencyContactName?: unknown }).emergencyContactName;
+        delete (redacted as { emergencyContactPhone?: unknown }).emergencyContactPhone;
+        return redacted;
+      }
+      return fresh;
     });
   }
 
@@ -2616,6 +2668,7 @@ export class LabourService {
       ]);
       const contractor = await repos.contractors.findById(companyId, contractorId);
       if (contractor === null) throw new LabourEntityNotFoundError('Contractor');
+      await this.assertContractorInBoundary(repos, actor, companyId, contractor, access);
       const siteIds = Array.isArray(contractor.siteIds) ? contractor.siteIds : [];
       return { siteId: siteIds[0] };
     });
@@ -2688,6 +2741,7 @@ export class LabourService {
       ]);
       const contractor = await repos.contractors.findById(companyId, contractorId);
       if (contractor === null) throw new LabourEntityNotFoundError('Contractor');
+      await this.assertContractorInBoundary(repos, actor, companyId, contractor, access);
       const rows = repos.contractors.listDocuments
         ? await repos.contractors.listDocuments(companyId, contractorId)
         : [];
@@ -2712,6 +2766,9 @@ export class LabourService {
         ...DIRECTORY_OPS,
         OP_LABOUR_CONTRACTOR_MANAGE,
       ]);
+      const contractor = await repos.contractors.findById(companyId, contractorId);
+      if (contractor === null) throw new LabourEntityNotFoundError('Contractor');
+      await this.assertContractorInBoundary(repos, actor, companyId, contractor, access);
       return repos.contractors.findDocumentById
         ? repos.contractors.findDocumentById(companyId, contractorId, docRowId)
         : null;
@@ -2746,11 +2803,20 @@ export class LabourService {
       this.requireOperation(access, OP_LABOUR_CARD_ISSUE);
       const employee = await repos.employees.findById(companyId, employeeId);
       if (employee === null) throw new LabourEntityNotFoundError('Employee');
+      if (employee.status !== 'ACTIVE') {
+        throw new LabourValidationError('employeeId', 'cannot issue a card to an inactive worker');
+      }
       const currentEngagement = await repos.engagements.findCurrentForEmployee(
         companyId,
         employeeId,
       );
       if (currentEngagement === null) throw new LabourEntityNotFoundError('LabourEngagement');
+      if (currentEngagement.status !== 'ACTIVE') {
+        throw new LabourValidationError(
+          'engagement',
+          'cannot issue a card when the worker has no active engagement',
+        );
+      }
       await this.assertRecordScope(repos, actor, companyId, currentEngagement, access);
 
       const current = await repos.cards.findActiveForEmployee(companyId, employeeId);

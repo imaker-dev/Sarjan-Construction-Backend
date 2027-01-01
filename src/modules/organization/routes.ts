@@ -136,7 +136,7 @@ const UpdateHeadOffice = Type.Object({
   expectedVersion: Type.Optional(Type.Integer()),
 });
 const StatusBody = Type.Object({
-  to: Type.Union([Type.Literal('ACTIVE'), Type.Literal('SUSPENDED'), Type.Literal('ARCHIVED')]),
+  to: Type.Union([Type.Literal('ACTIVE'), Type.Literal('INACTIVE'), Type.Literal('ARCHIVED')]),
   expectedVersion: Type.Optional(Type.Integer()),
 });
 const UpdateCompany = Type.Object({
@@ -430,6 +430,13 @@ const ListQuery = Type.Object({
   paginated: Type.Optional(Type.Boolean()),
   q: Type.Optional(Type.String({ maxLength: 100 })),
 });
+
+const SiteListQuery = Type.Intersect([
+  ListQuery,
+  Type.Object({
+    includeArchived: Type.Optional(Type.Boolean()),
+  }),
+]);
 
 /** Company scope comes from the header + permission check, never the body. */
 function companyIdOf(request: FastifyRequest): string {
@@ -998,7 +1005,7 @@ export function organizationRoutes(
     app.get(
       '/org/sites',
       {
-        schema: { querystring: ListQuery },
+        schema: { querystring: SiteListQuery },
         ...scopedOrAnyScope(
           app,
           'ORG_SITE_READ',
@@ -1012,7 +1019,11 @@ export function organizationRoutes(
         ),
       },
       async (req) => {
-        const q = req.query as { status?: never; projectId?: string } & OffsetQuery;
+        const q = req.query as {
+          status?: never;
+          projectId?: string;
+          includeArchived?: boolean;
+        } & OffsetQuery;
         const rows = await service.listSites(actorOf(req), companyIdOf(req), q);
         return paginateArray(
           rows,

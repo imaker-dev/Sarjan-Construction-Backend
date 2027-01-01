@@ -110,8 +110,16 @@ export class EmployeeAccessService {
         claimCode,
         ...(claimUrl !== null ? { claimUrl } : {}),
       });
-      return res.success ? 'EMAIL_SENT' : 'EMAIL_FAILED';
-    } catch {
+      if (!res.success) {
+        console.error('[employee-invite] email delivery failed:', res.error ?? 'unknown error');
+        return 'EMAIL_FAILED';
+      }
+      return 'EMAIL_SENT';
+    } catch (err) {
+      console.error(
+        '[employee-invite] email delivery threw:',
+        err instanceof Error ? err.message : String(err),
+      );
       return 'EMAIL_FAILED';
     }
   }
@@ -676,9 +684,17 @@ export class EmployeeAccessService {
           'employee must be ACTIVE with a linked account',
         );
       }
-      // Self-grant denial: an administrator may not appoint themselves to a
-      // project leadership post — separation of duties.
-      if (isProjectLeadership && emp.principalId === actor.actorId) {
+      // Self-grant denial: an administrator may not grant roles to themselves
+      // (prevents privilege escalation across ownership, admin, finance, and
+      // project leadership roles).
+      const isSelfGrantBlocked =
+        isProjectLeadership ||
+        tpl.key === 'COMPANY_OWNER' ||
+        tpl.key === 'HO_ADMIN' ||
+        tpl.key === 'FINANCE_MANAGER' ||
+        tpl.key === 'FINANCE_STAFF' ||
+        tpl.key === 'SAFETY_HEAD';
+      if (isSelfGrantBlocked && emp.principalId === actor.actorId) {
         throw new AccessDeniedError();
       }
       const principal = await tx.principal.findUnique({ where: { id: emp.principalId } });
@@ -865,7 +881,10 @@ export class EmployeeAccessService {
         include: { role: { select: { key: true } } },
       });
       if (!existing) throw new OrgEntityNotFoundError('ROLE_ASSIGNMENT');
-      if (existing.role.key === 'COMPANY_OWNER') {
+      if (existing.role?.key === 'COMPANY_OWNER') {
+        if (typeof (tx as { $executeRaw?: unknown }).$executeRaw === 'function') {
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`owner-revoke:${companyId}`}))`;
+        }
         const activeOwners = await tx.roleAssignment.count({
           where: { companyId, revokedAt: null, role: { key: 'COMPANY_OWNER' } },
         });

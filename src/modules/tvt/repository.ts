@@ -206,28 +206,6 @@ function buildRepos(tx: Tx): TvtRepos {
           select: { employeeId: true },
         });
         for (const r of engaged) ids.add(r.employeeId);
-        // Staff via membership of site-scoped departments — included for the
-        // whole-site audience or when departments are explicitly selected.
-        if (selectors.contractorIds === undefined) {
-          const at = now();
-          const members = await tx.departmentMembership.findMany({
-            where: {
-              companyId,
-              endedAt: null,
-              OR: [{ suspendUntil: null }, { suspendUntil: { lte: at } }],
-              department: {
-                companyId,
-                status: 'ACTIVE',
-                siteId,
-                ...(selectors.departmentIds !== undefined
-                  ? { id: { in: selectors.departmentIds } }
-                  : {}),
-              },
-            },
-            select: { employeeId: true },
-          });
-          for (const r of members) ids.add(r.employeeId);
-        }
         return [...ids];
       },
       filterSiteBoundIds: async (companyId, siteId, employeeIds) => {
@@ -325,7 +303,21 @@ function buildRepos(tx: Tx): TvtRepos {
       },
       findById: async (companyId, id) => {
         const row = await tx.safetyTvtSession.findFirst({ where: { id, companyId } });
-        return row === null ? null : toSession(row);
+        if (row === null) return null;
+        const session = toSession(row);
+        const totalAny = await tx.safetyTvtExpectation.count({
+          where: { companyId, sessionId: id },
+        });
+        if (totalAny > 0) {
+          session.expectedCount = await tx.safetyTvtExpectation.count({
+            where: {
+              companyId,
+              sessionId: id,
+              employee: { labourEngagements: { some: { companyId } } },
+            },
+          });
+        }
+        return session;
       },
       list: async (companyId, filter) => {
         const where: Record<string, unknown> = { companyId };
@@ -351,7 +343,32 @@ function buildRepos(tx: Tx): TvtRepos {
           orderBy: { id: 'asc' },
           take: filter.limit + 1,
         });
-        return paginate(rows.map(toSession), filter.limit);
+        const page = paginate(rows.map(toSession), filter.limit);
+        if (page.items.length > 0) {
+          const ids = page.items.map((s) => s.id);
+          const [anyCounts, labourCounts] = await Promise.all([
+            tx.safetyTvtExpectation.groupBy({
+              by: ['sessionId'],
+              where: { companyId, sessionId: { in: ids } },
+              _count: { _all: true },
+            }),
+            tx.safetyTvtExpectation.groupBy({
+              by: ['sessionId'],
+              where: {
+                companyId,
+                sessionId: { in: ids },
+                employee: { labourEngagements: { some: { companyId } } },
+              },
+              _count: { _all: true },
+            }),
+          ]);
+          const hasRows = new Set(anyCounts.map((g) => g.sessionId));
+          const labourMap = new Map(labourCounts.map((g) => [g.sessionId, g._count._all]));
+          page.items = page.items.map((s) =>
+            hasRows.has(s.id) ? { ...s, expectedCount: labourMap.get(s.id) ?? 0 } : s,
+          );
+        }
+        return page;
       },
       transition: async (companyId, id, fromStatuses, data, expectedVersion) => {
         const res = await tx.safetyTvtSession.updateMany({
@@ -502,7 +519,15 @@ function buildRepos(tx: Tx): TvtRepos {
         return res.count;
       },
       list: async (companyId, sessionId, filter) => {
-        const where: Record<string, unknown> = { companyId, sessionId };
+        const where: Record<string, unknown> = {
+          companyId,
+          sessionId,
+          employee: {
+            labourEngagements: {
+              some: { companyId },
+            },
+          },
+        };
         if (filter.status !== undefined) where.status = filter.status;
         if (filter.cursor !== undefined) where.id = { gt: filter.cursor };
         const rows = await tx.safetyTvtExpectation.findMany({
@@ -530,7 +555,15 @@ function buildRepos(tx: Tx): TvtRepos {
       },
       listAllForExport: async (companyId, sessionId) => {
         const rows = await tx.safetyTvtExpectation.findMany({
-          where: { companyId, sessionId },
+          where: {
+            companyId,
+            sessionId,
+            employee: {
+              labourEngagements: {
+                some: { companyId },
+              },
+            },
+          },
           orderBy: [{ expected: 'desc' }, { id: 'asc' }],
           take: 5000,
         });
@@ -561,7 +594,15 @@ function buildRepos(tx: Tx): TvtRepos {
       counts: async (companyId, sessionId) => {
         const grouped = await tx.safetyTvtExpectation.groupBy({
           by: ['status'],
-          where: { companyId, sessionId },
+          where: {
+            companyId,
+            sessionId,
+            employee: {
+              labourEngagements: {
+                some: { companyId },
+              },
+            },
+          },
           _count: { _all: true },
         });
         const out = { total: 0, pending: 0, present: 0, absent: 0 };

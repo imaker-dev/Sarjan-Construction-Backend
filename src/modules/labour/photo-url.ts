@@ -8,12 +8,28 @@ export interface PhotoUrlSignerConfig {
   ttlSeconds?: number;
 }
 
+export type SignedLabourResource =
+  | 'LABOUR_PHOTO'
+  | 'LABOUR_DOCUMENT'
+  | 'CONTRACTOR_DOCUMENT'
+  | 'MEDIA'
+  | 'COMPANY_LOGO';
+
 export interface SignedPhotoParams {
   companyId: string;
   employeeId: string;
   documentId: string;
   exp: number;
   sig: string;
+  resource?: SignedLabourResource;
+}
+
+function inferResourceFromPath(path: string): SignedLabourResource {
+  if (path.includes('/labour-contractors/')) return 'CONTRACTOR_DOCUMENT';
+  if (path.includes('/org/company/logo')) return 'COMPANY_LOGO';
+  if (path.includes('/media/')) return 'MEDIA';
+  if (path.endsWith('/photo')) return 'LABOUR_PHOTO';
+  return 'LABOUR_DOCUMENT';
 }
 
 function computeSignature(
@@ -22,27 +38,36 @@ function computeSignature(
   employeeId: string,
   documentId: string,
   exp: number,
+  resource: SignedLabourResource = 'LABOUR_PHOTO',
 ): string {
   return createHmac('sha256', secret)
-    .update(`${companyId}:${employeeId}:${documentId}:${exp}`)
+    .update(`${resource}:${companyId}:${employeeId}:${documentId}:${exp}`)
     .digest('base64url');
 }
 
-/** Builds a short-lived HMAC-signed URL for any labour/contractor document path. */
+/** Builds a short-lived HMAC-signed URL for any labour/contractor/media/logo path. */
 export function buildSignedLabourDocumentUrl(
   config: PhotoUrlSignerConfig,
   path: string,
-  params: { companyId: string; targetId: string; documentId: string; nowSeconds?: number },
+  params: {
+    companyId: string;
+    targetId: string;
+    documentId: string;
+    resource?: SignedLabourResource;
+    nowSeconds?: number;
+  },
 ): string {
   const ttl = config.ttlSeconds ?? DEFAULT_PHOTO_URL_TTL_SECONDS;
   const now = params.nowSeconds ?? Math.floor(Date.now() / 1000);
   const exp = now + ttl;
+  const resource: SignedLabourResource = params.resource ?? inferResourceFromPath(path);
   const sig = computeSignature(
     config.secret,
     params.companyId,
     params.targetId,
     params.documentId,
     exp,
+    resource,
   );
   const base = config.baseUrl.replace(/\/+$/, '');
   const qs = new URLSearchParams({
@@ -86,6 +111,7 @@ export function verifySignedLabourPhotoUrl(
     params.employeeId,
     params.documentId,
     params.exp,
+    params.resource ?? 'LABOUR_PHOTO',
   );
   const actualBuf = Buffer.from(params.sig);
   const expectedBuf = Buffer.from(expected);

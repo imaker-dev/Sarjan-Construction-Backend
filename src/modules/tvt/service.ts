@@ -1102,6 +1102,12 @@ export class TvtService {
         throw new TvtTransitionError(session.status, 'OPEN');
       }
       const now = this.now();
+      if (session.startMode === 'AUTOMATIC') {
+        throw new TvtValidationError(
+          'start',
+          'this session starts automatically at its scheduled time',
+        );
+      }
       if (session.scheduledEndAt !== null && now.getTime() >= session.scheduledEndAt.getTime()) {
         throw new TvtValidationError('start', 'scheduled end time has already passed');
       }

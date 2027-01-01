@@ -319,7 +319,7 @@ export function makeFinanceRepos(tx: Tx): FinanceRepos {
           where: {
             companyId,
             projectId,
-            ...(filter.status !== undefined ? { status: filter.status } : {}),
+            status: filter.status ?? { not: 'ARCHIVED' },
             ...(filter.cursor !== undefined ? { id: { gt: filter.cursor } } : {}),
           },
           orderBy: { id: 'asc' },

@@ -979,6 +979,16 @@ export class OrganizationService {
     to: string,
     expectedVersion?: number,
   ) {
+    if (to === 'ARCHIVED' && this.deps?.resolveReadableScopes !== undefined) {
+      const scopes = await this.deps.resolveReadableScopes(
+        actor.actorId,
+        'ORG_SITE_STATUS',
+        companyId,
+      );
+      if (scopes === null || !scopes.companyWide) {
+        throw new AccessDeniedError();
+      }
+    }
     return this.transition(actor, 'SITE', id, to, ORG_NODE_TRANSITIONS, expectedVersion, companyId);
   }
 
@@ -1015,7 +1025,7 @@ export class OrganizationService {
   async listSites(
     actor: ActorContext,
     companyId: string,
-    filter?: { status?: OrgNodeStatus; projectId?: string },
+    filter?: { status?: OrgNodeStatus; projectId?: string; includeArchived?: boolean },
   ) {
     // When a specific projectId is requested, the route already enforced
     // ORG_SITE_READ @ PROJECT(projectId); otherwise auto-scope to caller's grants.
@@ -1024,15 +1034,20 @@ export class OrganizationService {
         ? null
         : await this.resolveListScopeFilter(actor.actorId, 'ORG_SITE_READ', companyId);
     if (scopeFilter === 'EMPTY') return [];
+    const { includeArchived = false, ...repoFilter } = filter ?? {};
     // Broad list responses never expose security-sensitive site fields.
-    return this.uow.run(async ({ sites }) =>
-      (
-        await sites.list(companyId, {
-          ...filter,
-          ...(scopeFilter !== null ? { scopeFilter } : {}),
-        })
-      ).map((s) => stripSiteSensitive(s)),
-    );
+    return this.uow.run(async ({ sites }) => {
+      const rows = await sites.list(companyId, {
+        ...repoFilter,
+        ...(includeArchived ? { includeArchived: true } : {}),
+        ...(scopeFilter !== null ? { scopeFilter } : {}),
+      });
+      const visible =
+        repoFilter.status === undefined && !includeArchived
+          ? rows.filter((s) => s.status !== 'ARCHIVED')
+          : rows;
+      return visible.map((s) => stripSiteSensitive(s));
+    });
   }
 
   private async resolveListScopeFilter(
