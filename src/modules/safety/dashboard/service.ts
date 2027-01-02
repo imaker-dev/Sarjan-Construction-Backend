@@ -1717,16 +1717,17 @@ export class SafetyDashboardService {
 
     // ---- machinery inspection eligibility (same rule as the task inbox) --
     const machineEligible = await this.machineTaskEligibility(ctx);
-    const tasks =
+    const allTasks =
       machineEligible.departmentIds.size === 0 && ctx.employeeId === null
         ? []
         : await this.machineTasks(ctx, machineEligible, filter);
+    const myTasks = allTasks.filter((t) => t.kind === 'MINE');
 
     const taskByStatus: Record<string, number> = {};
     let dueToday = 0;
     let upcoming = 0;
     let overdue = 0;
-    for (const t of tasks) {
+    for (const t of myTasks) {
       taskByStatus[t.status] = (taskByStatus[t.status] ?? 0) + 1;
       const local = dateMap.get(t.siteId);
       if (t.dueAt !== null && local !== undefined) {
@@ -1745,13 +1746,21 @@ export class SafetyDashboardService {
         overdue += 1;
       }
     }
-    const poolTasks = tasks.filter((t) => t.kind === 'POOL');
-    const myTasks = tasks.filter((t) => t.kind === 'MINE');
 
-    // ---- safety inspections (own register) ----
+    // ---- safety inspections (own register, scoped to requesting user) ----
     const safetyInspectionReadable = ctx.isOwner || this.hasAnyOp(ctx, SAFETY_INSPECTION_READ_OPS);
     const siWhere: Prisma.SafetyInspectionWhereInput | null = safetyInspectionReadable
-      ? (this.entityScopeWhere(ctx, filter) as Prisma.SafetyInspectionWhereInput)
+      ? {
+          ...(this.entityScopeWhere(ctx, filter) as Prisma.SafetyInspectionWhereInput),
+          AND: [
+            {
+              OR: [
+                { conductedByPrincipalId: actor.actorId },
+                { createdByPrincipalId: actor.actorId },
+              ],
+            },
+          ],
+        }
       : null;
     const [siByStatus, siToday, siOverdue, failedItems] = await Promise.all([
       siWhere === null
@@ -1817,12 +1826,12 @@ export class SafetyDashboardService {
         ? {
             available: true,
             eligibleDepartments: machineEligible.departmentIds.size,
-            poolOpen: poolTasks.filter((t) => t.status === 'OPEN').length,
-            poolEscalated: poolTasks.filter((t) => t.status === 'ESCALATED_UNASSIGNED').length,
+            poolOpen: 0,
+            poolEscalated: 0,
             assignedToMe: myTasks.length,
-            inProgress: tasks.filter((t) => t.status === 'IN_PROGRESS').length,
-            awaitingReview: tasks.filter((t) => t.status === 'AWAITING_REVIEW').length,
-            returned: tasks.filter((t) => t.status === 'RETURNED').length,
+            inProgress: myTasks.filter((t) => t.status === 'IN_PROGRESS').length,
+            awaitingReview: myTasks.filter((t) => t.status === 'AWAITING_REVIEW').length,
+            returned: myTasks.filter((t) => t.status === 'RETURNED').length,
             dueToday,
             upcoming,
             overdue,
@@ -1944,7 +1953,11 @@ export class SafetyDashboardService {
     const or: Prisma.MachineInspectionTaskWhereInput[] = [];
     if (eligible.departmentIds.size > 0 || eligible.conductDeptIds.size > 0) {
       const pooled = new Set([...eligible.departmentIds, ...eligible.conductDeptIds]);
-      or.push({ assignmentMode: 'DEPARTMENT', assignedDepartmentId: { in: [...pooled] } });
+      or.push({
+        assignmentMode: 'DEPARTMENT',
+        assignedDepartmentId: { in: [...pooled] },
+        members: { none: { active: true } },
+      });
     }
     if (ctx.employeeId !== null) {
       or.push({ members: { some: { employeeId: ctx.employeeId, active: true } } });
@@ -1990,8 +2003,10 @@ export class SafetyDashboardService {
       return { available: false, reason: eligible.reason ?? 'NONE', count: 0 };
     }
     const tasks = await this.machineTasks(ctx, eligible, {});
-    const open = tasks.filter((t) =>
-      ['OPEN', 'ESCALATED_UNASSIGNED', 'ASSIGNED', 'IN_PROGRESS', 'RETURNED'].includes(t.status),
+    const open = tasks.filter(
+      (t) =>
+        t.kind === 'MINE' &&
+        ['OPEN', 'ESCALATED_UNASSIGNED', 'ASSIGNED', 'IN_PROGRESS', 'RETURNED'].includes(t.status),
     ).length;
     return { available: eligible.available, count: open };
   }

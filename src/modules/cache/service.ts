@@ -54,7 +54,7 @@ function sha(input: string): string {
 /** Deterministic stringify — object keys sorted recursively so
  *  semantically identical params/queries produce the same hash. */
 function canonicalize(value: unknown): string {
-  if (value === null || typeof value === 'object') return JSON.stringify(value);
+  if (value === null || typeof value !== 'object') return JSON.stringify(value);
   if (Array.isArray(value)) return `[${value.map(canonicalize).join(',')}]`;
   const rec = value as Record<string, unknown>;
   const keys = Object.keys(rec).filter((k) => rec[k] !== undefined).sort();

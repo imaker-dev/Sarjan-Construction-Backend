@@ -93,14 +93,14 @@ export function installTransactionBoundary(client: PrismaClient): void {
     const res =
       typeof arg === 'function'
         ? await orig(
-            (tx: unknown) => {
-              collector.txClient = tx as AnyClient;
-              return txContext.run(collector, () =>
-                (arg as (t: unknown) => unknown)(tx),
-              );
-            },
-            opts,
-          )
+          (tx: unknown) => {
+            collector.txClient = tx as AnyClient;
+            return txContext.run(collector, () =>
+              (arg as (t: unknown) => unknown)(tx),
+            );
+          },
+          opts,
+        )
         : await txContext.run(collector, () => orig(arg, opts));
     await flushCollector(collector);
     return res;
@@ -196,8 +196,6 @@ const DOMAIN_MODELS: Record<string, string> = {
   machineFuelConsumptionCycle: 'fuel',
   machineFuelLevelObservation: 'fuel',
   machineFuelReconciliationCase: 'fuel',
-  machineFuelRecomputeJob: 'fuel',
-  machineFuelIdempotencyRecord: 'fuel',
   // machinery
   machine: 'machinery',
   machineAllocation: 'machinery',
@@ -572,6 +570,17 @@ async function handleWrite(
     // Resolution or intent persistence failed — the write committed with no
     // durable intent; reads must bypass until an operator investigates.
     markUnsafeDelivery();
+    return res;
+  }
+  // No-op batch write (updateMany/deleteMany affected 0 rows) — nothing
+  // changed in Postgres, so mark intents delivered without bumping g:all/dom.
+  if (
+    typeof res === 'object' &&
+    res !== null &&
+    'count' in res &&
+    (res as { count: unknown }).count === 0
+  ) {
+    await markDelivered(intentIds);
     return res;
   }
   try {
