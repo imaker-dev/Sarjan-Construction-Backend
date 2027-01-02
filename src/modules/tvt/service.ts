@@ -171,6 +171,21 @@ export class TvtService {
     );
   }
 
+  private async canViewAllAssignedSessions(
+    repos: TvtRepos,
+    actor: ActorContext,
+    companyId: string,
+    access: ActorAccess,
+  ): Promise<boolean> {
+    if (access.isOwner) return true;
+    return repos.access.hasRoleAssignment(
+      companyId,
+      actor.actorId,
+      LEADERSHIP_KEYS,
+      new Date(),
+    );
+  }
+
   private async getActorBoundary(
     repos: TvtRepos,
     actor: ActorContext,
@@ -997,6 +1012,51 @@ export class TvtService {
       if (updated === null) {
         throw new TvtConflictError('schedule was modified concurrently — reload and retry');
       }
+      let propagatedSessionCount = 0;
+      if (typeof input.defaultAssigneeId === 'string') {
+        const nextAssigneeId = input.defaultAssigneeId;
+        const upcoming = await repos.sessions.list(companyId, {
+          scheduleId: id,
+          status: 'SCHEDULED',
+          unassignedOnly: true,
+          limit: 100,
+        });
+        const now = this.now();
+        for (const sess of upcoming.items) {
+          if (sess.assignedToEmployeeId !== null) continue;
+          const assigned = await repos.sessions.transition(
+            companyId,
+            sess.id,
+            ['SCHEDULED'],
+            {
+              assignedToEmployeeId: nextAssigneeId,
+              assignedAt: now,
+              assignedByPrincipalId: actor.actorId,
+            },
+            sess.version,
+          );
+          if (assigned === null) continue;
+          const ledgerRow = await repos.assignments.create({
+            companyId,
+            sessionId: assigned.id,
+            action: 'ASSIGNED',
+            fromEmployeeId: null,
+            toEmployeeId: nextAssigneeId,
+            reason: 'Propagated from schedule default assignee',
+            actorPrincipalId: actor.actorId,
+          });
+          await this.emitAssignmentNotice(
+            repos,
+            companyId,
+            assigned,
+            ledgerRow.id,
+            'ASSIGNED',
+            null,
+            nextAssigneeId,
+          );
+          propagatedSessionCount += 1;
+        }
+      }
       await repos.audit.record(
         auditEntry(actor, {
           action: 'TVT_SCHEDULE_UPDATED',
@@ -1005,7 +1065,7 @@ export class TvtService {
           companyId,
           statusBefore: schedule.status,
           statusAfter: updated.status,
-          metadata: { fields: Object.keys(data) },
+          metadata: { fields: Object.keys(data), propagatedSessionCount },
         }),
       );
       return updated;
@@ -1224,6 +1284,10 @@ export class TvtService {
           }
         }
       }
+      const canViewAll = await this.canViewAllAssignedSessions(repos, actor, companyId, access);
+      if (!canViewAll) {
+        filter.visibleToEmployeeId = access.employeeId;
+      }
       const { needsAttention, ...repoFilter } = filter;
       if (needsAttention !== true) return repos.sessions.list(companyId, repoFilter);
       // Assignment staleness can't be expressed in one WHERE (it correlates
@@ -1328,7 +1392,19 @@ export class TvtService {
   async getSession(actor: ActorContext, companyId: string, sessionId: string): Promise<TvtSession> {
     return this.uow.run(async (repos) => {
       const access = await this.assertAnyOperation(repos, actor, companyId, [OP_TVT_SESSION_VIEW]);
-      return this.loadSession(repos, actor, companyId, sessionId, access);
+      const session = await this.loadSession(repos, actor, companyId, sessionId, access);
+      const canViewAll = await this.canViewAllAssignedSessions(repos, actor, companyId, access);
+      if (
+        !canViewAll &&
+        session.assignedToEmployeeId !== null &&
+        session.assignedToEmployeeId !== access.employeeId
+      ) {
+        throw new ForbiddenError(
+          'TVT_SESSION_NOT_ASSIGNED_TO_ACTOR',
+          'This TVT session is assigned to another employee',
+        );
+      }
+      return session;
     });
   }
 

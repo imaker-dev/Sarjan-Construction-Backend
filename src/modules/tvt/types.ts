@@ -179,6 +179,7 @@ export interface TvtPage<T> {
 
 export interface TvtListFilter {
   siteId?: string;
+  scheduleId?: string;
   status?: TvtSessionStatus;
   dateFrom?: string;
   dateTo?: string;
@@ -186,6 +187,8 @@ export interface TvtListFilter {
   assignedToEmployeeId?: string;
   unassignedOnly?: boolean;
   assignedOnly?: boolean;
+  /** Non-manager visibility restriction: unassigned (null) or matching employee. */
+  visibleToEmployeeId?: string | null;
   allowedProjectIds?: readonly string[];
   allowedSiteIds?: readonly string[];
   cursor?: string;

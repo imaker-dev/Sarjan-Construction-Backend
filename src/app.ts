@@ -2677,6 +2677,16 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
         assertPermission: (pid: string, key: string, target: ScopeTarget) =>
           accessControl.assertPermission(pid, key, target),
       },
+      signMediaUrl: (companyId: string, documentId: string) =>
+        buildSignedLabourDocumentUrl(
+          {
+            baseUrl: app.config.APP_BASE_URL,
+            secret: app.config.JWT_SECRET,
+            ttlSeconds: 7 * 24 * 60 * 60,
+          },
+          `/api/v1/media/${documentId}`,
+          { companyId, targetId: documentId, documentId },
+        ),
     });
 
   await app.register(
@@ -3603,6 +3613,12 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
       rateLimit: {
         max: app.config.AUTH_RATE_LIMIT_MAX,
         timeWindow: app.config.AUTH_RATE_LIMIT_WINDOW_MS,
+      },
+      resolveEmployeePhoto: async (companyId, employeeId) => {
+        const photos = await employeeDocumentService.resolveLatestPhotoUrls(companyId, [
+          employeeId,
+        ]);
+        return photos.get(employeeId) ?? null;
       },
     }),
     { prefix: '/api/v1' },

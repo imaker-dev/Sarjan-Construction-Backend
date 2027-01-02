@@ -95,6 +95,7 @@ function makeRepos(
   db: FakeDb,
   opts: {
     ops: string[];
+    roleKeys?: string[];
     boundary?: { projectIds?: string[]; siteIds?: string[]; companyWide?: boolean } | undefined;
   },
 ): TvtRepos {
@@ -257,6 +258,9 @@ function makeRepos(
       list: async (companyId, filter) => {
         let rows = [...db.sessions.values()].filter((r) => r.companyId === companyId);
         if (filter.siteId !== undefined) rows = rows.filter((r) => r.siteId === filter.siteId);
+        if (filter.scheduleId !== undefined) {
+          rows = rows.filter((r) => r.scheduleId === filter.scheduleId);
+        }
         if (filter.status !== undefined) rows = rows.filter((r) => r.status === filter.status);
         const { dateFrom, dateTo } = filter;
         if (dateFrom !== undefined) rows = rows.filter((r) => r.businessDate >= dateFrom);
@@ -269,6 +273,14 @@ function makeRepos(
         }
         if (filter.assignedOnly === true) {
           rows = rows.filter((r) => r.assignedToEmployeeId !== null);
+        }
+        if (filter.visibleToEmployeeId !== undefined) {
+          rows = rows.filter(
+            (r) =>
+              r.assignedToEmployeeId === null ||
+              (filter.visibleToEmployeeId !== null &&
+                r.assignedToEmployeeId === filter.visibleToEmployeeId),
+          );
         }
         if (filter.allowedSiteIds !== undefined || filter.allowedProjectIds !== undefined) {
           rows = rows.filter(
@@ -537,7 +549,8 @@ function makeRepos(
       },
     },
     access: {
-      hasRoleAssignment: async () => false,
+      hasRoleAssignment: async (_c, _p, keys) =>
+        (opts.roleKeys ?? []).some((k) => keys.includes(k)),
       listAssignedProjectIds: async () => boundary.projectIds ?? [],
       listLeadershipPrincipalIds: async () => db.leadershipPrincipals ?? [],
     },
@@ -576,12 +589,17 @@ function makeService(
   db: FakeDb,
   opts: {
     ops?: string[];
+    roleKeys?: string[];
     boundary?: Parameters<typeof makeRepos>[1]['boundary'];
     now?: () => Date;
   } = {},
 ) {
   return new TvtService(
-    makeUow(db, { ops: opts.ops ?? ALL_OPS, boundary: opts.boundary }),
+    makeUow(db, {
+      ops: opts.ops ?? ALL_OPS,
+      ...(opts.roleKeys !== undefined ? { roleKeys: opts.roleKeys } : {}),
+      boundary: opts.boundary,
+    }),
     async (_companyId, employeeId) =>
       db.employeeOps?.get(employeeId) ?? opts.ops ?? ALL_OPS,
     opts.now ?? (() => new Date('2026-12-09T00:00:00Z')),
@@ -1100,7 +1118,10 @@ describe('boundary scoping', () => {
   });
 
   it('lists only boundary-visible sessions', async () => {
-    const svc = makeService(db, { boundary: { siteIds: [SITE] } });
+    const svc = makeService(db, {
+      roleKeys: ['PROJECT_INCHARGE'],
+      boundary: { siteIds: [SITE] },
+    });
     seedSession(db, { id: 'sess-in' });
     seedSession(db, { id: 'sess-out', siteId: OTHER_SITE });
     const page = await svc.listSessions(actor, COMPANY, { limit: 50 });
@@ -1110,7 +1131,7 @@ describe('boundary scoping', () => {
 
 describe('legacy compatibility', () => {
   it('a legacy instant-log row (CLOSED, no schedule fields) stays closed and read-only', async () => {
-    const svc = makeService(db);
+    const svc = makeService(db, { roleKeys: ['COMPANY_OWNER'] });
     const s = seedSession(db, {
       id: 'sess-legacy',
       status: 'CLOSED',
@@ -1772,5 +1793,108 @@ describe('responsibility assignment', () => {
     expect(
       db.outboxEvents.some((e) => e.eventType === 'TVT_ASSIGNMENT_ATTENTION'),
     ).toBe(true);
+  });
+
+  it('restricts listSessions and getSession strictly to self-assigned for non-owners/non-leadership (even with SESSION_MANAGE)', async () => {
+    const base = await makeService(db).createSession(actor, COMPANY, CREATE_INPUT);
+    db.sessions.delete(base.id);
+    db.sessions.set('sess-global', {
+      ...base,
+      id: 'sess-global',
+      assignedToEmployeeId: null,
+    });
+    db.sessions.set('sess-self', {
+      ...base,
+      id: 'sess-self',
+      assignedToEmployeeId: ACTOR_EMP,
+    });
+    db.sessions.set('sess-other', {
+      ...base,
+      id: 'sess-other',
+      assignedToEmployeeId: EMP_B,
+    });
+
+    // Even when a Safety team employee inherits SAFETY_TVT_SESSION_MANAGE from the
+    // Safety department, they are not Owner/PI/PD so they only see unassigned + their own sessions.
+    const safetyUser = makeService(db, {
+      ops: ['SAFETY_TVT_SESSION_VIEW', 'SAFETY_TVT_SESSION_MANAGE'],
+    });
+    const visible = await safetyUser.listSessions(actor, COMPANY, { siteId: SITE, limit: 50 });
+    expect(visible.items.map((s) => s.id).sort()).toEqual(['sess-global', 'sess-self']);
+
+    // Explicit assignedTo for another employee intersects with visibility rule -> empty.
+    const probed = await safetyUser.listSessions(actor, COMPANY, {
+      siteId: SITE,
+      assignedToEmployeeId: EMP_B,
+      limit: 50,
+    });
+    expect(probed.items).toEqual([]);
+
+    // getSession allows unassigned & self, blocks another employee's session.
+    expect((await safetyUser.getSession(actor, COMPANY, 'sess-global')).id).toBe('sess-global');
+    expect((await safetyUser.getSession(actor, COMPANY, 'sess-self')).id).toBe('sess-self');
+    await expect(safetyUser.getSession(actor, COMPANY, 'sess-other')).rejects.toThrow(
+      ForbiddenError,
+    );
+
+    // Owner/Admin sees all sessions in scope.
+    const owner = makeService(db, { roleKeys: ['COMPANY_OWNER'], ops: [] });
+    const all = await owner.listSessions(actor, COMPANY, { siteId: SITE, limit: 50 });
+    expect(all.items.map((s) => s.id).sort()).toEqual([
+      'sess-global',
+      'sess-other',
+      'sess-self',
+    ]);
+    expect((await owner.getSession(actor, COMPANY, 'sess-other')).id).toBe('sess-other');
+
+    // PI / PD (leadership role) sees all sessions in scope.
+    const pi = makeService(db, { roleKeys: ['PROJECT_INCHARGE'], ops: ['SAFETY_TVT_SESSION_VIEW'] });
+    const piAll = await pi.listSessions(actor, COMPANY, { siteId: SITE, limit: 50 });
+    expect(piAll.items.map((s) => s.id).sort()).toEqual([
+      'sess-global',
+      'sess-other',
+      'sess-self',
+    ]);
+  });
+
+  it('propagates defaultAssigneeId on updateSchedule to unassigned SCHEDULED sessions only', async () => {
+    seedAssignee(db, EMP_SAFETY, { principalId: PRIN_SAFETY });
+    const svc = makeService(db, { now: () => new Date('2026-12-09T01:00:00Z') });
+    const sched = await svc.createSchedule(actor, COMPANY, SCHEDULE_INPUT);
+    await svc.materializeDueSessions();
+    const generated = [...db.sessions.values()].filter((s) => s.scheduleId === sched.id);
+    expect(generated.length).toBeGreaterThanOrEqual(2);
+
+    const [target, alreadyAssigned] = generated;
+    if (!target || !alreadyAssigned) throw new Error('expected at least 2 sessions');
+    // Pre-assign one SCHEDULED session (must NOT be overwritten).
+    db.sessions.set(alreadyAssigned.id, {
+      ...alreadyAssigned,
+      assignedToEmployeeId: EMP_B,
+    });
+    // Add one CLOSED unassigned session (must NOT be touched).
+    db.sessions.set('sess-closed-old', {
+      ...target,
+      id: 'sess-closed-old',
+      status: 'CLOSED',
+      assignedToEmployeeId: null,
+    });
+    db.assignments.length = 0;
+
+    await svc.patchSchedule(actor, COMPANY, sched.id, {
+      defaultAssigneeId: EMP_SAFETY,
+      expectedVersion: sched.version,
+    });
+
+    expect(db.sessions.get(target.id)?.assignedToEmployeeId).toBe(EMP_SAFETY);
+    expect(db.sessions.get(alreadyAssigned.id)?.assignedToEmployeeId).toBe(EMP_B);
+    expect(db.sessions.get('sess-closed-old')?.assignedToEmployeeId).toBeNull();
+    expect(
+      db.assignments.some(
+        (a) => a.sessionId === target.id && a.action === 'ASSIGNED' && a.toEmployeeId === EMP_SAFETY,
+      ),
+    ).toBe(true);
+    expect(db.assignments.some((a) => a.sessionId === alreadyAssigned.id)).toBe(false);
+    expect(db.assignments.some((a) => a.sessionId === 'sess-closed-old')).toBe(false);
   });
 });

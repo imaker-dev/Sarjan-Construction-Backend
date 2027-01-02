@@ -1490,6 +1490,8 @@ export class MachineDashboardService {
     return {
       available: readDepts.size > 0,
       reason: readDepts.size > 0 ? undefined : 'FUEL_LEDGER_VIEW_NOT_EFFECTIVE',
+      readDepts,
+      costDepts,
       costsAuthorized: costDepts.size > 0,
     };
   }
@@ -1518,6 +1520,7 @@ export class MachineDashboardService {
           where: {
             companyId,
             active: true,
+            departmentId: { in: [...(access.readDepts ?? [])] },
             ...siteW,
             ...(filter.machineryDepartmentId !== undefined
               ? { departmentId: filter.machineryDepartmentId }
@@ -1535,6 +1538,10 @@ export class MachineDashboardService {
           },
         });
     const storageIds = storages.map((s) => s.id);
+    const costStorageIds = storages
+      .filter((s) => access.costDepts?.has(s.departmentId))
+      .map((s) => s.id);
+    const costsAuthorized = costStorageIds.length > 0;
 
     if (storages.length === 0) {
       return {
@@ -1693,11 +1700,11 @@ export class MachineDashboardService {
         where: { companyId, status: { in: ['PENDING', 'PROCESSING', 'DEAD'] } },
         _count: { _all: true },
       }),
-      access.costsAuthorized
+      costsAuthorized
         ? this.prisma.machineFuelReceipt.findMany({
             where: {
               companyId,
-              storageId: { in: storageIds },
+              storageId: { in: costStorageIds },
               deliveredAt: { gte: period.from, lt: period.to },
             },
             select: { actualQuantityLitres: true, unitPriceInr: true, totalPriceInr: true },
@@ -1900,7 +1907,7 @@ export class MachineDashboardService {
         pending: (recomputeBy.PENDING ?? 0) + (recomputeBy.PROCESSING ?? 0),
         dead: recomputeBy.DEAD ?? 0,
       },
-      costs: access.costsAuthorized
+      costs: costsAuthorized
         ? {
             available: true,
             receiptsInr: Math.round(receiptsInr * 100) / 100,

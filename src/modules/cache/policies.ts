@@ -85,7 +85,14 @@ const EXCLUSIONS: { test: (p: string) => boolean; reason: string }[] = [
 // Cacheable prefix rules — longest prefix wins.
 // ---------------------------------------------------------------------------
 const RULES: PrefixRule[] = [
-  // -- Fuel (all reads change only through posted mutations → dom:fuel) ------
+  // -- Fuel (pickers depend on org/employee; ledger reads change via dom:fuel)
+  { prefix: `${P}/machinery/fuel/sites`, ns: 'fuel-sites', ttlSec: 60, domains: ['org'] },
+  {
+    prefix: `${P}/machinery/fuel/recipients`,
+    ns: 'fuel-recipients',
+    ttlSec: 60,
+    domains: ['employee', 'org', 'machinery'],
+  },
   { prefix: `${P}/machinery/fuel/settings`, ns: 'fuel-config', ttlSec: 300, domains: ['fuel'] },
   { prefix: `${P}/machinery/fuel/`, ns: 'fuel', ttlSec: 60, domains: ['fuel'] },
 

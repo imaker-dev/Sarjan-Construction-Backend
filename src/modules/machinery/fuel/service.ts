@@ -387,6 +387,34 @@ export class MachineFuelService {
   // Authority
   // ------------------------------------------------------------------
 
+  private async expandProjectIds(
+    companyId: string,
+    scopes: { projectIds: string[]; headOfficeIds: string[] },
+  ): Promise<string[]> {
+    if (scopes.headOfficeIds.length === 0) return scopes.projectIds;
+    const hoProjects = await this.prisma.project.findMany({
+      where: { companyId, headOfficeId: { in: scopes.headOfficeIds } },
+      select: { id: true },
+    });
+    return [...new Set([...scopes.projectIds, ...hoProjects.map((p) => p.id)])];
+  }
+
+  private async hasCompanyOwnerRole(companyId: string, principalId: string): Promise<boolean> {
+    const now = new Date();
+    const row = await this.prisma.roleAssignment.findFirst({
+      where: {
+        companyId,
+        principalId,
+        revokedAt: null,
+        role: { key: 'COMPANY_OWNER' },
+        OR: [{ effectiveFrom: null }, { effectiveFrom: { lte: now } }],
+        AND: [{ OR: [{ effectiveTo: null }, { effectiveTo: { gte: now } }] }],
+      },
+      select: { id: true },
+    });
+    return row !== null;
+  }
+
   private async requireEmployee(actor: ActorContext, companyId: string) {
     const emp = await this.prisma.employee.findFirst({
       where: { companyId, principalId: actor.actorId, status: 'ACTIVE' },
@@ -750,7 +778,7 @@ export class MachineFuelService {
           { OR: [{ effectiveTo: null }, { effectiveTo: { gt: now } }] },
           { OR: scopeOr },
         ],
-        role: { key: { in: ['PROJECT_INCHARGE', 'PROJECT_DIRECTOR', 'PROJECT_MANAGER'] } },
+        role: { key: { in: ['PROJECT_INCHARGE', 'PROJECT_DIRECTOR'] } },
       },
       select: { principalId: true },
       distinct: ['principalId'],
@@ -2294,8 +2322,8 @@ export class MachineFuelService {
       if (current.status !== 'RECORDED') {
         throw new AppError(409, ERR.COUNT_STALE, `count is already ${current.status}`);
       }
-      await tx.machineFuelStockCount.update({
-        where: { id: countId },
+      const updated = await tx.machineFuelStockCount.updateMany({
+        where: { id: countId, companyId, status: 'RECORDED' },
         data: {
           status: input.outcome,
           reviewedByPrincipalId: actor.actorId,
@@ -2306,6 +2334,9 @@ export class MachineFuelService {
               : current.note,
         },
       });
+      if (updated.count !== 1) {
+        throw new AppError(409, ERR.COUNT_STALE, 'count was reviewed concurrently — reload and retry');
+      }
       await tx.auditLog.create({
         data: auditEntry(actor, {
           companyId,
@@ -3200,6 +3231,13 @@ export class MachineFuelService {
         throw new AppError(409, ERR.STORAGE_INACTIVE, 'destination storage is inactive');
       if (!source.active)
         throw new AppError(409, ERR.STORAGE_INACTIVE, 'source storage is inactive');
+      if (source.fuelType !== dest.fuelType) {
+        throw new AppError(
+          422,
+          'MACHINE_FUEL_TYPE_MISMATCH',
+          `source (${source.fuelType}) and destination (${dest.fuelType}) fuel types must match`,
+        );
+      }
       const chain = {
         id: source.siteId,
         projectId: source.projectId,
@@ -4188,7 +4226,8 @@ export class MachineFuelService {
     if (filter.projectId !== undefined) where.projectId = filter.projectId;
     if (filter.active !== undefined) where.active = filter.active;
     if (!scopes.companyWide) {
-      where.OR = [{ siteId: { in: scopes.siteIds } }, { projectId: { in: scopes.projectIds } }];
+      const projectIds = await this.expandProjectIds(companyId, scopes);
+      where.OR = [{ siteId: { in: scopes.siteIds } }, { projectId: { in: projectIds } }];
     }
     const rows = await this.prisma.machineFuelStorage.findMany({
       where: where as never,
@@ -4197,12 +4236,8 @@ export class MachineFuelService {
       ...(filter.cursor !== undefined ? { cursor: { id: filter.cursor }, skip: 1 } : {}),
     });
     // Intersect with operation visibility — one batch evaluation.
-    const emp = await this.prisma.employee.findFirst({
-      where: { companyId, principalId: actor.actorId, status: 'ACTIVE' },
-      select: { id: true },
-    });
     let visible = rows;
-    if (emp !== null && rows.length > 0) {
+    if (rows.length > 0) {
       const deptIds = [...new Set(rows.map((r) => r.departmentId))];
       const effective = await this.ops.departmentsWhereOperationEffective(
         actor,
@@ -4215,7 +4250,7 @@ export class MachineFuelService {
     const page = visible.slice(0, limit);
     return {
       items: page,
-      nextCursor: visible.length > limit ? (page[page.length - 1]?.id ?? null) : null,
+      nextCursor: rows.length > limit ? (rows[limit - 1]?.id ?? null) : null,
     };
   }
 
@@ -4612,6 +4647,10 @@ export class MachineFuelService {
     },
   ) {
     await this.requireEmployee(actor, companyId);
+    const scopes = await this.ops.resolveReadableScopes(actor.actorId, PERM_FUEL_READ, companyId);
+    if (scopes === null) {
+      throw new ForbiddenError(ERR.SCOPE_DENIED, 'no fuel read permission in this company');
+    }
     const limit = Math.min(Math.max(filter.limit ?? 50, 1), 200);
     const rows = await this.prisma.machineFuelAlertEpisode.findMany({
       where: {
@@ -4623,14 +4662,21 @@ export class MachineFuelService {
       take: limit + 1,
       ...(filter.cursor !== undefined ? { cursor: { id: filter.cursor }, skip: 1 } : {}),
     });
-    // Batch authorization: resolve visible storage set once, filter in
-    // memory — never per-row operation queries.
+    // Batch authorization: resolve API scope + visible storage set once,
+    // filter in memory — never per-row operation queries.
     const storageIds = [...new Set(rows.map((r) => r.storageId))];
     const storages = await this.prisma.machineFuelStorage.findMany({
       where: { companyId, id: { in: storageIds } },
-      select: { id: true, departmentId: true },
+      select: { id: true, departmentId: true, siteId: true, projectId: true },
     });
-    const deptIds = [...new Set(storages.map((s) => s.departmentId))];
+    const projectIds = scopes.companyWide ? [] : await this.expandProjectIds(companyId, scopes);
+    const inScopeStorages = storages.filter(
+      (s) =>
+        scopes.companyWide ||
+        scopes.siteIds.includes(s.siteId) ||
+        projectIds.includes(s.projectId),
+    );
+    const deptIds = [...new Set(inScopeStorages.map((s) => s.departmentId))];
     const effective = await this.ops.departmentsWhereOperationEffective(
       actor,
       companyId,
@@ -4638,13 +4684,13 @@ export class MachineFuelService {
       deptIds,
     );
     const visibleStorageIds = new Set(
-      storages.filter((s) => effective.has(s.departmentId)).map((s) => s.id),
+      inScopeStorages.filter((s) => effective.has(s.departmentId)).map((s) => s.id),
     );
     const visible = rows.filter((r) => visibleStorageIds.has(r.storageId));
     const page = visible.slice(0, limit);
     return {
       items: page,
-      nextCursor: rows.length > limit ? (page[page.length - 1]?.id ?? null) : null,
+      nextCursor: rows.length > limit ? (rows[limit - 1]?.id ?? null) : null,
     };
   }
 
@@ -4658,12 +4704,14 @@ export class MachineFuelService {
       throw new AppError(404, 'MACHINE_FUEL_ALERT_NOT_FOUND', 'alert episode not found');
     const storage = await this.loadStorage(companyId, episode.storageId);
     await this.assertReadAuthority(actor, companyId, storage);
-    if (!episode.acknowledgedByPrincipalIds.includes(actor.actorId)) {
-      await this.prisma.machineFuelAlertEpisode.update({
-        where: { id: episodeId },
-        data: { acknowledgedByPrincipalIds: { push: actor.actorId } },
-      });
-    }
+    await this.prisma.machineFuelAlertEpisode.updateMany({
+      where: {
+        id: episodeId,
+        companyId,
+        NOT: { acknowledgedByPrincipalIds: { has: actor.actorId } },
+      },
+      data: { acknowledgedByPrincipalIds: { push: actor.actorId } },
+    });
     return this.prisma.machineFuelAlertEpisode.findFirst({ where: { id: episodeId, companyId } });
   }
 
@@ -4675,7 +4723,8 @@ export class MachineFuelService {
   // ==================================================================
 
   async getCompanySettings(actor: ActorContext, companyId: string) {
-    await this.requireEmployee(actor, companyId);
+    const isOwner = await this.hasCompanyOwnerRole(companyId, actor.actorId);
+    if (!isOwner) await this.requireEmployee(actor, companyId);
     const scopes = await this.ops.resolveReadableScopes(actor.actorId, PERM_FUEL_READ, companyId);
     if (scopes === null)
       throw new ForbiddenError(ERR.SCOPE_DENIED, 'no fuel read permission in this company');
@@ -4687,6 +4736,7 @@ export class MachineFuelService {
         adjustmentAutoApproveBelowLitres: null,
         consumptionHourFallbackEnabled: false,
         lowStockEmailEnabled: false,
+        ackWaiverEnabled: false,
         version: 0,
       }
     );
@@ -4921,39 +4971,20 @@ export class MachineFuelService {
       idempotencyKey?: string;
     },
   ) {
-    await this.requireEmployee(actor, companyId);
+    const isOwner = await this.hasCompanyOwnerRole(companyId, actor.actorId);
+    if (!isOwner) await this.requireEmployee(actor, companyId);
     const scopes = await this.ops.resolveReadableScopes(actor.actorId, PERM_FUEL_MANAGE, companyId);
-    const hasScopedFuelManage =
-      Boolean(scopes?.companyWide) ||
-      (scopes?.projectIds?.length ?? 0) > 0 ||
-      (scopes?.siteIds?.length ?? 0) > 0;
-    if (!hasScopedFuelManage) {
+    if (!scopes?.companyWide && !isOwner) {
       throw new ForbiddenError(
         ERR.SCOPE_DENIED,
-        'fuel settings require company, project, or site fuel manage scope',
+        'fuel settings are company-wide and require company-wide Admin or Owner authority',
       );
     }
-    // The operation must be effective at at least one active machinery department
-    // covering the caller's scope (company-wide, or their project/site scope).
-    if (!scopes?.companyWide) {
-      const deptWhere = {
-        companyId,
-        category: 'MACHINERY' as const,
-        status: 'ACTIVE' as const,
-        OR: [
-          ...((scopes?.siteIds?.length ?? 0) > 0
-            ? [{ siteId: { in: scopes!.siteIds } }]
-            : []),
-          ...((scopes?.projectIds?.length ?? 0) > 0
-            ? [
-                { projectId: { in: scopes!.projectIds } },
-                { site: { projectId: { in: scopes!.projectIds } } },
-              ]
-            : []),
-        ],
-      };
+    // Non-owners with company-wide manage scope must also hold RULES_CONFIGURE
+    // at an active machinery department.
+    if (!isOwner) {
       const depts = await this.prisma.department.findMany({
-        where: deptWhere,
+        where: { companyId, category: 'MACHINERY', status: 'ACTIVE' },
         select: { id: true },
       });
       const effective = await this.ops.departmentsWhereOperationEffective(
@@ -5001,22 +5032,38 @@ export class MachineFuelService {
       if (patch.consumptionHourFallbackEnabled !== undefined)
         data.consumptionHourFallbackEnabled = patch.consumptionHourFallbackEnabled;
       if (patch.ackWaiverEnabled !== undefined) data.ackWaiverEnabled = patch.ackWaiverEnabled;
-      const row =
-        existing === null
-          ? await tx.companyFuelSettings.create({
-              data: {
-                company: { connect: { id: companyId } },
-                directIssueEnabled: patch.directIssueEnabled ?? false,
-                totalizerToleranceLitres: (totalizerTolerance ?? null) as never,
-                adjustmentAutoApproveBelowLitres: (autoBelow ?? null) as never,
-                lowStockEmailEnabled: patch.lowStockEmailEnabled ?? false,
-                consumptionHourFallbackEnabled: patch.consumptionHourFallbackEnabled ?? false,
-                ackWaiverEnabled: patch.ackWaiverEnabled ?? false,
-                version: 1,
-                updatedByPrincipalId: actor.actorId,
-              },
-            })
-          : await tx.companyFuelSettings.update({ where: { companyId }, data: data as never });
+      let row;
+      if (existing === null) {
+        try {
+          row = await tx.companyFuelSettings.create({
+            data: {
+              company: { connect: { id: companyId } },
+              directIssueEnabled: patch.directIssueEnabled ?? false,
+              totalizerToleranceLitres: (totalizerTolerance ?? null) as never,
+              adjustmentAutoApproveBelowLitres: (autoBelow ?? null) as never,
+              lowStockEmailEnabled: patch.lowStockEmailEnabled ?? false,
+              consumptionHourFallbackEnabled: patch.consumptionHourFallbackEnabled ?? false,
+              ackWaiverEnabled: patch.ackWaiverEnabled ?? false,
+              version: 1,
+              updatedByPrincipalId: actor.actorId,
+            },
+          });
+        } catch (err) {
+          if ((err as { code?: string })?.code === 'P2002') {
+            throw new AppError(409, ERR.VERSION_CONFLICT, 'the settings changed — reload and retry');
+          }
+          throw err;
+        }
+      } else {
+        const res = await tx.companyFuelSettings.updateMany({
+          where: { companyId, version: patch.expectedVersion },
+          data: data as never,
+        });
+        if (res.count !== 1) {
+          throw new AppError(409, ERR.VERSION_CONFLICT, 'the settings changed — reload and retry');
+        }
+        row = await tx.companyFuelSettings.findUniqueOrThrow({ where: { companyId } });
+      }
       await tx.auditLog.create({
         data: auditEntry(actor, {
           companyId,
@@ -5778,6 +5825,13 @@ export class MachineFuelService {
             422,
             ERR2.APPROVED_EXCEEDS_REQUESTED,
             'approved quantity cannot exceed the requested quantity',
+          );
+        }
+        if (q.lt(approved)) {
+          throw new AppError(
+            422,
+            ERR2.APPROVED_EXCEEDS_REQUESTED,
+            'use PARTIALLY_APPROVE when approving less than the requested quantity',
           );
         }
         approved = q;
@@ -7432,18 +7486,21 @@ export class MachineFuelService {
     if (filter.status !== undefined) where.status = filter.status;
     if (filter.inbox === true) {
       where.status = 'SUBMITTED';
+      // Self-decision is forbidden, so exclude the caller's own submissions from the review inbox.
+      where.requesterPrincipalId = { not: actor.actorId };
     } else if (filter.mine === true) {
       where.requesterPrincipalId = actor.actorId;
     }
     if (!scopes.companyWide && filter.mine !== true) {
       // Scope-covered requests plus the caller's own — a requester always
       // sees what they asked for even outside their current site scope.
+      const projectIds = await this.expandProjectIds(companyId, scopes);
       where.AND = [
         {
           OR: [
             { siteId: { in: scopes.siteIds } },
-            { projectId: { in: scopes.projectIds } },
-            { requesterPrincipalId: actor.actorId },
+            { projectId: { in: projectIds } },
+            ...(filter.inbox === true ? [] : [{ requesterPrincipalId: actor.actorId }]),
           ],
         },
       ];
@@ -7455,7 +7512,7 @@ export class MachineFuelService {
       ...(filter.cursor !== undefined ? { cursor: { id: filter.cursor }, skip: 1 } : {}),
     });
     // Intersect with REQUEST_VIEW (or REVIEW for the inbox) — batch-evaluated
-    // over the involved departments; own requests always visible.
+    // over the involved departments; own requests always visible outside inbox.
     let visible = rows;
     if (rows.length > 0) {
       const storageIds = [...new Set(rows.map((r) => r.storageId))];
@@ -7474,14 +7531,14 @@ export class MachineFuelService {
       );
       visible = rows.filter(
         (r) =>
-          r.requesterPrincipalId === actor.actorId ||
+          (filter.inbox !== true && r.requesterPrincipalId === actor.actorId) ||
           effective.has(deptByStorage.get(r.storageId) ?? ''),
       );
     }
     const page = visible.slice(0, limit);
     return {
       items: page,
-      nextCursor: visible.length > limit ? (page[page.length - 1]?.id ?? null) : null,
+      nextCursor: rows.length > limit ? (rows[limit - 1]?.id ?? null) : null,
     };
   }
 
@@ -7649,7 +7706,8 @@ export class MachineFuelService {
       };
     }
     if (!scopes.companyWide) {
-      where.OR = [{ siteId: { in: scopes.siteIds } }, { projectId: { in: scopes.projectIds } }];
+      const projectIds = await this.expandProjectIds(companyId, scopes);
+      where.OR = [{ siteId: { in: scopes.siteIds } }, { projectId: { in: projectIds } }];
     }
     const rows = await this.prisma.machineFuelFill.findMany({
       where: where as never,
@@ -7659,33 +7717,47 @@ export class MachineFuelService {
     });
     let visible = rows;
     if (rows.length > 0) {
-      // Null storageId = external/supplier fill: a fact about the machine,
-      // not about any issuing storage — visibility already enforced by the
-      // site/project scope filter above.
       const storageIds = [
         ...new Set(rows.map((r) => r.storageId).filter((x): x is string => x !== null)),
       ];
-      const storages = await this.prisma.machineFuelStorage.findMany({
-        where: { companyId, id: { in: storageIds } },
-        select: { id: true, departmentId: true },
-      });
+      const [storages, machine] = await Promise.all([
+        storageIds.length === 0
+          ? Promise.resolve([])
+          : this.prisma.machineFuelStorage.findMany({
+              where: { companyId, id: { in: storageIds } },
+              select: { id: true, departmentId: true },
+            }),
+        rows.some((r) => r.storageId === null)
+          ? this.prisma.machine.findFirst({
+              where: { id: machineId, companyId },
+              select: { departmentId: true },
+            })
+          : Promise.resolve(null),
+      ]);
       const deptByStorage = new Map(storages.map((s) => [s.id, s.departmentId]));
-      const deptIds = [...new Set(storages.map((s) => s.departmentId))];
+      const deptIds = [
+        ...new Set([
+          ...storages.map((s) => s.departmentId),
+          ...(machine?.departmentId ? [machine.departmentId] : []),
+        ]),
+      ];
       const effective = await this.ops.departmentsWhereOperationEffective(
         actor,
         companyId,
         OP_FUEL_LEDGER_VIEW,
         deptIds,
       );
-      visible = rows.filter(
-        (r) => r.storageId === null || effective.has(deptByStorage.get(r.storageId) ?? ''),
-      );
+      visible = rows.filter((r) => {
+        const deptId =
+          r.storageId !== null ? deptByStorage.get(r.storageId) : machine?.departmentId;
+        return deptId !== undefined && effective.has(deptId);
+      });
     }
     const page = visible.slice(0, limit);
     const enriched = await this.enrichFillsWithDocuments(this.prisma, companyId, page);
     return {
       items: enriched,
-      nextCursor: visible.length > limit ? (page[page.length - 1]?.id ?? null) : null,
+      nextCursor: rows.length > limit ? (rows[limit - 1]?.id ?? null) : null,
     };
   }
 
@@ -7799,6 +7871,7 @@ export class MachineFuelService {
         OP_FUEL_LEDGER_VIEW,
         deptIds,
       );
+      const projectIds = scopes.companyWide ? [] : await this.expandProjectIds(companyId, scopes);
       visible = rows.filter((r) => {
         const s = byStorage.get(r.storageId);
         if (s === undefined) return false;
@@ -7807,14 +7880,14 @@ export class MachineFuelService {
         return (
           scopes.companyWide ||
           scopes.siteIds.includes(s.siteId) ||
-          scopes.projectIds.includes(s.projectId)
+          projectIds.includes(s.projectId)
         );
       });
     }
     const page = visible.slice(0, limit);
     return {
       items: page,
-      nextCursor: visible.length > limit ? (page[page.length - 1]?.id ?? null) : null,
+      nextCursor: rows.length > limit ? (rows[limit - 1]?.id ?? null) : null,
     };
   }
 

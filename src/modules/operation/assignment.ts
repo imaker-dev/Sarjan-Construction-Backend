@@ -37,6 +37,15 @@ const EMP_ASSIGN = 'OPERATION_EMPLOYEE_ASSIGN';
 const DEPT_READ = 'DEPARTMENT_READ';
 const EMP_READ = 'EMPLOYEE_READ';
 
+const FUEL_READ_ONLY_OPERATIONS = new Set([
+  'MACHINERY_FUEL_LEDGER_VIEW',
+  'MACHINERY_FUEL_REQUEST_VIEW',
+  'MACHINERY_FUEL_CONSUMPTION_REPORT_VIEW',
+  'MACHINERY_FUEL_VARIANCE_REPORT_VIEW',
+  'MACHINERY_FUEL_VOUCHER_PRINT',
+]);
+const FUEL_READ_ONLY_ROLE_KEYS = ['COMPANY_OWNER', 'HO_ADMIN', 'FINANCE_MANAGER'] as const;
+
 const companyTarget = (companyId: string): ScopeTarget => ({
   companyId,
   scopeType: 'COMPANY',
@@ -1380,30 +1389,32 @@ export class OperationAssignmentService {
       },
     });
     if (dept?.status !== 'ACTIVE') return [];
-    const [deptOps, empOps, membershipCount, leadershipProjects] = await Promise.all([
-      this.prisma.departmentOperation.findMany({
-        where: { companyId, departmentId, status: 'ACTIVE' },
-        select: {
-          operationKey: true,
-          operation: { select: { sensitive: true, leadershipInheritable: true, appliesTo: true } },
-        },
-      }),
-      this.prisma.employeeOperation.findMany({
-        where: { companyId, employeeId },
-        select: {
-          operationKey: true,
-          status: true,
-          departmentId: true,
-          eligibilityBasis: true,
-          eligibilitySourceId: true,
-          expiresAt: true,
-        },
-      }),
-      this.prisma.departmentMembership.count({
-        where: { companyId, employeeId, departmentId, ...membershipWindow() },
-      }),
-      this.getLeadershipProjectIds(companyId, employeeId),
-    ]);
+    const [deptOps, empOps, membershipCount, leadershipProjects, hasFuelReadRole] =
+      await Promise.all([
+        this.prisma.departmentOperation.findMany({
+          where: { companyId, departmentId, status: 'ACTIVE' },
+          select: {
+            operationKey: true,
+            operation: { select: { sensitive: true, leadershipInheritable: true, appliesTo: true } },
+          },
+        }),
+        this.prisma.employeeOperation.findMany({
+          where: { companyId, employeeId },
+          select: {
+            operationKey: true,
+            status: true,
+            departmentId: true,
+            eligibilityBasis: true,
+            eligibilitySourceId: true,
+            expiresAt: true,
+          },
+        }),
+        this.prisma.departmentMembership.count({
+          where: { companyId, employeeId, departmentId, ...membershipWindow() },
+        }),
+        this.getLeadershipProjectIds(companyId, employeeId),
+        this.hasFuelReadOnlyRoleForEmployee(companyId, employeeId),
+      ]);
     const isMember = membershipCount > 0;
     let coveringProjectId: string | null = null;
     if (dept.scopeType === 'PROJECT' && dept.projectId !== null) {
@@ -1474,9 +1485,11 @@ export class OperationAssignmentService {
       const memberGrant = isMember;
       const leaderGrant =
         leadershipCovers && !dOp.operation.sensitive && dOp.operation.leadershipInheritable;
+      const fuelReadGrant = hasFuelReadRole && FUEL_READ_ONLY_OPERATIONS.has(key);
       const directGrant = denials.globalActive.has(key) && backedAnywhere.has(key);
       const scopedGrant = scopedGrantEffective(key);
-      if (memberGrant || leaderGrant || directGrant || scopedGrant) result.push(key);
+      if (memberGrant || leaderGrant || fuelReadGrant || directGrant || scopedGrant)
+        result.push(key);
     }
     return result.sort();
   }
@@ -1497,7 +1510,15 @@ export class OperationAssignmentService {
       where: { companyId, principalId: actor.actorId },
       select: { id: true },
     });
-    if (emp === null) return new Set();
+    if (emp === null) {
+      if (
+        FUEL_READ_ONLY_OPERATIONS.has(operationKey) &&
+        (await this.hasActiveRoleKeys(companyId, actor.actorId, ['COMPANY_OWNER']))
+      ) {
+        return new Set(candidateDeptIds);
+      }
+      return new Set();
+    }
     return this.departmentsWhereOperationEffective(
       companyId,
       emp.id,
@@ -1522,38 +1543,42 @@ export class OperationAssignmentService {
     candidateDeptIds: string[],
   ): Promise<Set<string>> {
     if (candidateDeptIds.length === 0) return new Set();
-    const [depts, catalogue, deptOps, empOps, memberships, leadershipProjects] = await Promise.all([
-      this.prisma.department.findMany({
-        where: { id: { in: candidateDeptIds }, companyId, status: 'ACTIVE' },
-        select: { id: true, scopeType: true, projectId: true, siteId: true },
-      }),
-      this.prisma.operationCatalogueEntry.findUnique({
-        where: { key: operationKey },
-        select: { sensitive: true, leadershipInheritable: true, appliesTo: true },
-      }),
-      this.prisma.departmentOperation.findMany({
-        where: {
-          companyId,
-          operationKey,
-          departmentId: { in: candidateDeptIds },
-          status: 'ACTIVE',
-        },
-        select: { departmentId: true },
-      }),
-      this.prisma.employeeOperation.findMany({
-        where: { companyId, employeeId, operationKey },
-        select: {
-          operationKey: true,
-          status: true,
-          departmentId: true,
-          eligibilityBasis: true,
-          eligibilitySourceId: true,
-          expiresAt: true,
-        },
-      }),
-      fetchMembershipDetail(this.prisma, companyId, employeeId),
-      this.getLeadershipProjectIds(companyId, employeeId),
-    ]);
+    const [depts, catalogue, deptOps, empOps, memberships, leadershipProjects, hasFuelReadRole] =
+      await Promise.all([
+        this.prisma.department.findMany({
+          where: { id: { in: candidateDeptIds }, companyId, status: 'ACTIVE' },
+          select: { id: true, scopeType: true, projectId: true, siteId: true },
+        }),
+        this.prisma.operationCatalogueEntry.findUnique({
+          where: { key: operationKey },
+          select: { sensitive: true, leadershipInheritable: true, appliesTo: true },
+        }),
+        this.prisma.departmentOperation.findMany({
+          where: {
+            companyId,
+            operationKey,
+            departmentId: { in: candidateDeptIds },
+            status: 'ACTIVE',
+          },
+          select: { departmentId: true },
+        }),
+        this.prisma.employeeOperation.findMany({
+          where: { companyId, employeeId, operationKey },
+          select: {
+            operationKey: true,
+            status: true,
+            departmentId: true,
+            eligibilityBasis: true,
+            eligibilitySourceId: true,
+            expiresAt: true,
+          },
+        }),
+        fetchMembershipDetail(this.prisma, companyId, employeeId),
+        this.getLeadershipProjectIds(companyId, employeeId),
+        FUEL_READ_ONLY_OPERATIONS.has(operationKey)
+          ? this.hasFuelReadOnlyRoleForEmployee(companyId, employeeId)
+          : Promise.resolve(false),
+      ]);
     if (catalogue === null) return new Set();
     const activeDeptIds = new Set(deptOps.map((d) => d.departmentId));
     const memberDeptIds = new Set(memberships.map((m) => m.departmentId));
@@ -1609,6 +1634,7 @@ export class OperationAssignmentService {
       const memberGrant = memberDeptIds.has(dept.id);
       const leaderGrant =
         leadershipCovers && !catalogue.sensitive && catalogue.leadershipInheritable;
+      const fuelReadGrant = hasFuelReadRole && FUEL_READ_ONLY_OPERATIONS.has(operationKey);
       const directGrant = denials.globalActive.has(operationKey) && backedAnywhere;
       // Scoped grant with use-time eligibility verification — identical
       // semantics to the single-department evaluator.
@@ -1643,7 +1669,8 @@ export class OperationAssignmentService {
           }
         }
       }
-      if (memberGrant || leaderGrant || directGrant || scopedGrant) result.add(dept.id);
+      if (memberGrant || leaderGrant || fuelReadGrant || directGrant || scopedGrant)
+        result.add(dept.id);
     }
     return result;
   }
@@ -1685,6 +1712,12 @@ export class OperationAssignmentService {
       select: { id: true },
     });
     if (emp === null) {
+      if (
+        FUEL_READ_ONLY_OPERATIONS.has(operationKey) &&
+        (await this.hasActiveRoleKeys(companyId, actor.actorId, ['COMPANY_OWNER']))
+      ) {
+        return;
+      }
       throw new ForbiddenError(
         'OPERATION_NOT_ASSIGNED',
         `operation ${operationKey} is not assigned at this department`,
@@ -1722,6 +1755,38 @@ export class OperationAssignmentService {
    * approval/payment/payroll and other high-impact ops are never inherited —
    * they require department membership plus an explicit per-employee grant.
    */
+  private async hasActiveRoleKeys(
+    companyId: string,
+    principalId: string | null | undefined,
+    roleKeys: readonly string[],
+  ): Promise<boolean> {
+    if (!principalId) return false;
+    const now = new Date();
+    const row = await this.prisma.roleAssignment.findFirst({
+      where: {
+        companyId,
+        principalId,
+        revokedAt: null,
+        role: { key: { in: [...roleKeys] } },
+        OR: [{ effectiveFrom: null }, { effectiveFrom: { lte: now } }],
+        AND: [{ OR: [{ effectiveTo: null }, { effectiveTo: { gte: now } }] }],
+      },
+      select: { id: true },
+    });
+    return row !== null;
+  }
+
+  private async hasFuelReadOnlyRoleForEmployee(
+    companyId: string,
+    employeeId: string,
+  ): Promise<boolean> {
+    const emp = await this.prisma.employee.findFirst({
+      where: { id: employeeId, companyId },
+      select: { principalId: true },
+    });
+    return this.hasActiveRoleKeys(companyId, emp?.principalId, FUEL_READ_ONLY_ROLE_KEYS);
+  }
+
   /** Active PROJECT-scope PD/PI assignment project ids for this employee. */
   private async getLeadershipProjectIds(companyId: string, employeeId: string): Promise<string[]> {
     const emp = await this.prisma.employee.findFirst({

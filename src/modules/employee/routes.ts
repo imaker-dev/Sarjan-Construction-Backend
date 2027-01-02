@@ -407,10 +407,11 @@ export function employeeRoutes(
           app.requireAnyScopePermission('EMPLOYEE_READ', companyIdOf),
         ],
       },
-      async (req) =>
-        service.list(
+      async (req) => {
+        const companyId = companyIdOf(req);
+        const res = await service.list(
           actorOf(req),
-          companyIdOf(req),
+          companyId,
           req.query as {
             status?: string;
             q?: string;
@@ -420,7 +421,27 @@ export function employeeRoutes(
             offset?: number;
             page?: number;
           },
-        ),
+        );
+        const list = res?.items ?? res?.employees ?? [];
+        if (!documentService || !list.length) return res;
+        const photos = await documentService.resolveLatestPhotoUrls(
+          companyId,
+          list.map((e: { id: string }) => e.id),
+        );
+        const withPhotos = list.map((e: { id: string }) => {
+          const photo = photos.get(e.id);
+          return {
+            ...e,
+            photoDocumentId: photo?.photoDocumentId ?? null,
+            photoUrl: photo?.photoUrl ?? null,
+          };
+        });
+        return {
+          ...res,
+          items: withPhotos,
+          ...(Array.isArray(res.employees) ? { employees: withPhotos } : {}),
+        };
+      },
     );
     app.post(
       '/employees',
@@ -465,9 +486,19 @@ export function employeeRoutes(
         );
       },
     );
-    app.get('/employees/:id', { ...perm('EMPLOYEE_READ') }, async (req) =>
-      service.getById(actorOf(req), companyIdOf(req), (req.params as { id: string }).id),
-    );
+    app.get('/employees/:id', { ...perm('EMPLOYEE_READ') }, async (req) => {
+      const companyId = companyIdOf(req);
+      const id = (req.params as { id: string }).id;
+      const employee = await service.getById(actorOf(req), companyId, id);
+      if (!documentService || !employee) return employee;
+      const photos = await documentService.resolveLatestPhotoUrls(companyId, [id]);
+      const photo = photos.get(id);
+      return {
+        ...employee,
+        photoDocumentId: photo?.photoDocumentId ?? null,
+        photoUrl: photo?.photoUrl ?? null,
+      };
+    });
     app.post(
       '/employees/:id/status',
       { schema: { body: StatusBody }, ...perm('EMPLOYEE_MANAGE') },

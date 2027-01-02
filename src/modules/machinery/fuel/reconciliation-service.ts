@@ -882,7 +882,17 @@ export class MachineFuelReconciliationService {
     if (filter.storageId !== undefined) where.storageId = filter.storageId;
     if (filter.machineId !== undefined) where.machineId = filter.machineId;
     if (!scopes.companyWide) {
-      where.OR = [{ siteId: { in: scopes.siteIds } }, { projectId: { in: scopes.projectIds } }];
+      const hoProjects =
+        scopes.headOfficeIds.length === 0
+          ? []
+          : (
+              await this.prisma.project.findMany({
+                where: { companyId, headOfficeId: { in: scopes.headOfficeIds } },
+                select: { id: true },
+              })
+            ).map((p) => p.id);
+      const projectIds = [...new Set([...scopes.projectIds, ...hoProjects])];
+      where.OR = [{ siteId: { in: scopes.siteIds } }, { projectId: { in: projectIds } }];
     }
     const rows = await this.prisma.machineFuelReconciliationCase.findMany({
       where: where as never,
@@ -890,10 +900,26 @@ export class MachineFuelReconciliationService {
       take: limit + 1,
       ...(filter.cursor !== undefined ? { cursor: { id: filter.cursor }, skip: 1 } : {}),
     });
-    const page = rows.slice(0, limit);
+    let visible = rows;
+    if (rows.length > 0) {
+      const storageIds = [...new Set(rows.map((r) => r.storageId))];
+      const storages = await this.prisma.machineFuelStorage.findMany({
+        where: { companyId, id: { in: storageIds } },
+        select: { id: true, departmentId: true },
+      });
+      const deptByStorage = new Map(storages.map((s) => [s.id, s.departmentId]));
+      const effective = await this.ops.departmentsWhereOperationEffective(
+        actor,
+        companyId,
+        OP_FUEL_LEDGER_VIEW,
+        [...new Set(storages.map((s) => s.departmentId))],
+      );
+      visible = rows.filter((r) => effective.has(deptByStorage.get(r.storageId) ?? ''));
+    }
+    const page = visible.slice(0, limit);
     return {
       items: page,
-      nextCursor: rows.length > limit ? (page[page.length - 1]?.id ?? null) : null,
+      nextCursor: rows.length > limit ? (rows[limit - 1]?.id ?? null) : null,
     };
   }
 }

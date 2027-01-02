@@ -52,6 +52,7 @@ describe('MachineFuelService.listMachineFills signed media URLs', () => {
       },
       machineFuelFill: { findMany: vi.fn().mockResolvedValue(fills) },
       machineFuelStorage: { findMany: vi.fn().mockResolvedValue([]) },
+      machine: { findFirst: vi.fn().mockResolvedValue({ departmentId: 'dept-m1' }) },
       document: { findMany: docFindMany },
     };
     const ops = {
@@ -61,7 +62,7 @@ describe('MachineFuelService.listMachineFills signed media URLs', () => {
         projectIds: [],
         siteIds: [],
       }),
-      departmentsWhereOperationEffective: vi.fn().mockResolvedValue(new Set()),
+      departmentsWhereOperationEffective: vi.fn().mockResolvedValue(new Set(['dept-m1'])),
     };
     const signMediaUrl = vi.fn((cid: string, docId: string) => `https://cdn.test/${cid}/${docId}?sig=ok`);
     const service = new MachineFuelService(prisma as never, ops as never, signMediaUrl);

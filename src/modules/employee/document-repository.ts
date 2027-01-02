@@ -36,6 +36,9 @@ export interface EmployeeDocumentRepository {
       issueDate?: Date | null | undefined;
       expiryDate?: Date | null | undefined;
       metadata?: Prisma.InputJsonValue | undefined;
+      verificationStatus?: DocumentVerificationStatus | undefined;
+      verifiedByPrincipalId?: string | null | undefined;
+      verifiedAt?: Date | null | undefined;
     },
   ): Promise<EmployeeDocumentWithDetails>;
 
@@ -124,6 +127,9 @@ export class PrismaEmployeeDocumentRepository implements EmployeeDocumentReposit
       issueDate?: Date | null;
       expiryDate?: Date | null;
       metadata?: Prisma.InputJsonValue;
+      verificationStatus?: DocumentVerificationStatus;
+      verifiedByPrincipalId?: string | null;
+      verifiedAt?: Date | null;
     },
   ): Promise<EmployeeDocumentWithDetails> {
     return this.prisma.employeeDocument.create({

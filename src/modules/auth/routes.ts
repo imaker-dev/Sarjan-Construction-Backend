@@ -136,6 +136,8 @@ const UserMeResponseSchema = Type.Object({
   contactPhone: Type.Union([Type.String(), Type.Null()]),
   contactEmail: Type.Union([Type.String(), Type.Null()]),
   joiningDate: Type.Union([Type.String(), Type.Null()]),
+  photoDocumentId: Type.Optional(Type.Union([Type.String({ format: 'uuid' }), Type.Null()])),
+  photoUrl: Type.Optional(Type.Union([Type.String(), Type.Null()])),
   company: Type.Union([
     Type.Object({
       id: Type.String({ format: 'uuid' }),
@@ -238,6 +240,8 @@ const UserAggregatedProfileResponseSchema = Type.Object({
       emergencyContactName: Type.Union([Type.String(), Type.Null()]),
       emergencyContactPhone: Type.Union([Type.String(), Type.Null()]),
       status: Type.String(),
+      photoDocumentId: Type.Optional(Type.Union([Type.String({ format: 'uuid' }), Type.Null()])),
+      photoUrl: Type.Optional(Type.Union([Type.String(), Type.Null()])),
     }),
     Type.Null(),
   ]),
@@ -328,6 +332,10 @@ const UserAggregatedProfileResponseSchema = Type.Object({
 export interface AuthRoutesOptions {
   service: AuthService;
   rateLimit: { max: number; timeWindow: number };
+  resolveEmployeePhoto?: (
+    companyId: string,
+    employeeId: string,
+  ) => Promise<{ photoDocumentId: string; photoUrl: string } | null>;
 }
 
 // Login keys rate limits by a privacy-preserving hash of IP + normalized
@@ -337,7 +345,7 @@ function loginRateLimitKey(loginId: string, ip: string): string {
 }
 
 export default function authRoutes(opts: AuthRoutesOptions) {
-  const { service, rateLimit } = opts;
+  const { service, rateLimit, resolveEmployeePhoto } = opts;
   return async function routes(app: FastifyInstance) {
     app.post(
       '/auth/login',
@@ -545,7 +553,17 @@ export default function authRoutes(opts: AuthRoutesOptions) {
           throw new UnauthorizedError();
         }
         const companyId = request.headers['x-company-id'] as string | undefined;
-        return service.getMe(request.principal.actorId, companyId);
+        const me = await service.getMe(request.principal.actorId, companyId);
+        const resolvedCompanyId = me.company?.id ?? companyId;
+        if (!resolveEmployeePhoto || !resolvedCompanyId || !me.employeeId) {
+          return { ...me, photoDocumentId: null, photoUrl: null };
+        }
+        const photo = await resolveEmployeePhoto(resolvedCompanyId, me.employeeId);
+        return {
+          ...me,
+          photoDocumentId: photo?.photoDocumentId ?? null,
+          photoUrl: photo?.photoUrl ?? null,
+        };
       },
     );
 
@@ -560,7 +578,22 @@ export default function authRoutes(opts: AuthRoutesOptions) {
           throw new UnauthorizedError();
         }
         const companyId = request.headers['x-company-id'] as string | undefined;
-        return service.getProfile(request.principal.actorId, companyId);
+        const profile = await service.getProfile(request.principal.actorId, companyId);
+        if (!resolveEmployeePhoto || !profile.employee) {
+          return profile;
+        }
+        const photo = await resolveEmployeePhoto(
+          profile.employee.companyId,
+          profile.employee.id,
+        );
+        return {
+          ...profile,
+          employee: {
+            ...profile.employee,
+            photoDocumentId: photo?.photoDocumentId ?? null,
+            photoUrl: photo?.photoUrl ?? null,
+          },
+        };
       },
     );
   };

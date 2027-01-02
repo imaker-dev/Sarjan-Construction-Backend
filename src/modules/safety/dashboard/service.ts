@@ -2560,6 +2560,7 @@ export class SafetyDashboardService {
         const d = t.dueAt ?? t.deadlineAt;
         return (
           t.kind === 'MINE' &&
+          (OPEN_TASK_STATUSES as readonly string[]).includes(t.status) &&
           d !== null &&
           d.getTime() <= endInstant.getTime()
         );
@@ -2705,6 +2706,9 @@ export class SafetyDashboardService {
             day.setUTCDate(day.getUTCDate() + 1);
           }
         }
+        const tzBySite = new Map(scopeSites.map((s) => [s.id, s.timezone]));
+        const minQueryDate = new Date(minDate + 'T00:00:00.000Z');
+        minQueryDate.setUTCDate(minQueryDate.getUTCDate() - 1);
         const submitted =
           obligations.length === 0 || ctx.employeeId === null
             ? []
@@ -2716,15 +2720,16 @@ export class SafetyDashboardService {
                   submittedByEmployeeId: ctx.employeeId,
                   status: { in: ['SUBMITTED', 'UNDER_REVIEW', 'ACCEPTED'] },
                   workDate: {
-                    gte: new Date(minDate + 'T00:00:00.000Z'),
-                    lte: new Date(maxDate + 'T00:00:00.000Z'),
+                    gte: minQueryDate,
+                    lte: new Date(maxDate + 'T23:59:59.999Z'),
                   },
                 },
                 select: { siteId: true, recordTypeId: true, workDate: true },
               });
         const satisfied = new Set(
           submitted.map(
-            (r) => `${r.siteId}:${r.recordTypeId}:${r.workDate.toISOString().slice(0, 10)}`,
+            (r) =>
+              `${r.siteId}:${r.recordTypeId}:${localDateFor(r.workDate, tzBySite.get(r.siteId) ?? null)}`,
           ),
         );
         const typeIds = [...new Set(obligations.map((o) => o.recordTypeId))];
@@ -2794,13 +2799,23 @@ export class SafetyDashboardService {
                 documentType: true,
                 verificationStatus: true,
                 expiryDate: true,
+                createdAt: true,
               },
+              orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
             }),
         conIds.length === 0
           ? Promise.resolve([])
           : this.prisma.contractorDocument.findMany({
               where: { companyId, contractorId: { in: conIds }, expiryDate: { not: null } },
-              select: { id: true, contractorId: true, documentType: true, expiryDate: true },
+              select: {
+                id: true,
+                contractorId: true,
+                documentType: true,
+                verificationStatus: true,
+                expiryDate: true,
+                createdAt: true,
+              },
+              orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
             }),
       ]);
       // Earliest engaged-site local date decides expiry (same conservative
@@ -2845,15 +2860,23 @@ export class SafetyDashboardService {
           section: 'documents',
         });
       };
+      const seenEmpDoc = new Set<string>();
       for (const d of empDocs) {
+        const key = `${d.employeeId}:${d.documentType}`;
+        if (seenEmpDoc.has(key)) continue;
+        seenEmpDoc.add(key);
         const today = empDate.get(d.employeeId);
         if (today === undefined || d.expiryDate === null) continue;
         pushDoc(d.id, `employee:${d.employeeId}`, d.documentType, d.expiryDate, today, d.verificationStatus);
       }
+      const seenConDoc = new Set<string>();
       for (const d of conDocs) {
+        const key = `${d.contractorId}:${d.documentType}`;
+        if (seenConDoc.has(key)) continue;
+        seenConDoc.add(key);
         const today = conDate.get(d.contractorId);
         if (today === undefined || d.expiryDate === null) continue;
-        pushDoc(d.id, `contractor:${d.contractorId}`, d.documentType, d.expiryDate, today, 'EXPIRY_ONLY');
+        pushDoc(d.id, `contractor:${d.contractorId}`, d.documentType, d.expiryDate, today, d.verificationStatus);
       }
     }
 

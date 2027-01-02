@@ -28,6 +28,7 @@ export interface EmployeeDocumentServiceDeps {
   documentService: DocumentService;
   prisma: PrismaClient;
   authorizer: Authorizer;
+  signMediaUrl?: (companyId: string, documentId: string) => string;
 }
 
 export interface CreateEmployeeDocumentInput {
@@ -232,7 +233,9 @@ export class EmployeeDocumentService {
       autoApprove: true,
     });
 
-    // 2. Attach metadata to EmployeeDocument
+    // 2. Attach metadata to EmployeeDocument.
+    // Profile pictures (PHOTO) require no manual approval — auto-verify on upload.
+    const isPhoto = input.documentType === 'PHOTO';
     const doc = await this.deps.repo.create(companyId, {
       employeeId,
       documentId: uploaded.id,
@@ -243,6 +246,13 @@ export class EmployeeDocumentService {
       issueDate: input.issueDate ? new Date(input.issueDate) : null,
       expiryDate: input.expiryDate ? new Date(input.expiryDate) : null,
       ...(input.metadata !== undefined ? { metadata: input.metadata } : {}),
+      ...(isPhoto
+        ? {
+            verificationStatus: 'VERIFIED' as const,
+            verifiedByPrincipalId: actor.actorId,
+            verifiedAt: new Date(),
+          }
+        : {}),
     });
 
     // 3. Audit trail
@@ -289,6 +299,8 @@ export class EmployeeDocumentService {
       );
     }
 
+    // Profile pictures (PHOTO) require no manual approval — auto-verify on attach.
+    const isPhoto = input.documentType === 'PHOTO';
     const doc = await this.deps.repo.create(companyId, {
       employeeId,
       documentId: input.documentId,
@@ -299,6 +311,13 @@ export class EmployeeDocumentService {
       issueDate: input.issueDate ? new Date(input.issueDate) : null,
       expiryDate: input.expiryDate ? new Date(input.expiryDate) : null,
       ...(input.metadata !== undefined ? { metadata: input.metadata } : {}),
+      ...(isPhoto
+        ? {
+            verificationStatus: 'VERIFIED' as const,
+            verifiedByPrincipalId: actor.actorId,
+            verifiedAt: new Date(),
+          }
+        : {}),
     });
 
     await this.deps.prisma.auditLog.create({
@@ -312,6 +331,38 @@ export class EmployeeDocumentService {
     });
 
     return doc;
+  }
+
+  /**
+   * Batched lookup returning the latest non-rejected PHOTO document signed URL
+   * for each employeeId. One query per list call — never N+1.
+   */
+  async resolveLatestPhotoUrls(
+    companyId: string,
+    employeeIds: readonly string[],
+  ): Promise<Map<string, { photoDocumentId: string; photoUrl: string }>> {
+    const result = new Map<string, { photoDocumentId: string; photoUrl: string }>();
+    if (!this.deps.signMediaUrl || employeeIds.length === 0) return result;
+    const uniqueIds = [...new Set(employeeIds.filter(Boolean))];
+    if (uniqueIds.length === 0) return result;
+    const rows = await this.deps.prisma.employeeDocument.findMany({
+      where: {
+        companyId,
+        employeeId: { in: uniqueIds },
+        documentType: 'PHOTO',
+        verificationStatus: { not: 'REJECTED' },
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: { employeeId: true, documentId: true },
+    });
+    for (const row of rows) {
+      if (result.has(row.employeeId)) continue;
+      result.set(row.employeeId, {
+        photoDocumentId: row.documentId,
+        photoUrl: this.deps.signMediaUrl(companyId, row.documentId),
+      });
+    }
+    return result;
   }
 
   async listDocuments(

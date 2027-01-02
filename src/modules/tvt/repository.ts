@@ -418,6 +418,7 @@ function buildRepos(tx: Tx): TvtRepos {
       list: async (companyId, filter) => {
         const where: Record<string, unknown> = { companyId };
         if (filter.siteId !== undefined) where.siteId = filter.siteId;
+        if (filter.scheduleId !== undefined) where.scheduleId = filter.scheduleId;
         if (filter.status !== undefined) where.status = filter.status;
         if (filter.dateFrom !== undefined || filter.dateTo !== undefined) {
           where.businessDate = {
@@ -430,6 +431,7 @@ function buildRepos(tx: Tx): TvtRepos {
         }
         if (filter.unassignedOnly === true) where.assignedToEmployeeId = null;
         if (filter.assignedOnly === true) where.assignedToEmployeeId = { not: null };
+        const andClauses: Record<string, unknown>[] = [];
         const orClauses: Record<string, unknown>[] = [];
         if (filter.allowedProjectIds !== undefined) {
           orClauses.push({ projectId: { in: [...filter.allowedProjectIds] } });
@@ -437,7 +439,20 @@ function buildRepos(tx: Tx): TvtRepos {
         if (filter.allowedSiteIds !== undefined) {
           orClauses.push({ siteId: { in: [...filter.allowedSiteIds] } });
         }
-        if (orClauses.length > 0) where.OR = orClauses;
+        if (orClauses.length > 0) andClauses.push({ OR: orClauses });
+        if (filter.visibleToEmployeeId !== undefined) {
+          if (filter.visibleToEmployeeId === null) {
+            andClauses.push({ assignedToEmployeeId: null });
+          } else {
+            andClauses.push({
+              OR: [
+                { assignedToEmployeeId: null },
+                { assignedToEmployeeId: filter.visibleToEmployeeId },
+              ],
+            });
+          }
+        }
+        if (andClauses.length > 0) where.AND = andClauses;
         const rows = await tx.safetyTvtSession.findMany({
           where,
           orderBy: [{ businessDate: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
