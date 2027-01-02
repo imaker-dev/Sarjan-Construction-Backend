@@ -1818,7 +1818,7 @@ export function makeAttendanceRepos(tx: Tx): AttendanceRepos {
           include: {
             _count: { select: { attendees: true } },
           },
-          orderBy: { conductedAt: 'desc' },
+          orderBy: [{ conductedAt: 'desc' }, { id: 'desc' }],
           take: filter.limit ?? 50,
           ...(filter.cursor ? { cursor: { id: filter.cursor }, skip: 1 } : {}),
         });

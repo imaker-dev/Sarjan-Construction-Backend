@@ -298,10 +298,10 @@ export function makeFinanceRepos(tx: Tx): FinanceRepos {
                   ],
                 }
               : {}),
-            ...(filter.cursor !== undefined ? { id: { gt: filter.cursor } } : {}),
           },
           include: { headOffice: { select: { id: true, code: true, name: true } } },
-          orderBy: { id: 'asc' },
+          ...(filter.cursor !== undefined ? { cursor: { id: filter.cursor }, skip: 1 } : {}),
+          orderBy: [{ name: 'asc' }, { id: 'asc' }],
           take: filter.limit + 1,
         }),
       statusCounts: async (companyId) =>
@@ -320,9 +320,9 @@ export function makeFinanceRepos(tx: Tx): FinanceRepos {
             companyId,
             projectId,
             status: filter.status ?? { not: 'ARCHIVED' },
-            ...(filter.cursor !== undefined ? { id: { gt: filter.cursor } } : {}),
           },
-          orderBy: { id: 'asc' },
+          ...(filter.cursor !== undefined ? { cursor: { id: filter.cursor }, skip: 1 } : {}),
+          orderBy: [{ name: 'asc' }, { id: 'asc' }],
           take: filter.limit + 1,
         }),
       statusCounts: async (companyId) =>
@@ -377,7 +377,6 @@ export function makeFinanceRepos(tx: Tx): FinanceRepos {
                   },
                 }
               : {}),
-            ...(filter.cursor !== undefined ? { id: { gt: filter.cursor } } : {}),
           },
           include: {
             memberships: {
@@ -386,7 +385,8 @@ export function makeFinanceRepos(tx: Tx): FinanceRepos {
               take: 1,
             },
           },
-          orderBy: { id: 'asc' },
+          ...(filter.cursor !== undefined ? { cursor: { id: filter.cursor }, skip: 1 } : {}),
+          orderBy: [{ displayName: 'asc' }, { id: 'asc' }],
           take: filter.limit + 1,
         }),
       activeMemberships: (companyId, employeeId, at) =>
@@ -501,9 +501,9 @@ export function makeFinanceRepos(tx: Tx): FinanceRepos {
             companyId,
             projectId,
             ...(filter.status !== undefined ? { status: filter.status } : {}),
-            ...(filter.cursor !== undefined ? { id: { gt: filter.cursor } } : {}),
           },
-          orderBy: { id: 'asc' },
+          ...(filter.cursor !== undefined ? { cursor: { id: filter.cursor }, skip: 1 } : {}),
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           take: filter.limit,
         }),
       update: (companyId, id, data, expectedVersion) =>
@@ -693,9 +693,9 @@ export function makeFinanceRepos(tx: Tx): FinanceRepos {
             companyId,
             projectId,
             ...(filter.status !== undefined ? { status: filter.status } : {}),
-            ...(filter.cursor !== undefined ? { id: { gt: filter.cursor } } : {}),
           },
-          orderBy: { id: 'asc' },
+          ...(filter.cursor !== undefined ? { cursor: { id: filter.cursor }, skip: 1 } : {}),
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           take: filter.limit,
         }),
       revise: async (companyId, id, data, expectedVersion) => {

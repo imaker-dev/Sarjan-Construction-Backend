@@ -337,11 +337,11 @@ function buildRepos(tx: Tx): TvtRepos {
           orClauses.push({ siteId: { in: [...filter.allowedSiteIds] } });
         }
         if (orClauses.length > 0) where.OR = orClauses;
-        if (filter.cursor !== undefined) where.id = { gt: filter.cursor };
         const rows = await tx.safetyTvtSession.findMany({
           where,
-          orderBy: { id: 'asc' },
+          orderBy: [{ businessDate: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
           take: filter.limit + 1,
+          ...(filter.cursor !== undefined ? { cursor: { id: filter.cursor }, skip: 1 } : {}),
         });
         const page = paginate(rows.map(toSession), filter.limit);
         if (page.items.length > 0) {
@@ -461,7 +461,7 @@ function buildRepos(tx: Tx): TvtRepos {
             ...(filter.siteId !== undefined ? { siteId: filter.siteId } : {}),
             ...(filter.status !== undefined ? { status: filter.status } : {}),
           },
-          orderBy: { id: 'asc' },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           take: limit + 1,
           ...(filter.cursor !== undefined ? { cursor: { id: filter.cursor }, skip: 1 } : {}),
         });
@@ -529,11 +529,11 @@ function buildRepos(tx: Tx): TvtRepos {
           },
         };
         if (filter.status !== undefined) where.status = filter.status;
-        if (filter.cursor !== undefined) where.id = { gt: filter.cursor };
         const rows = await tx.safetyTvtExpectation.findMany({
           where,
-          orderBy: { id: 'asc' },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           take: filter.limit + 1,
+          ...(filter.cursor !== undefined ? { cursor: { id: filter.cursor }, skip: 1 } : {}),
         });
         const page = paginate(rows, filter.limit);
         const info = await tx.employee.findMany({

@@ -169,7 +169,7 @@ export function makeDepartmentRepos(tx: Tx): DepartmentRepos {
           include: {
             baseHeadOffice: { select: { id: true, code: true, name: true, isPrimary: true } },
           },
-          orderBy: { id: 'asc' },
+          orderBy: [{ name: 'asc' }, { id: 'asc' }],
         });
       },
       create: async (companyId, data) => {

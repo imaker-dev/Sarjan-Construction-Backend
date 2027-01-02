@@ -313,7 +313,7 @@ export function makeOrgRepos(tx: Tx): OrgRepos {
       list: (companyId, filter) =>
         tx.headOffice.findMany({
           where: { companyId, ...(filter?.status ? { status: filter.status } : {}) },
-          orderBy: { id: 'asc' },
+          orderBy: [{ name: 'asc' }, { id: 'asc' }],
         }),
       create: async (companyId, data) => {
         try {
@@ -357,7 +357,7 @@ export function makeOrgRepos(tx: Tx): OrgRepos {
             ...(filter?.headOfficeId ? { headOfficeId: filter.headOfficeId } : {}),
             ...(scopeOr !== null ? { OR: scopeOr } : {}),
           },
-          orderBy: { id: 'asc' },
+          orderBy: [{ name: 'asc' }, { id: 'asc' }],
         });
       },
       create: async (companyId, headOfficeId, data) => {
@@ -403,7 +403,7 @@ export function makeOrgRepos(tx: Tx): OrgRepos {
             ...(filter?.projectId ? { projectId: filter.projectId } : {}),
             ...(scopeOr !== null ? { OR: scopeOr } : {}),
           },
-          orderBy: { id: 'asc' },
+          orderBy: [{ name: 'asc' }, { id: 'asc' }],
         });
       },
       create: async (companyId, projectId, data) => {
@@ -448,7 +448,10 @@ export function makeOrgRepos(tx: Tx): OrgRepos {
         }
       },
       list: (companyId, projectId) =>
-        tx.projectLandParcel.findMany({ where: { companyId, projectId }, orderBy: { id: 'asc' } }),
+        tx.projectLandParcel.findMany({
+          where: { companyId, projectId },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        }),
       findById: (companyId, id) => tx.projectLandParcel.findFirst({ where: { id, companyId } }),
     },
     projectDocuments: {
@@ -467,7 +470,7 @@ export function makeOrgRepos(tx: Tx): OrgRepos {
         const rows = await tx.projectDocument.findMany({
           where: { companyId, projectId },
           include: DOC_META_INCLUDE,
-          orderBy: { id: 'asc' },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         });
         return rows.map((r) => withDocMeta(r) as unknown as ProjectDocument);
       },
@@ -506,7 +509,7 @@ export function makeOrgRepos(tx: Tx): OrgRepos {
         const rows = await tx.siteDocument.findMany({
           where: { companyId, siteId },
           include: DOC_META_INCLUDE,
-          orderBy: { id: 'asc' },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         });
         return rows.map((r) => withDocMeta(r) as unknown as SiteDocument);
       },
@@ -540,7 +543,10 @@ export function makeOrgRepos(tx: Tx): OrgRepos {
         }
       },
       list: (companyId, projectId) =>
-        tx.projectApproval.findMany({ where: { companyId, projectId }, orderBy: { id: 'asc' } }),
+        tx.projectApproval.findMany({
+          where: { companyId, projectId },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        }),
       findById: (companyId, id) => tx.projectApproval.findFirst({ where: { id, companyId } }),
       update: (companyId, id, data, expectedVersion) =>
         scopedUpdate(

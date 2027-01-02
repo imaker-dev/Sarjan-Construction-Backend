@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   evaluateContractorOnboarding,
   evaluateLabourOnboarding,
+  getVerifiedContractorDocTypes,
 } from '../../../src/modules/labour/onboarding-checklist.js';
 import { LabourService } from '../../../src/modules/labour/service.js';
 import type { LabourRepos, LabourUnitOfWork } from '../../../src/modules/labour/types.js';
@@ -66,6 +67,54 @@ describe('Onboarding checklist evaluators', () => {
     });
     expect(complete.onboardingPendingCount).toBe(0);
     expect(complete.onboardingMissing).toEqual([]);
+  });
+
+  it('satisfies contractor onboarding items from verified non-expired documents only', () => {
+    const now = new Date('2027-01-02T00:00:00.000Z');
+    const verifiedTypes = getVerifiedContractorDocTypes(
+      [
+        {
+          documentType: 'PAN_CARD',
+          verificationStatus: 'VERIFIED',
+          expiryDate: new Date('2027-01-06T00:00:00.000Z'),
+          createdAt: new Date('2027-01-02T06:00:00.000Z'),
+        },
+        {
+          documentType: 'LABOUR_LICENCE',
+          verificationStatus: 'VERIFIED',
+          expiryDate: null,
+          createdAt: new Date('2027-01-02T05:00:00.000Z'),
+        },
+        {
+          documentType: 'WC_POLICY',
+          verificationStatus: 'VERIFIED',
+          expiryDate: new Date('2026-12-31T00:00:00.000Z'), // expired!
+          createdAt: new Date('2027-01-02T04:00:00.000Z'),
+        },
+        {
+          documentType: 'GST_CERTIFICATE',
+          verificationStatus: 'PENDING', // not verified yet!
+          expiryDate: null,
+          createdAt: new Date('2027-01-02T03:00:00.000Z'),
+        },
+        {
+          documentType: 'BANK_PROOF',
+          verificationStatus: 'REJECTED',
+          expiryDate: null,
+          createdAt: new Date('2027-01-02T02:00:00.000Z'),
+        },
+      ],
+      now,
+    );
+    expect([...verifiedTypes].sort()).toEqual(['LABOUR_LICENCE', 'PAN_CARD']);
+
+    const status = evaluateContractorOnboarding({}, now, verifiedTypes);
+    const keys = status.onboardingMissing.map((m) => m.key);
+    expect(keys).not.toContain('PAN_NUMBER');
+    expect(keys).not.toContain('LABOUR_LICENCE');
+    expect(keys).toContain('GST_NUMBER');
+    expect(keys).toContain('WC_POLICY');
+    expect(keys).toContain('BANK_DETAILS');
   });
 });
 

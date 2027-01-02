@@ -2454,12 +2454,13 @@ export class SafetyDashboardService {
     sections.tvt = tvtOpen
       ? { available: true }
       : { available: false, reason: 'TVT_SESSION_VIEW_REQUIRED' };
-    if (tvtOpen && sites.length > 0) {
+    if (tvtOpen && sites.length > 0 && ctx.employeeId !== null) {
       const rows = await this.prisma.safetyTvtSession.findMany({
         where: {
           companyId,
           status: { in: ['SCHEDULED', 'OPEN'] },
           siteId: { in: sites.map((s) => s.id) },
+          conductedBy: ctx.employeeId,
           scheduledStartAt: { not: null, lte: endInstant },
         },
         select: {
@@ -2507,11 +2508,15 @@ export class SafetyDashboardService {
           available: false,
           reason: eligible.reason ?? 'NO_EMPLOYEE_RECORD',
         };
-    if (tasksAvailable) {
+    if (tasksAvailable && ctx.employeeId !== null) {
       const tasks = await this.machineTasks(ctx, eligible, filter);
       const due = tasks.filter((t) => {
         const d = t.dueAt ?? t.deadlineAt;
-        return d !== null && d.getTime() <= endInstant.getTime();
+        return (
+          t.kind === 'MINE' &&
+          d !== null &&
+          d.getTime() <= endInstant.getTime()
+        );
       });
       const machineIds = [...new Set(due.map((t) => t.machineId))];
       const machines =
@@ -2549,11 +2554,12 @@ export class SafetyDashboardService {
       cWhere === null
         ? { available: false, reason: 'CAPA_OPS_REQUIRED: no corrective-action operation is effective' }
         : { available: true };
-    if (cWhere !== null) {
+    if (cWhere !== null && ctx.employeeId !== null) {
       const maxEnd = [...endDateMap.values()].sort().at(-1);
       const rows = await this.prisma.safetyCorrectiveAction.findMany({
         where: {
           ...cWhere,
+          assignedToEmployeeId: ctx.employeeId,
           status: { notIn: ['VERIFIED', 'CLOSED'] },
           dueDate: { not: null, ...(maxEnd !== undefined ? { lte: maxEnd } : {}) },
         },
@@ -2654,13 +2660,14 @@ export class SafetyDashboardService {
           }
         }
         const submitted =
-          obligations.length === 0
+          obligations.length === 0 || ctx.employeeId === null
             ? []
             : await this.prisma.safetyRecord.findMany({
                 where: {
                   companyId,
                   siteId: { in: scopeSites.map((s) => s.id) },
                   ...audience,
+                  submittedByEmployeeId: ctx.employeeId,
                   status: { in: ['SUBMITTED', 'UNDER_REVIEW', 'ACCEPTED'] },
                   workDate: {
                     gte: new Date(minDate + 'T00:00:00.000Z'),

@@ -138,12 +138,24 @@ function makeDocUow() {
           documentNumber: data.documentNumber ?? null,
           expiryDate: data.expiryDate ?? null,
           createdAt: new Date(),
+          verificationStatus: 'PENDING',
+          rejectionReason: null,
+          version: 0,
         };
         contractorDocs.push(rec);
         return rec;
       },
       listDocuments: async () => contractorDocs,
       findDocumentById: async (_c, _cid, id) => contractorDocs.find((d) => d.id === id) ?? null,
+      verifyDocument: async (_c, _cid, id, expectedVersion, data) => {
+        const rec = contractorDocs.find((d) => d.id === id);
+        if (!rec) return null;
+        if (expectedVersion !== undefined && (rec.version ?? 0) !== expectedVersion) return null;
+        rec.verificationStatus = data.verificationStatus;
+        rec.rejectionReason = data.rejectionReason;
+        rec.version = (rec.version ?? 0) + 1;
+        return rec;
+      },
     },
     profiles: {
       upsert: async () => {
@@ -293,5 +305,78 @@ describe('Mobile Labour & Contractor document upload, list, and stream', () => {
         documentType: 'LABOUR_LICENCE',
       }),
     ).rejects.toThrow(LabourValidationError);
+  });
+
+  it('verifies and rejects contractor documents with reason check, version guard, and op check', async () => {
+    const svc = new LabourService(
+      makeDocUow(),
+      async () => ['LABOUR_CONTRACTOR_MANAGE'],
+      undefined,
+      async (_a, _c, f) => ({
+        id: DOC_ID,
+        originalFileName: f.fileName,
+        contentType: f.declaredContentType ?? 'application/pdf',
+        sizeBytes: f.body.length,
+      }),
+      undefined,
+      undefined,
+      undefined,
+      (path) => `http://localhost:3050${path}?sig=ok`,
+    );
+
+    const uploaded = await svc.uploadContractorDocument(actor, COMPANY_ID, CONTRACTOR_ID, {
+      body: Buffer.from('%PDF-1.4'),
+      fileName: 'licence.pdf',
+      declaredContentType: 'application/pdf',
+      documentType: 'LABOUR_LICENCE',
+    });
+
+    // Reject without reason fails validation
+    await expect(
+      svc.verifyContractorDocument(actor, COMPANY_ID, CONTRACTOR_ID, uploaded.id, {
+        status: 'REJECTED',
+      }),
+    ).rejects.toThrow(LabourValidationError);
+
+    // Verify succeeds and increments version
+    const verified = await svc.verifyContractorDocument(
+      actor,
+      COMPANY_ID,
+      CONTRACTOR_ID,
+      uploaded.id,
+      { status: 'VERIFIED', expectedVersion: 0 },
+    );
+    expect(verified.verificationStatus).toBe('VERIFIED');
+    expect(verified.rejectionReason).toBeNull();
+    expect(verified.version).toBe(1);
+
+    // Stale expectedVersion throws conflict
+    await expect(
+      svc.verifyContractorDocument(actor, COMPANY_ID, CONTRACTOR_ID, uploaded.id, {
+        status: 'REJECTED',
+        rejectionReason: 'Blurry scan',
+        expectedVersion: 0,
+      }),
+    ).rejects.toThrow(/modified concurrently/i);
+
+    // Reject with reason and current version succeeds
+    const rejected = await svc.verifyContractorDocument(
+      actor,
+      COMPANY_ID,
+      CONTRACTOR_ID,
+      uploaded.id,
+      { status: 'REJECTED', rejectionReason: 'Expired licence', expectedVersion: 1 },
+    );
+    expect(rejected.verificationStatus).toBe('REJECTED');
+    expect(rejected.rejectionReason).toBe('Expired licence');
+    expect(rejected.version).toBe(2);
+
+    // Unauthorized actor without LABOUR_CONTRACTOR_MANAGE is denied
+    const unauthSvc = new LabourService(makeDocUow(), async () => []);
+    await expect(
+      unauthSvc.verifyContractorDocument(actor, COMPANY_ID, CONTRACTOR_ID, uploaded.id, {
+        status: 'VERIFIED',
+      }),
+    ).rejects.toThrow(/LABOUR_CONTRACTOR_MANAGE/);
   });
 });

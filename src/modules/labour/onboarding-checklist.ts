@@ -62,6 +62,35 @@ export function evaluateLabourOnboarding(params: {
   };
 }
 
+export function getVerifiedContractorDocTypes(
+  docs: readonly {
+    documentType: string;
+    verificationStatus?: string | null;
+    expiryDate?: Date | null;
+    createdAt?: Date;
+  }[],
+  now: Date = new Date(),
+): Set<string> {
+  const todayUtcMs = Date.UTC(
+    now.getUTCFullYear(),
+    now.getUTCMonth(),
+    now.getUTCDate(),
+  );
+  const sorted = [...docs].sort(
+    (a, b) => (b.createdAt?.getTime() ?? 0) - (a.createdAt?.getTime() ?? 0),
+  );
+  const seen = new Set<string>();
+  const verified = new Set<string>();
+  for (const doc of sorted) {
+    if (seen.has(doc.documentType)) continue;
+    seen.add(doc.documentType);
+    if (doc.verificationStatus !== 'VERIFIED') continue;
+    if (doc.expiryDate != null && doc.expiryDate.getTime() < todayUtcMs) continue;
+    verified.add(doc.documentType);
+  }
+  return verified;
+}
+
 export function evaluateContractorOnboarding(
   contractor: {
     contactPhone?: string | null;
@@ -79,6 +108,7 @@ export function evaluateContractorOnboarding(
     bankIfscCode?: string | null;
   },
   now: Date = new Date(),
+  verifiedDocTypes?: ReadonlySet<string>,
 ): OnboardingStatus {
   const missing: OnboardingMissingItem[] = [];
   const todayUtcMs = Date.UTC(
@@ -98,18 +128,19 @@ export function evaluateContractorOnboarding(
   if (!contractor.address?.trim()) {
     missing.push({ key: 'ADDRESS', label: 'Office / Site Address', category: 'PROFILE' });
   }
-  if (!contractor.gstNumber?.trim()) {
+  if (!contractor.gstNumber?.trim() && !verifiedDocTypes?.has('GST_CERTIFICATE')) {
     missing.push({ key: 'GST_NUMBER', label: 'GSTIN', category: 'TAX' });
   }
-  if (!contractor.panNumber?.trim()) {
+  if (!contractor.panNumber?.trim() && !verifiedDocTypes?.has('PAN_CARD')) {
     missing.push({ key: 'PAN_NUMBER', label: 'PAN Number', category: 'TAX' });
   }
   if (!contractor.workOrderRef?.trim()) {
     missing.push({ key: 'WORK_ORDER_REF', label: 'Work Order Reference', category: 'CONTRACT' });
   }
   if (
-    !contractor.labourLicenceNo?.trim() ||
-    isExpired(contractor.labourLicenceValidUntil)
+    (!contractor.labourLicenceNo?.trim() ||
+      isExpired(contractor.labourLicenceValidUntil)) &&
+    !verifiedDocTypes?.has('LABOUR_LICENCE')
   ) {
     missing.push({
       key: 'LABOUR_LICENCE',
@@ -118,8 +149,9 @@ export function evaluateContractorOnboarding(
     });
   }
   if (
-    !contractor.wcPolicyNo?.trim() ||
-    isExpired(contractor.wcPolicyValidUntil)
+    (!contractor.wcPolicyNo?.trim() ||
+      isExpired(contractor.wcPolicyValidUntil)) &&
+    !verifiedDocTypes?.has('WC_POLICY')
   ) {
     missing.push({
       key: 'WC_POLICY',
@@ -128,9 +160,10 @@ export function evaluateContractorOnboarding(
     });
   }
   if (
-    !contractor.bankAccountName?.trim() ||
-    !contractor.bankAccountNo?.trim() ||
-    !contractor.bankIfscCode?.trim()
+    (!contractor.bankAccountName?.trim() ||
+      !contractor.bankAccountNo?.trim() ||
+      !contractor.bankIfscCode?.trim()) &&
+    !verifiedDocTypes?.has('BANK_PROOF')
   ) {
     missing.push({ key: 'BANK_DETAILS', label: 'Bank Account & IFSC', category: 'BANK' });
   }

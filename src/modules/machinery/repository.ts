@@ -22,10 +22,10 @@ export function makeMachineryRepos(tx: Tx): MachineryRepos {
                   ],
                 }
               : {}),
-            ...(filter.cursor !== undefined ? { id: { gt: filter.cursor.id } } : {}),
           },
-          orderBy: { id: 'asc' },
+          orderBy: [{ name: 'asc' }, { id: 'asc' }],
           take: filter.limit + 1,
+          ...(filter.cursor !== undefined ? { cursor: { id: filter.cursor.id }, skip: 1 } : {}),
         }),
       create: (data) => tx.machineryProvider.create({ data }),
       update: async (companyId, id, expectedVersion, data) => {
@@ -54,10 +54,10 @@ export function makeMachineryRepos(tx: Tx): MachineryRepos {
                   ],
                 }
               : {}),
-            ...(filter.cursor !== undefined ? { id: { gt: filter.cursor.id } } : {}),
           },
-          orderBy: { id: 'asc' },
+          orderBy: [{ name: 'asc' }, { id: 'asc' }],
           take: filter.limit + 1,
+          ...(filter.cursor !== undefined ? { cursor: { id: filter.cursor.id }, skip: 1 } : {}),
         }),
       create: (data) => tx.machineryCategory.create({ data }),
       update: async (companyId, id, expectedVersion, data) => {

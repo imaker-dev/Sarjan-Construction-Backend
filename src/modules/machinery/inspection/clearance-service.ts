@@ -656,10 +656,10 @@ export class MachineClearanceService {
       where: {
         companyId,
         machineId,
-        ...(filter.cursor !== undefined ? { id: { gt: filter.cursor } } : {}),
       },
-      orderBy: { id: 'asc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: limit + 1,
+      ...(filter.cursor !== undefined ? { cursor: { id: filter.cursor }, skip: 1 } : {}),
       include: {
         reviews: {
           orderBy: { reviewedAt: 'asc' },
@@ -2105,10 +2105,10 @@ export class MachineClearanceService {
       where: {
         companyId,
         machineId,
-        ...(filter.cursor !== undefined ? { id: { gt: filter.cursor } } : {}),
       },
-      orderBy: { id: 'asc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: limit + 1,
+      ...(filter.cursor !== undefined ? { cursor: { id: filter.cursor }, skip: 1 } : {}),
     });
     const page = rows.slice(0, limit);
     return {
@@ -2130,10 +2130,10 @@ export class MachineClearanceService {
       where: {
         companyId,
         machineId,
-        ...(filter.cursor !== undefined ? { id: { gt: filter.cursor } } : {}),
       },
-      orderBy: { id: 'asc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: limit + 1,
+      ...(filter.cursor !== undefined ? { cursor: { id: filter.cursor }, skip: 1 } : {}),
     });
     const page = rows.slice(0, limit);
     return {
@@ -2393,9 +2393,9 @@ export class MachineClearanceService {
     const machine = await this.machineOr404(companyId, machineId);
     await this.enforceRead(actor, companyId, machine);
     const limit = Math.min(Math.max(filter.limit ?? 25, 1), 100);
-    // Cursor: ISO timestamp — events strictly after it, ties broken by
-    // insertion order within the merged read window. Per-machine volumes
-    // are operationally small; each source query is independently bounded.
+    // Cursor: ISO timestamp — events strictly before it, matching descending
+    // order. Per-machine volumes are operationally small; each source query
+    // is independently bounded.
     const since = filter.cursor !== undefined ? new Date(filter.cursor) : null;
     const kinds = new Set(
       filter.kinds ?? [
@@ -2409,7 +2409,7 @@ export class MachineClearanceService {
       ],
     );
     const events: { at: Date; kind: string; summary: string; entityId: string }[] = [];
-    const after = (d: Date) => since === null || d > since;
+    const after = (d: Date) => since === null || d < since;
 
     if (kinds.has('INSPECTION')) {
       const reports = await this.prisma.machineHealthReport.findMany({

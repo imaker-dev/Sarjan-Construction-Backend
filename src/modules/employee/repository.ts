@@ -148,46 +148,6 @@ export async function ensurePlacementRoleAssignment(
     }
   }
 
-  // Department-operation-gated requester grant — category-independent.
-  const requesterOp = await tx.departmentOperation.findFirst({
-    where: {
-      companyId,
-      departmentId: dept.id,
-      operationKey: MACHINERY_REQUEST_CREATE_OP,
-      status: 'ACTIVE',
-    },
-    select: { id: true },
-  });
-  if (requesterOp !== null) {
-    const role = await ensureSystemRole(tx, companyId, MACHINERY_REQUESTER_ROLE_KEY);
-    if (role) {
-      const existing = await tx.roleAssignment.findFirst({
-        where: {
-          companyId,
-          principalId,
-          roleId: role.id,
-          revokedAt: null,
-          grantedVia: 'PLACEMENT',
-          ...scopeWhere(dept, scopeType),
-        },
-        select: { id: true },
-      });
-      if (existing === null) {
-        const created = await tx.roleAssignment.create({
-          data: {
-            companyId,
-            principalId,
-            roleId: role.id,
-            ...scopeData(dept, scopeType),
-            grantedByPrincipalId,
-            grantedVia: 'PLACEMENT',
-          },
-          select: { id: true },
-        });
-        granted.push({ assignmentId: created.id, roleKey: MACHINERY_REQUESTER_ROLE_KEY });
-      }
-    }
-  }
   return granted;
 }
 

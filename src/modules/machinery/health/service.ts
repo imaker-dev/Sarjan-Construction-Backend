@@ -551,7 +551,7 @@ export class MachineHealthService {
         createdAt: true,
         updatedAt: true,
       },
-      orderBy: { id: 'asc' },
+      orderBy: [{ name: 'asc' }, { id: 'asc' }],
       take: limit + 1,
       ...(query.cursor ? { cursor: { id: decodeCursor(query.cursor) }, skip: 1 } : {}),
     });
@@ -2392,7 +2392,7 @@ export class MachineHealthService {
         ...(query.siteId ? { siteId: query.siteId } : {}),
         ...(query.status ? { status: query.status } : {}),
       },
-      orderBy: { id: 'asc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: limit + 1,
       ...(query.cursor ? { cursor: { id: decodeCursor(query.cursor) }, skip: 1 } : {}),
     });
@@ -2588,7 +2588,7 @@ export class MachineHealthService {
           },
         },
       },
-      orderBy: { id: 'asc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: limit + 1,
       ...(query.cursor ? { cursor: { id: decodeCursor(query.cursor) }, skip: 1 } : {}),
     });

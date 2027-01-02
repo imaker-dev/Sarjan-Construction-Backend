@@ -2432,6 +2432,7 @@ export class MachineDashboardService {
               category: 'MACHINERY',
             },
             select: { id: true, code: true, name: true, siteId: true, scopeType: true },
+            orderBy: { name: 'asc' },
           }),
           this.prisma.machineryCategory.findMany({
             where: { companyId, status: 'PUBLISHED' },

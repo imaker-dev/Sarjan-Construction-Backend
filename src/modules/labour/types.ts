@@ -364,6 +364,18 @@ export interface LabourRepos {
       contractorId: string,
       docRowId: string,
     ) => Promise<AttachedDocumentRecord | null>;
+    verifyDocument?: (
+      companyId: string,
+      contractorId: string,
+      docRowId: string,
+      expectedVersion: number | undefined,
+      data: {
+        verificationStatus: 'VERIFIED' | 'REJECTED';
+        verifiedByPrincipalId: string;
+        verifiedAt: Date;
+        rejectionReason: string | null;
+      },
+    ) => Promise<AttachedDocumentRecord | null>;
   };
   engagements: {
     create(data: Record<string, unknown>): Promise<LabourEngagement>;

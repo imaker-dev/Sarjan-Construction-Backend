@@ -927,8 +927,8 @@ export class MachineOperatorService {
         ...(cursor !== null
           ? {
               OR: [
-                { createdAt: { gt: cursor.createdAt } },
-                { createdAt: cursor.createdAt, id: { gt: cursor.id } },
+                { createdAt: { lt: cursor.createdAt } },
+                { createdAt: cursor.createdAt, id: { lt: cursor.id } },
               ],
             }
           : {}),
@@ -946,7 +946,7 @@ export class MachineOperatorService {
           : {}),
       },
       select: PROFILE_SELECT,
-      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: filter.limit + 1,
     });
     const page = rows.slice(0, filter.limit);

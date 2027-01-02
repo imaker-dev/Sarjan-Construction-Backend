@@ -884,11 +884,11 @@ export class MachineFuelReconciliationService {
     if (!scopes.companyWide) {
       where.OR = [{ siteId: { in: scopes.siteIds } }, { projectId: { in: scopes.projectIds } }];
     }
-    if (filter.cursor !== undefined) where.id = { gt: filter.cursor };
     const rows = await this.prisma.machineFuelReconciliationCase.findMany({
       where: where as never,
-      orderBy: { id: 'asc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: limit + 1,
+      ...(filter.cursor !== undefined ? { cursor: { id: filter.cursor }, skip: 1 } : {}),
     });
     const page = rows.slice(0, limit);
     return {

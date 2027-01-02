@@ -4190,13 +4190,11 @@ export class MachineFuelService {
     if (!scopes.companyWide) {
       where.OR = [{ siteId: { in: scopes.siteIds } }, { projectId: { in: scopes.projectIds } }];
     }
-    if (filter.cursor !== undefined) {
-      where.id = { gt: filter.cursor };
-    }
     const rows = await this.prisma.machineFuelStorage.findMany({
       where: where as never,
-      orderBy: { id: 'asc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: limit + 1,
+      ...(filter.cursor !== undefined ? { cursor: { id: filter.cursor }, skip: 1 } : {}),
     });
     // Intersect with operation visibility — one batch evaluation.
     const emp = await this.prisma.employee.findFirst({
@@ -4411,10 +4409,10 @@ export class MachineFuelService {
         companyId,
         storageId,
         ...(filter.status !== undefined ? { status: filter.status as never } : {}),
-        ...(filter.cursor !== undefined ? { id: { gt: filter.cursor } } : {}),
       },
-      orderBy: { id: 'asc' },
+      orderBy: [{ deliveredAt: 'desc' }, { id: 'desc' }],
       take: limit + 1,
+      ...(filter.cursor !== undefined ? { cursor: { id: filter.cursor }, skip: 1 } : {}),
     });
     const page = rows.slice(0, limit);
     const enriched = await this.enrichReceiptsWithDocuments(this.prisma, companyId, page);
@@ -4453,10 +4451,10 @@ export class MachineFuelService {
         companyId,
         storageId,
         ...(filter.status !== undefined ? { status: filter.status as never } : {}),
-        ...(filter.cursor !== undefined ? { id: { gt: filter.cursor } } : {}),
       },
-      orderBy: { id: 'asc' },
+      orderBy: [{ countedAt: 'desc' }, { id: 'desc' }],
       take: limit + 1,
+      ...(filter.cursor !== undefined ? { cursor: { id: filter.cursor }, skip: 1 } : {}),
     });
     const page = rows.slice(0, limit);
     return {
@@ -4493,10 +4491,10 @@ export class MachineFuelService {
         companyId,
         storageId,
         ...(filter.status !== undefined ? { status: filter.status as never } : {}),
-        ...(filter.cursor !== undefined ? { id: { gt: filter.cursor } } : {}),
       },
-      orderBy: { id: 'asc' },
+      orderBy: [{ proposedAt: 'desc' }, { id: 'desc' }],
       take: limit + 1,
+      ...(filter.cursor !== undefined ? { cursor: { id: filter.cursor }, skip: 1 } : {}),
     });
     const page = rows.slice(0, limit);
     return {
@@ -4533,10 +4531,10 @@ export class MachineFuelService {
         companyId,
         storageId,
         ...(filter.status !== undefined ? { status: filter.status as never } : {}),
-        ...(filter.cursor !== undefined ? { id: { gt: filter.cursor } } : {}),
       },
-      orderBy: { id: 'asc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: limit + 1,
+      ...(filter.cursor !== undefined ? { cursor: { id: filter.cursor }, skip: 1 } : {}),
     });
     const page = rows.slice(0, limit);
     return {
@@ -4591,10 +4589,10 @@ export class MachineFuelService {
         companyId,
         ...(dirFilter as Record<string, unknown>),
         ...(filter.status !== undefined ? { status: filter.status as never } : {}),
-        ...(filter.cursor !== undefined ? { id: { gt: filter.cursor } } : {}),
       },
-      orderBy: { id: 'asc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: limit + 1,
+      ...(filter.cursor !== undefined ? { cursor: { id: filter.cursor }, skip: 1 } : {}),
     });
     const page = rows.slice(0, limit);
     return {
@@ -4620,10 +4618,10 @@ export class MachineFuelService {
         companyId,
         ...(filter.storageId !== undefined ? { storageId: filter.storageId } : {}),
         ...(filter.status !== undefined ? { status: filter.status as never } : {}),
-        ...(filter.cursor !== undefined ? { id: { gt: filter.cursor } } : {}),
       },
-      orderBy: { id: 'asc' },
+      orderBy: [{ openedAt: 'desc' }, { id: 'desc' }],
       take: limit + 1,
+      ...(filter.cursor !== undefined ? { cursor: { id: filter.cursor }, skip: 1 } : {}),
     });
     // Batch authorization: resolve visible storage set once, filter in
     // memory — never per-row operation queries.
@@ -7450,11 +7448,11 @@ export class MachineFuelService {
         },
       ];
     }
-    if (filter.cursor !== undefined) where.id = { gt: filter.cursor };
     const rows = await this.prisma.machineFuelRequest.findMany({
       where: where as never,
-      orderBy: { id: 'asc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: limit + 1,
+      ...(filter.cursor !== undefined ? { cursor: { id: filter.cursor }, skip: 1 } : {}),
     });
     // Intersect with REQUEST_VIEW (or REVIEW for the inbox) — batch-evaluated
     // over the involved departments; own requests always visible.
@@ -7565,11 +7563,11 @@ export class MachineFuelService {
         ...(filter.to !== undefined ? { lte: new Date(filter.to) } : {}),
       };
     }
-    if (filter.cursor !== undefined) where.id = { gt: filter.cursor };
     const rows = await this.prisma.machineFuelIssue.findMany({
       where: where as never,
-      orderBy: { id: 'asc' },
+      orderBy: [{ dispensedAt: 'desc' }, { id: 'desc' }],
       take: limit + 1,
+      ...(filter.cursor !== undefined ? { cursor: { id: filter.cursor }, skip: 1 } : {}),
     });
     const page = rows.slice(0, limit);
     return {
@@ -7612,11 +7610,11 @@ export class MachineFuelService {
     const where: Record<string, unknown> = { companyId, storageId };
     if (filter.kind !== undefined) where.kind = filter.kind;
     if (filter.machineId !== undefined) where.machineId = filter.machineId;
-    if (filter.cursor !== undefined) where.id = { gt: filter.cursor };
     const rows = await this.prisma.machineFuelReturn.findMany({
       where: where as never,
-      orderBy: { id: 'asc' },
+      orderBy: [{ measuredAt: 'desc' }, { id: 'desc' }],
       take: limit + 1,
+      ...(filter.cursor !== undefined ? { cursor: { id: filter.cursor }, skip: 1 } : {}),
     });
     const page = rows.slice(0, limit);
     return {
@@ -7650,14 +7648,14 @@ export class MachineFuelService {
         ...(filter.to !== undefined ? { lte: new Date(filter.to) } : {}),
       };
     }
-    if (filter.cursor !== undefined) where.id = { gt: filter.cursor };
     if (!scopes.companyWide) {
       where.OR = [{ siteId: { in: scopes.siteIds } }, { projectId: { in: scopes.projectIds } }];
     }
     const rows = await this.prisma.machineFuelFill.findMany({
       where: where as never,
-      orderBy: { id: 'asc' },
+      orderBy: [{ dispensedAt: 'desc' }, { id: 'desc' }],
       take: limit + 1,
+      ...(filter.cursor !== undefined ? { cursor: { id: filter.cursor }, skip: 1 } : {}),
     });
     let visible = rows;
     if (rows.length > 0) {
@@ -7780,11 +7778,11 @@ export class MachineFuelService {
     const where: Record<string, unknown> = { companyId };
     if (filter.storageId !== undefined) where.storageId = filter.storageId;
     if (filter.status !== undefined) where.status = filter.status;
-    if (filter.cursor !== undefined) where.id = { gt: filter.cursor };
     const rows = await this.prisma.machineFuelDispute.findMany({
       where: where as never,
-      orderBy: { id: 'asc' },
+      orderBy: [{ raisedAt: 'desc' }, { id: 'desc' }],
       take: limit + 1,
+      ...(filter.cursor !== undefined ? { cursor: { id: filter.cursor }, skip: 1 } : {}),
     });
     let visible = rows;
     if (rows.length > 0) {

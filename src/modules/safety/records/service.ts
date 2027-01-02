@@ -2311,15 +2311,14 @@ export class SafetyRecordService {
         const existing = cellMap.get(key);
         if (!existing) {
           cellMap.set(key, {
-            status: 'SUBMITTED',
+            status: 'MISSING',
             recordCount: 0,
-            documentCount: 1,
+            documentCount: 0,
             siteDocumentCount: 1,
             latestRecordId: null,
             latestSiteDocumentLinkId: doc.id,
           });
         } else {
-          existing.documentCount += 1;
           existing.siteDocumentCount = (existing.siteDocumentCount ?? 0) + 1;
           existing.latestSiteDocumentLinkId ??= doc.id;
         }

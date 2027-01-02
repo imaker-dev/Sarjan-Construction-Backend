@@ -758,13 +758,21 @@ export class SafetyService {
         hazard,
         hazard,
         EVT_SAFETY_HAZARD_SUBMITTED,
-        {
-          audience: true,
-          reviewers: true,
-          leadership: true,
-          emailTo: ['reviewers'],
-          emailReason: 'reported',
-        },
+        audience.mode === 'EMPLOYEES'
+          ? {
+              audience: true,
+              reviewers: false,
+              leadership: false,
+              emailTo: ['audience'],
+              emailReason: 'reported',
+            }
+          : {
+              audience: true,
+              reviewers: true,
+              leadership: true,
+              emailTo: ['reviewers'],
+              emailReason: 'reported',
+            },
       );
       const refreshed =
         audience.mode === 'EMPLOYEES'

@@ -575,7 +575,7 @@ export class WalletService {
           ...(!useOffset && page.cursor !== undefined ? { cursor: { id: page.cursor } } : {}),
           skip: useOffset ? offset : page.cursor !== undefined ? 1 : 0,
           take: useOffset ? limit : limit + 1,
-          orderBy: { id: 'asc' },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           include: { site: { select: { id: true, code: true, name: true, projectId: true } } },
         }),
         repos.tx.siteWallet.count({ where: baseWhere }),
@@ -955,9 +955,9 @@ export class WalletService {
           companyId,
           ...(filter.siteId !== undefined ? { siteId: filter.siteId } : {}),
           ...(siteIds !== undefined ? { siteId: { in: siteIds } } : {}),
-          ...(filter.cursor !== undefined ? { id: { gt: filter.cursor } } : {}),
         },
-        orderBy: { id: 'asc' },
+        ...(filter.cursor !== undefined ? { cursor: { id: filter.cursor }, skip: 1 } : {}),
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         take: limit + 1,
         include: {
           site: {
@@ -3231,8 +3231,8 @@ table.lines td.r, table.lines th.r { text-align: right; }
       where: {
         companyId,
         ...(filter.status !== undefined ? { status: filter.status as 'ACTIVE' | 'INACTIVE' } : {}),
-        ...(filter.cursor !== undefined ? { id: { gt: filter.cursor } } : {}),
       },
+      ...(filter.cursor !== undefined ? { cursor: { id: filter.cursor }, skip: 1 } : {}),
       orderBy: [{ code: 'asc' }, { id: 'asc' }],
       take: limit + 1,
     });

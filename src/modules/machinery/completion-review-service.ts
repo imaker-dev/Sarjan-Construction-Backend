@@ -234,15 +234,30 @@ export class MachineCompletionReviewService {
       where: { companyId, delegateEmployeeId: emp.id, status: 'ACTIVE' },
       select: { allocationId: true },
     });
+    const cursor = decodeInboxCursor(filter.cursor);
     const delegatedIds = delegated.map((d) => d.allocationId);
     const rows = await this.prisma.machineAllocation.findMany({
       where: {
         companyId,
         workReportRequired: true,
         completionReviewStatus: { in: ['PENDING_REVIEW', 'DISPUTED'] },
-        OR: [
-          { requestingDepartmentId: { in: [...opDepts] } },
-          ...(delegatedIds.length > 0 ? [{ id: { in: delegatedIds } }] : []),
+        AND: [
+          {
+            OR: [
+              { requestingDepartmentId: { in: [...opDepts] } },
+              ...(delegatedIds.length > 0 ? [{ id: { in: delegatedIds } }] : []),
+            ],
+          },
+          ...(cursor !== null
+            ? [
+                {
+                  OR: [
+                    { createdAt: { lt: cursor.createdAt } },
+                    { createdAt: cursor.createdAt, id: { lt: cursor.id } },
+                  ],
+                },
+              ]
+            : []),
         ],
       },
       select: {
@@ -1091,5 +1106,24 @@ export class MachineCompletionReviewService {
       }
     }
     return [...new Set(out)];
+  }
+}
+
+const INBOX_CURSOR_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function decodeInboxCursor(cursor: string | undefined): { createdAt: Date; id: string } | null {
+  if (cursor === undefined || cursor.length === 0) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')) as {
+      c?: unknown;
+      i?: unknown;
+    };
+    if (typeof parsed.c !== 'string' || typeof parsed.i !== 'string') throw new Error('bad');
+    if (!INBOX_CURSOR_UUID_RE.test(parsed.i)) throw new Error('bad');
+    const createdAt = new Date(parsed.c);
+    if (Number.isNaN(createdAt.getTime())) throw new Error('bad');
+    return { createdAt, id: parsed.i };
+  } catch {
+    throw new AppError(422, 'MACHINERY_VALIDATION', 'cursor: malformed cursor');
   }
 }

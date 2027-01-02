@@ -100,6 +100,15 @@ const ContractorOptionalCreateFields = {
   paymentTermsDays: Type.Optional(Type.Integer({ minimum: 0 })),
 };
 
+const VerifyContractorDocBody = Type.Object(
+  {
+    status: Type.Union([Type.Literal('VERIFIED'), Type.Literal('REJECTED')]),
+    rejectionReason: Type.Optional(Type.String({ minLength: 1, maxLength: 500 })),
+    expectedVersion: Type.Optional(Type.Integer({ minimum: 0 })),
+  },
+  { additionalProperties: false },
+);
+
 const CreateContractorBody = Type.Object(
   {
     code: Type.Optional(Type.String({ minLength: 1, maxLength: 40 })),
@@ -553,6 +562,28 @@ export function labourRoutes(service: LabourService) {
           .header('content-disposition', `inline; filename="${file.fileName}"`)
           .header('cache-control', 'private, max-age=300')
           .send(file.stream);
+      },
+    );
+
+    app.post(
+      '/labour-contractors/:id/documents/:docId/verify',
+      {
+        schema: { tags: ['Labour'], params: DocParams, body: VerifyContractorDocBody },
+        ...guarded,
+      },
+      async (req) => {
+        const { id, docId } = req.params as { id: string; docId: string };
+        return service.verifyContractorDocument(
+          actorOf(req),
+          companyIdOf(req),
+          id,
+          docId,
+          req.body as {
+            status: 'VERIFIED' | 'REJECTED';
+            rejectionReason?: string;
+            expectedVersion?: number;
+          },
+        );
       },
     );
 

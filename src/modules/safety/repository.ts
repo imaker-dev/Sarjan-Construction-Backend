@@ -840,7 +840,7 @@ export function makeSafetyRepos(
       list: async (companyId, filter) => {
         const rows = await tx.safetyIncident.findMany({
           where: buildScopeWhere(companyId, filter),
-          orderBy: { id: 'asc' },
+          orderBy: [{ occurredAt: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
           take: filter.limit + 1,
           ...(filter.cursor !== undefined ? { cursor: { id: filter.cursor }, skip: 1 } : {}),
         });
@@ -897,7 +897,7 @@ export function makeSafetyRepos(
       list: async (companyId, filter): Promise<SafetyPage<SafetyInspection>> => {
         const rows = await tx.safetyInspection.findMany({
           where: buildScopeWhere(companyId, filter),
-          orderBy: { id: 'asc' },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           take: filter.limit + 1,
           ...(filter.cursor !== undefined ? { cursor: { id: filter.cursor }, skip: 1 } : {}),
         });
@@ -972,7 +972,7 @@ export function makeSafetyRepos(
       list: async (companyId, filter) => {
         const rows = await tx.safetyCorrectiveAction.findMany({
           where: buildScopeWhere(companyId, filter),
-          orderBy: { id: 'asc' },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           take: filter.limit + 1,
           ...(filter.cursor !== undefined ? { cursor: { id: filter.cursor }, skip: 1 } : {}),
         });
@@ -999,7 +999,7 @@ export function makeSafetyRepos(
             companyId,
             ...(filter.status !== undefined ? { status: filter.status as never } : {}),
           },
-          orderBy: { id: 'asc' },
+          orderBy: [{ name: 'asc' }, { id: 'asc' }],
           take: filter.limit + 1,
           ...(filter.cursor !== undefined ? { cursor: { id: filter.cursor }, skip: 1 } : {}),
         });
@@ -1052,7 +1052,7 @@ export function makeSafetyRepos(
       list: async (companyId, filter) => {
         const rows = await tx.safetyRecord.findMany({
           where: buildRecordWhere(companyId, filter),
-          orderBy: { id: 'asc' },
+          orderBy: [{ workDate: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
           take: filter.limit + 1,
           ...(filter.cursor !== undefined ? { cursor: { id: filter.cursor }, skip: 1 } : {}),
         });
@@ -1111,7 +1111,7 @@ export function makeSafetyRepos(
             designation: true,
             joiningDate: true,
           },
-          orderBy: { id: 'asc' },
+          orderBy: [{ displayName: 'asc' }, { id: 'asc' }],
           take: limit + 1,
           ...(filter.cursor !== undefined ? { cursor: { id: filter.cursor }, skip: 1 } : {}),
         });

@@ -39,7 +39,7 @@ export class ComplianceService {
   async list(companyId: string) {
     return this.prisma.complianceRecord.findMany({
       where: { companyId, status: { not: 'ARCHIVED' } },
-      orderBy: [{ category: 'asc' }, { createdAt: 'asc' }],
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     });
   }
 

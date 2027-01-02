@@ -100,7 +100,7 @@ export class AuditService {
 
     const rows = await this.prisma.auditLog.findMany({
       where,
-      orderBy: { occurredAt: 'desc' },
+      orderBy: [{ occurredAt: 'desc' }, { id: 'desc' }],
       take: limit + 1,
       ...(query.cursor
         ? {

@@ -6,6 +6,7 @@ import type { SignedPhotoParams } from './photo-url.js';
 import {
   evaluateContractorOnboarding,
   evaluateLabourOnboarding,
+  getVerifiedContractorDocTypes,
   type OnboardingMissingItem,
 } from './onboarding-checklist.js';
 import { auditEntry } from '../organization/service.js';
@@ -983,7 +984,14 @@ export class LabourService {
         companyId,
         access,
       );
-      const onboarding = evaluateContractorOnboarding(contractor);
+      const docs = repos.contractors.listDocuments
+        ? await repos.contractors.listDocuments(companyId, id)
+        : [];
+      const onboarding = evaluateContractorOnboarding(
+        contractor,
+        new Date(),
+        getVerifiedContractorDocTypes(docs),
+      );
       return {
         ...this.projectContractor(contractor, includeSensitive),
         ...onboarding,
@@ -1030,7 +1038,14 @@ export class LabourService {
       const contractor = await repos.contractors.findById(companyId, contractorId);
       if (contractor === null) throw new LabourEntityNotFoundError('Contractor');
       await this.assertContractorInBoundary(repos, actor, companyId, contractor, access);
-      const onboarding = evaluateContractorOnboarding(contractor);
+      const docs = repos.contractors.listDocuments
+        ? await repos.contractors.listDocuments(companyId, contractorId)
+        : [];
+      const onboarding = evaluateContractorOnboarding(
+        contractor,
+        new Date(),
+        getVerifiedContractorDocTypes(docs),
+      );
       if (onboarding.onboardingPendingCount === 0) {
         return {
           sent: false,
@@ -2839,6 +2854,71 @@ export class LabourService {
         companyId,
         contractorId,
       );
+    });
+  }
+
+  async verifyContractorDocument(
+    actor: ActorContext,
+    companyId: string,
+    contractorId: string,
+    docRowId: string,
+    input: {
+      status: 'VERIFIED' | 'REJECTED';
+      rejectionReason?: string;
+      expectedVersion?: number;
+    },
+  ) {
+    return this.uow.run(async (repos) => {
+      const access = await this.resolveActor(repos, actor, companyId);
+      this.requireOperation(access, OP_LABOUR_CONTRACTOR_MANAGE);
+      const contractor = await repos.contractors.findById(companyId, contractorId);
+      if (contractor === null) throw new LabourEntityNotFoundError('Contractor');
+      await this.assertContractorInBoundary(repos, actor, companyId, contractor, access);
+      if (!repos.contractors.findDocumentById || !repos.contractors.verifyDocument) {
+        throw new LabourValidationError('document', 'verification not supported');
+      }
+      const existing = await repos.contractors.findDocumentById(companyId, contractorId, docRowId);
+      if (existing === null) throw new LabourEntityNotFoundError('ContractorDocument');
+      const trimmedReason = input.rejectionReason?.trim();
+      if (input.status === 'REJECTED' && !trimmedReason) {
+        throw new LabourValidationError('rejectionReason', 'is required when rejecting a document');
+      }
+      const updated = await repos.contractors.verifyDocument(
+        companyId,
+        contractorId,
+        docRowId,
+        input.expectedVersion,
+        {
+          verificationStatus: input.status,
+          verifiedByPrincipalId: actor.actorId,
+          verifiedAt: new Date(),
+          rejectionReason: input.status === 'REJECTED' ? trimmedReason ?? null : null,
+        },
+      );
+      if (updated === null) throw new LabourConflictError();
+      await repos.audit.record(
+        auditEntry(actor, {
+          companyId,
+          action:
+            input.status === 'VERIFIED'
+              ? 'CONTRACTOR_DOCUMENT_VERIFIED'
+              : 'CONTRACTOR_DOCUMENT_REJECTED',
+          entityType: 'CONTRACTOR_DOCUMENT',
+          entityId: updated.id,
+          ...(existing.verificationStatus !== undefined
+            ? { statusBefore: existing.verificationStatus }
+            : {}),
+          statusAfter: input.status,
+          metadata: {
+            contractorId,
+            documentType: updated.documentType,
+            ...(input.status === 'REJECTED' && trimmedReason
+              ? { rejectionReason: trimmedReason }
+              : {}),
+          },
+        }),
+      );
+      return updated;
     });
   }
 

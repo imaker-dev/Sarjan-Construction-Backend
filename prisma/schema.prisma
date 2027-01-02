@@ -765,7 +765,8 @@ model Principal {
   decidedBudgetRevisions    BudgetRevision[]            @relation("BudgetRevisionDecider")
   workforceExitsRecorded    SiteWorkforceExit[]         @relation("SiteWorkforceExitActor")
   budgetReviewDecisions     BudgetReviewDecision[]
-  verifiedEmployeeDocuments EmployeeDocument[]          @relation("EmployeeDocVerifier")
+  verifiedEmployeeDocuments  EmployeeDocument[]          @relation("EmployeeDocVerifier")
+  verifiedContractorDocuments ContractorDocument[]       @relation("ContractorDocVerifier")
   attachedProjectDocuments  ProjectDocument[]           @relation("ProjectDocAttacher")
   attachedSiteDocuments     SiteDocument[]              @relation("SiteDocAttacher")
   walletFundingRequested    WalletFundingRequest[]      @relation("WalletFundingRequester")
@@ -4807,20 +4808,26 @@ enum ContractorDocumentType {
 }
 
 model ContractorDocument {
-  id             String                 @id @default(uuid()) @db.Uuid
-  companyId      String                 @db.Uuid
-  contractorId   String                 @db.Uuid
-  documentId     String                 @db.Uuid
-  documentType   ContractorDocumentType
-  title          String                 @db.VarChar(200)
-  documentNumber String?                @db.VarChar(80)
-  expiryDate     DateTime?              @db.Date
-  createdAt      DateTime               @default(now()) @db.Timestamptz
-  updatedAt      DateTime               @updatedAt @db.Timestamptz
+  id                    String                     @id @default(uuid()) @db.Uuid
+  companyId             String                     @db.Uuid
+  contractorId          String                     @db.Uuid
+  documentId            String                     @db.Uuid
+  documentType          ContractorDocumentType
+  title                 String                     @db.VarChar(200)
+  documentNumber        String?                    @db.VarChar(80)
+  expiryDate            DateTime?                  @db.Date
+  verificationStatus    DocumentVerificationStatus @default(PENDING)
+  verifiedByPrincipalId String?                    @db.Uuid
+  verifiedAt            DateTime?                  @db.Timestamptz
+  rejectionReason       String?                    @db.VarChar(500)
+  version               Int                        @default(0)
+  createdAt             DateTime                   @default(now()) @db.Timestamptz
+  updatedAt             DateTime                   @updatedAt @db.Timestamptz
 
   company    Company    @relation(fields: [companyId], references: [id], onDelete: Restrict)
   contractor Contractor @relation(fields: [contractorId, companyId], references: [id, companyId], onDelete: Restrict)
   document   Document   @relation(fields: [documentId, companyId], references: [id, companyId], onDelete: Restrict)
+  verifiedBy Principal? @relation("ContractorDocVerifier", fields: [verifiedByPrincipalId], references: [id], onDelete: Restrict)
 
   @@unique([id, companyId])
   @@index([companyId, contractorId, documentType])

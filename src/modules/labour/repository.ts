@@ -170,7 +170,7 @@ export function makeLabourRepos(tx: Prisma.TransactionClient): LabourRepos {
             contactPhone: true,
             status: true,
           },
-          orderBy: { id: 'asc' },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           take: limit,
         });
       },
@@ -563,7 +563,7 @@ export function makeLabourRepos(tx: Prisma.TransactionClient): LabourRepos {
           tx.contractor.count({ where }),
           tx.contractor.findMany({
             where,
-            orderBy: { id: 'asc' },
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
             take: filter.limit + 1,
             ...(filter.cursor !== undefined
               ? { cursor: { id: filter.cursor }, skip: 1 }
@@ -600,6 +600,9 @@ export function makeLabourRepos(tx: Prisma.TransactionClient): LabourRepos {
             title: true,
             documentNumber: true,
             expiryDate: true,
+            verificationStatus: true,
+            rejectionReason: true,
+            version: true,
             createdAt: true,
           },
         }),
@@ -615,6 +618,9 @@ export function makeLabourRepos(tx: Prisma.TransactionClient): LabourRepos {
             title: true,
             documentNumber: true,
             expiryDate: true,
+            verificationStatus: true,
+            rejectionReason: true,
+            version: true,
             createdAt: true,
           },
         }),
@@ -632,9 +638,49 @@ export function makeLabourRepos(tx: Prisma.TransactionClient): LabourRepos {
             title: true,
             documentNumber: true,
             expiryDate: true,
+            verificationStatus: true,
+            rejectionReason: true,
+            version: true,
             createdAt: true,
           },
         }),
+      verifyDocument: async (companyId, contractorId, docRowId, expectedVersion, data) => {
+        const res = await tx.contractorDocument.updateMany({
+          where: {
+            companyId,
+            contractorId,
+            OR: [{ id: docRowId }, { documentId: docRowId }],
+            ...(expectedVersion !== undefined ? { version: expectedVersion } : {}),
+          },
+          data: {
+            verificationStatus: data.verificationStatus,
+            verifiedByPrincipalId: data.verifiedByPrincipalId,
+            verifiedAt: data.verifiedAt,
+            rejectionReason: data.rejectionReason,
+            version: { increment: 1 },
+          },
+        });
+        if (res.count === 0) return null;
+        return tx.contractorDocument.findFirst({
+          where: {
+            companyId,
+            contractorId,
+            OR: [{ id: docRowId }, { documentId: docRowId }],
+          },
+          select: {
+            id: true,
+            documentId: true,
+            documentType: true,
+            title: true,
+            documentNumber: true,
+            expiryDate: true,
+            verificationStatus: true,
+            rejectionReason: true,
+            version: true,
+            createdAt: true,
+          },
+        });
+      },
     },
     engagements: {
       create: async (data): Promise<LabourEngagement> => {
@@ -671,7 +717,7 @@ export function makeLabourRepos(tx: Prisma.TransactionClient): LabourRepos {
       listForEmployee: async (companyId, employeeId, filter) => {
         const rows = await tx.labourEngagement.findMany({
           where: { companyId, employeeId },
-          orderBy: { id: 'asc' },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           take: filter.limit + 1,
           ...(filter.cursor !== undefined ? { cursor: { id: filter.cursor }, skip: 1 } : {}),
         });
@@ -716,7 +762,7 @@ export function makeLabourRepos(tx: Prisma.TransactionClient): LabourRepos {
           tx.labourEngagement.count({ where }),
           tx.labourEngagement.findMany({
             where,
-            orderBy: { id: 'asc' },
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
             take: filter.limit + 1,
             ...(filter.cursor !== undefined
               ? { cursor: { id: filter.cursor }, skip: 1 }

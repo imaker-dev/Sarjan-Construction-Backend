@@ -127,7 +127,11 @@ export function makePlatformRepos(tx: Tx): PlatformRepos {
       findById: (companyId, id) => tx.company.findFirst({ where: { id } }),
       findPlatform: () => tx.company.findFirst({ where: { isPlatform: true } }),
       findByCode: (code) => tx.company.findFirst({ where: { code } }),
-      list: () => tx.company.findMany({ where: { isPlatform: false }, orderBy: { id: 'asc' } }),
+      list: () =>
+        tx.company.findMany({
+          where: { isPlatform: false },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        }),
       create: (data) => tx.company.create({ data: data as never }),
       update: (id, data) => tx.company.update({ where: { id }, data: data as never }),
       getDetails: (id) =>

@@ -530,9 +530,10 @@ export class MachineFuelConsumptionService {
     if (filter.to !== undefined)
       where.observedAt = { ...(where.observedAt as object), lte: new Date(filter.to) };
     const rows = await this.prisma.machineFuelLevelObservation.findMany({
-      where: { ...where, ...(filter.cursor !== undefined ? { id: { gt: filter.cursor } } : {}) },
-      orderBy: [{ observedAt: 'asc' }, { id: 'asc' }],
+      where: where as never,
+      orderBy: [{ observedAt: 'desc' }, { id: 'desc' }],
       take: limit + 1,
+      ...(filter.cursor !== undefined ? { cursor: { id: filter.cursor }, skip: 1 } : {}),
     });
     const page = rows.slice(0, limit);
     return {
@@ -1651,10 +1652,10 @@ export class MachineFuelConsumptionService {
         machineId,
         ...(filter.method !== undefined ? { method: filter.method } : {}),
         ...(filter.currentOnly === true ? { supersededById: null } : {}),
-        ...(filter.cursor !== undefined ? { id: { gt: filter.cursor } } : {}),
       },
-      orderBy: [{ cycleStartAt: 'desc' }, { id: 'asc' }],
+      orderBy: [{ cycleStartAt: 'desc' }, { id: 'desc' }],
       take: limit + 1,
+      ...(filter.cursor !== undefined ? { cursor: { id: filter.cursor }, skip: 1 } : {}),
     });
     const page = rows.slice(0, limit);
     return {

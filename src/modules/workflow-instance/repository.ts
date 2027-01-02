@@ -356,7 +356,7 @@ export function makeWorkflowInstanceRepos(tx: Tx): WorkflowInstanceRepos {
               : {}),
             ...(filter?.assigneeValue ? { assigneeValue: filter.assigneeValue } : {}),
           },
-          orderBy: { id: 'asc' },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         }),
       listPermissionKeyCandidates: async (companyId, filter) => {
         const rows = await tx.approvalTask.findMany({
@@ -420,10 +420,10 @@ export function makeWorkflowInstanceRepos(tx: Tx): WorkflowInstanceRepos {
             companyId,
             ...(args.status ? { status: args.status as never } : {}),
             ...(args.workflowInstanceId ? { workflowInstanceId: args.workflowInstanceId } : {}),
-            ...(args.cursor !== undefined ? { id: { gt: args.cursor } } : {}),
             OR: or,
           },
-          orderBy: { id: 'asc' },
+          ...(args.cursor !== undefined ? { cursor: { id: args.cursor }, skip: 1 } : {}),
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           take: args.limit + 1,
         });
       },
