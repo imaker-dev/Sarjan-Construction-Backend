@@ -57,6 +57,7 @@ const CreateSessionBody = Type.Object(
       maxItems: 10,
     }),
     audience: AudienceSchema,
+    responsibleEmployeeId: Type.Optional(Uuid),
     idempotencyKey: IdemKey,
   },
   { additionalProperties: false },
@@ -166,6 +167,7 @@ const CreateScheduleBody = Type.Object(
     audience: AudienceSchema,
     effectiveFrom: Type.Optional(IsoDate),
     effectiveUntil: Type.Optional(IsoDate),
+    defaultAssigneeId: Type.Optional(Uuid),
     idempotencyKey: IdemKey,
   },
   { additionalProperties: false },
@@ -189,6 +191,7 @@ const PatchScheduleBody = Type.Object(
     status: Type.Optional(Type.Union([Type.Literal('ACTIVE'), Type.Literal('PAUSED')])),
     effectiveFrom: Type.Optional(IsoDate),
     effectiveUntil: Type.Optional(IsoDate),
+    defaultAssigneeId: Type.Optional(Type.Union([Uuid, Type.Null()])),
     ...Versioned,
   },
   { additionalProperties: false },
@@ -228,9 +231,105 @@ const ListQuery = Type.Object({
   ),
   dateFrom: Type.Optional(IsoDate),
   dateTo: Type.Optional(IsoDate),
+  assignedTo: Type.Optional(Uuid),
+  assignment: Type.Optional(
+    Type.Union([
+      Type.Literal('ASSIGNED'),
+      Type.Literal('UNASSIGNED'),
+      Type.Literal('NEEDS_ATTENTION'),
+    ]),
+  ),
   cursor: Type.Optional(Uuid),
   limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
 });
+
+const MyTasksQuery = Type.Object({
+  siteId: Type.Optional(Uuid),
+  status: Type.Optional(
+    Type.Union([
+      Type.Literal('SCHEDULED'),
+      Type.Literal('OPEN'),
+      Type.Literal('CLOSED'),
+      Type.Literal('CANCELLED'),
+    ]),
+  ),
+  dateFrom: Type.Optional(IsoDate),
+  dateTo: Type.Optional(IsoDate),
+  cursor: Type.Optional(Uuid),
+  limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
+});
+
+const MyTaskItem = Type.Object({
+  sessionId: Uuid,
+  title: Type.String(),
+  topic: Type.String(),
+  siteId: Uuid,
+  meetingPoint: Type.Union([Type.String(), Type.Null()]),
+  businessDate: Type.String(),
+  timezone: Type.Union([Type.String(), Type.Null()]),
+  scheduledStartAt: Type.Union([Type.String({ format: 'date-time' }), Type.Null()]),
+  scheduledEndAt: Type.Union([Type.String({ format: 'date-time' }), Type.Null()]),
+  startMode: Type.Union([Type.Literal('AUTOMATIC'), Type.Literal('MANUAL'), Type.Null()]),
+  attendanceMethod: Type.Union([
+    Type.Literal('QR'),
+    Type.Literal('MANUAL'),
+    Type.Literal('BOTH'),
+    Type.Null(),
+  ]),
+  assignedToEmployeeId: Uuid,
+  assignedAt: Type.Union([Type.String({ format: 'date-time' }), Type.Null()]),
+  assignmentState: Type.Union([Type.Literal('ASSIGNED'), Type.Literal('NEEDS_ATTENTION')]),
+  status: Type.Union([
+    Type.Literal('SCHEDULED'),
+    Type.Literal('OPEN'),
+    Type.Literal('CLOSED'),
+    Type.Literal('CANCELLED'),
+  ]),
+  counts: Type.Object({
+    total: Type.Integer(),
+    pending: Type.Integer(),
+    present: Type.Integer(),
+    absent: Type.Integer(),
+  }),
+  actions: Type.Object({
+    canStart: Type.Boolean(),
+    canMarkAttendance: Type.Boolean(),
+    canClose: Type.Boolean(),
+  }),
+  version: Type.Integer(),
+});
+
+const MyTasksResponse = Type.Object({
+  items: Type.Array(MyTaskItem),
+  nextCursor: Type.Union([Uuid, Type.Null()]),
+});
+
+const AssignResponsibilityBody = Type.Object(
+  {
+    employeeId: Type.Union([Uuid, Type.Null()]),
+    reason: Type.Optional(Type.String({ minLength: 1, maxLength: 500 })),
+    ...Versioned,
+    idempotencyKey: Type.Optional(IdemKey),
+  },
+  { additionalProperties: false },
+);
+
+const AssignmentHistoryResponse = Type.Array(
+  Type.Object({
+    id: Uuid,
+    sessionId: Uuid,
+    action: Type.Union([
+      Type.Literal('ASSIGNED'),
+      Type.Literal('REASSIGNED'),
+      Type.Literal('UNASSIGNED'),
+    ]),
+    fromEmployeeId: Type.Union([Uuid, Type.Null()]),
+    toEmployeeId: Type.Union([Uuid, Type.Null()]),
+    reason: Type.Union([Type.String(), Type.Null()]),
+    actorPrincipalId: Uuid,
+    createdAt: Type.String({ format: 'date-time' }),
+  }),
+);
 
 const RosterQuery = Type.Object({
   status: Type.Optional(
@@ -356,6 +455,38 @@ export function tvtRoutes(service: TvtService) {
         ),
     );
 
+    // "My TVT Tasks" — the assignee's personal inbox. Identity is derived
+    // from the authenticated principal; no client-supplied employeeId is
+    // trusted. Requester-safe: it only ever returns the caller's own
+    // assignments, so no permission/scope gate applies.
+    app.get(
+      '/tvt/my-tasks',
+      {
+        schema: {
+          tags: ['TVT Sessions'],
+          description:
+            'Assigned TVT tasks for the logged-in Safety employee (self-derived identity). ' +
+            'assignmentState NEEDS_ATTENTION means the assignment is stale (membership/ops/login lost) — actions will be rejected.',
+          querystring: MyTasksQuery,
+          response: { 200: MyTasksResponse },
+        },
+        preHandler: [app.authenticate, app.tenantCompanyGuard],
+      },
+      async (req) => {
+        const q = req.query as Record<string, unknown>;
+        return service.myTasks(actorOf(req), companyIdOf(req), {
+          ...(q.siteId !== undefined ? { siteId: q.siteId as string } : {}),
+          ...(q.status !== undefined
+            ? { status: q.status as TvtSessionStatus }
+            : {}),
+          ...(q.dateFrom !== undefined ? { dateFrom: q.dateFrom as string } : {}),
+          ...(q.dateTo !== undefined ? { dateTo: q.dateTo as string } : {}),
+          ...(q.cursor !== undefined ? { cursor: q.cursor as string } : {}),
+          limit: typeof q.limit === 'number' ? q.limit : 50,
+        });
+      },
+    );
+
     app.post(
       '/tvt/sessions',
       {
@@ -387,6 +518,12 @@ export function tvtRoutes(service: TvtService) {
           ...(q.status !== undefined ? { status: q.status as TvtSessionStatus } : {}),
           ...(q.dateFrom !== undefined ? { dateFrom: q.dateFrom as string } : {}),
           ...(q.dateTo !== undefined ? { dateTo: q.dateTo as string } : {}),
+          ...(q.assignedTo !== undefined
+            ? { assignedToEmployeeId: q.assignedTo as string }
+            : {}),
+          ...(q.assignment === 'UNASSIGNED' ? { unassignedOnly: true } : {}),
+          ...(q.assignment === 'ASSIGNED' ? { assignedOnly: true } : {}),
+          ...(q.assignment === 'NEEDS_ATTENTION' ? { needsAttention: true } : {}),
           ...(q.cursor !== undefined ? { cursor: q.cursor as string } : {}),
           limit: typeof q.limit === 'number' ? q.limit : 50,
         });
@@ -442,6 +579,51 @@ export function tvtRoutes(service: TvtService) {
           companyIdOf(req),
           (req.params as { id: string }).id,
           req.body as Parameters<TvtService['patchSession']>[3],
+        ),
+    );
+
+    app.post(
+      '/tvt/sessions/:id/assignment',
+      {
+        schema: {
+          tags: ['TVT Sessions'],
+          description:
+            'Assign, reassign or clear the responsible Safety employee. ' +
+            'employeeId = employee to take responsibility (422 TVT_ASSIGNEE_INELIGIBLE with actionable reasons when not eligible); ' +
+            'employeeId = null clears the assignment. reason is required when replacing/clearing an existing assignment. ' +
+            'Only SCHEDULED/OPEN sessions accept changes — CLOSED/CANCELLED are historical (409 TVT_INVALID_TRANSITION).',
+          params: IdParams,
+          body: AssignResponsibilityBody,
+        },
+        ...perm('TVT_SESSION_MANAGE', atSession),
+      },
+      async (req) =>
+        service.assignResponsibility(
+          actorOf(req),
+          companyIdOf(req),
+          (req.params as { id: string }).id,
+          req.body as Parameters<TvtService['assignResponsibility']>[3],
+        ),
+    );
+
+    app.get(
+      '/tvt/sessions/:id/assignments',
+      {
+        schema: {
+          tags: ['TVT Sessions'],
+          description:
+            'Immutable assignment ledger for the session (assign/reassign/unassign ' +
+            'with actor, reason and timestamps). Records who was assigned, not who conducted.',
+          params: IdParams,
+          response: { 200: AssignmentHistoryResponse },
+        },
+        ...perm('TVT_SESSION_READ', atSession),
+      },
+      async (req) =>
+        service.listAssignmentHistory(
+          actorOf(req),
+          companyIdOf(req),
+          (req.params as { id: string }).id,
         ),
     );
 

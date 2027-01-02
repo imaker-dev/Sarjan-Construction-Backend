@@ -57,13 +57,38 @@ interface FakeDb {
   >;
   outboxEvents: { eventKey: string; eventType: string; recipientPrincipalIds: string[] }[];
   recipientPrincipalIds: string[]; // what the recipients repo resolves
-  autoPunchIns?: Array<{
+  assignments: {
+    id: string;
+    sessionId: string;
+    action: string;
+    fromEmployeeId: string | null;
+    toEmployeeId: string | null;
+    reason: string | null;
+    actorPrincipalId: string;
+    createdAt: Date;
+  }[];
+  /** Employee directory for assignee eligibility checks. */
+  assignees: Map<
+    string,
+    {
+      status: string;
+      principalId: string | null;
+      principalStatus: string | null;
+      safetySiteIds: string[];
+      safetyProjectIds: string[];
+      safetyCompanyWide: boolean;
+    }
+  >;
+  /** Per-employee effective ops — overrides opts.ops when present. */
+  employeeOps?: Map<string, string[]>;
+  leadershipPrincipals?: string[];
+  autoPunchIns?: {
     companyId: string;
     siteId: string;
     projectId: string | null;
     businessDate: string;
     employeeIds: readonly string[];
-  }>;
+  }[];
 }
 
 function makeRepos(
@@ -147,10 +172,54 @@ function makeRepos(
             { employeeCode: 'EC-' + id.slice(-4), displayName: 'Worker ' + id.slice(-4) },
           ]),
         ),
+      findAssignees: async (_c, ids) => {
+        const map = new Map<
+          string,
+          { status: string; principalId: string | null; principalStatus: string | null }
+        >();
+        for (const id of ids) {
+          const a = db.assignees.get(id);
+          if (a !== undefined) {
+            map.set(id, {
+              status: a.status,
+              principalId: a.principalId,
+              principalStatus: a.principalStatus,
+            });
+          }
+        }
+        return map;
+      },
+      principalIdsFor: async (_c, ids) => {
+        const map = new Map<string, string>();
+        for (const id of ids) {
+          const a = db.assignees.get(id);
+          if (a !== undefined && a.principalId !== null && a.principalStatus === 'ACTIVE') {
+            map.set(id, a.principalId);
+          }
+        }
+        return map;
+      },
     },
     departments: {
       filterSiteDepartments: async (_c, siteId, ids) =>
         new Set(ids.filter((i) => i === DEPT && siteId === SITE)),
+      safetyMembershipScopes: async (_c, ids) => {
+        const map = new Map<
+          string,
+          { siteIds: Set<string>; projectIds: Set<string>; companyWide: boolean }
+        >();
+        for (const id of ids) {
+          const a = db.assignees.get(id);
+          if (a !== undefined) {
+            map.set(id, {
+              siteIds: new Set(a.safetySiteIds),
+              projectIds: new Set(a.safetyProjectIds),
+              companyWide: a.safetyCompanyWide,
+            });
+          }
+        }
+        return map;
+      },
     },
     contractors: {
       filterActive: async (_c, ids) => new Set(ids.filter((i) => i === CONTRACTOR)),
@@ -169,11 +238,15 @@ function makeRepos(
           cancelledByPrincipalId: null,
           conductedAt: new Date(),
           scheduleId: null,
+          assignedToEmployeeId: null,
+          assignedAt: null,
+          assignedByPrincipalId: null,
           version: 0,
           createdAt: new Date(),
           updatedAt: new Date(),
           ...data,
         };
+        if (row.assignedToEmployeeId !== null) row.assignedAt = new Date();
         db.sessions.set(row.id, row);
         return row;
       },
@@ -185,6 +258,18 @@ function makeRepos(
         let rows = [...db.sessions.values()].filter((r) => r.companyId === companyId);
         if (filter.siteId !== undefined) rows = rows.filter((r) => r.siteId === filter.siteId);
         if (filter.status !== undefined) rows = rows.filter((r) => r.status === filter.status);
+        const { dateFrom, dateTo } = filter;
+        if (dateFrom !== undefined) rows = rows.filter((r) => r.businessDate >= dateFrom);
+        if (dateTo !== undefined) rows = rows.filter((r) => r.businessDate <= dateTo);
+        if (filter.assignedToEmployeeId !== undefined) {
+          rows = rows.filter((r) => r.assignedToEmployeeId === filter.assignedToEmployeeId);
+        }
+        if (filter.unassignedOnly === true) {
+          rows = rows.filter((r) => r.assignedToEmployeeId === null);
+        }
+        if (filter.assignedOnly === true) {
+          rows = rows.filter((r) => r.assignedToEmployeeId !== null);
+        }
         if (filter.allowedSiteIds !== undefined || filter.allowedProjectIds !== undefined) {
           rows = rows.filter(
             (r) =>
@@ -232,6 +317,7 @@ function makeRepos(
         const row: TvtRecurringSchedule = {
           id: `sched-${db.schedules.size + 1}`,
           status: 'ACTIVE',
+          defaultAssigneeId: null,
           version: 0,
           createdAt: new Date(),
           updatedAt: new Date(),
@@ -293,6 +379,22 @@ function makeRepos(
           .slice(0, filter.limit)
           .map((e) => ({ ...e, employeeCode: 'EC', displayName: 'W' }));
         return { items, nextCursor: null };
+      },
+      countsForSessions: async (_c, sessionIds) => {
+        const map = new Map<
+          string,
+          { total: number; pending: number; present: number; absent: number }
+        >();
+        for (const sessionId of sessionIds) {
+          const rows = [...db.expectations.values()].filter((e) => e.sessionId === sessionId);
+          map.set(sessionId, {
+            total: rows.length,
+            pending: rows.filter((e) => e.status === 'PENDING').length,
+            present: rows.filter((e) => e.status === 'PRESENT').length,
+            absent: rows.filter((e) => e.status === 'ABSENT').length,
+          });
+        }
+        return map;
       },
       counts: async (_c, sessionId) => {
         const rows = [...db.expectations.values()].filter((e) => e.sessionId === sessionId);
@@ -437,6 +539,16 @@ function makeRepos(
     access: {
       hasRoleAssignment: async () => false,
       listAssignedProjectIds: async () => boundary.projectIds ?? [],
+      listLeadershipPrincipalIds: async () => db.leadershipPrincipals ?? [],
+    },
+    assignments: {
+      create: async (data) => {
+        const row = { id: `asg-${db.assignments.length + 1}`, createdAt: new Date(), ...data };
+        db.assignments.push(row);
+        return row;
+      },
+      list: async (_c, sessionId) =>
+        db.assignments.filter((a) => a.sessionId === sessionId) as never,
     },
     audit: {
       record: async (entry) => {
@@ -470,7 +582,8 @@ function makeService(
 ) {
   return new TvtService(
     makeUow(db, { ops: opts.ops ?? ALL_OPS, boundary: opts.boundary }),
-    async () => opts.ops ?? ALL_OPS,
+    async (_companyId, employeeId) =>
+      db.employeeOps?.get(employeeId) ?? opts.ops ?? ALL_OPS,
     opts.now ?? (() => new Date('2026-12-09T00:00:00Z')),
   );
 }
@@ -509,6 +622,9 @@ function seedSession(db: FakeDb, over: Partial<TvtSession> = {}): TvtSession {
     conductedBy: ACTOR_EMP,
     audience: { allSiteWorkforce: true },
     expectedCount: 0,
+    assignedToEmployeeId: null,
+    assignedAt: null,
+    assignedByPrincipalId: null,
     version: 0,
     createdAt: new Date(),
     updatedAt: new Date(),
@@ -544,6 +660,8 @@ beforeEach(() => {
     dispatches: new Map(),
     outboxEvents: [],
     recipientPrincipalIds: [],
+    assignments: [],
+    assignees: new Map(),
   };
 });
 
@@ -1371,5 +1489,288 @@ describe('TVT -> labour workAttendance auto-punch-in', () => {
       businessDate: s.businessDate,
       employeeIds: [EMP_B],
     });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Responsible Safety-employee assignment
+// ---------------------------------------------------------------------------
+const EMP_SAFETY = '99999999-9999-4999-8999-999999999995';
+const EMP_SAFETY_2 = '99999999-9999-4999-8999-999999999996';
+const PRIN_SAFETY = 'aaaaaaa0-0000-4000-8000-000000000001';
+const PRIN_SAFETY_2 = 'aaaaaaa0-0000-4000-8000-000000000002';
+const PRIN_ACTOR_EMP = 'aaaaaaa0-0000-4000-8000-000000000099';
+
+function seedAssignee(
+  db: FakeDb,
+  employeeId: string,
+  over: Partial<{
+    status: string;
+    principalId: string | null;
+    principalStatus: string | null;
+    safetySiteIds: string[];
+    safetyProjectIds: string[];
+    safetyCompanyWide: boolean;
+  }> = {},
+) {
+  db.assignees.set(employeeId, {
+    status: 'ACTIVE',
+    principalId: 'prin-' + employeeId.slice(-4),
+    principalStatus: 'ACTIVE',
+    safetySiteIds: [SITE],
+    safetyProjectIds: [],
+    safetyCompanyWide: false,
+    ...over,
+  });
+}
+
+describe('responsibility assignment', () => {
+  it('creates a session with an eligible assignee — ledger + notification', async () => {
+    seedAssignee(db, EMP_SAFETY, { principalId: PRIN_SAFETY });
+    const svc = makeService(db);
+    const s = await svc.createSession(actor, COMPANY, {
+      ...CREATE_INPUT,
+      responsibleEmployeeId: EMP_SAFETY,
+    });
+    expect(s.assignedToEmployeeId).toBe(EMP_SAFETY);
+    expect(s.assignedByPrincipalId).toBe(ACTOR);
+    expect(s.assignedAt).not.toBeNull();
+    expect(db.assignments).toHaveLength(1);
+    expect(db.assignments[0]).toMatchObject({
+      action: 'ASSIGNED',
+      fromEmployeeId: null,
+      toEmployeeId: EMP_SAFETY,
+      actorPrincipalId: ACTOR,
+    });
+    const evt = db.outboxEvents.find((e) => e.eventType === 'TVT_RESPONSIBILITY_ASSIGNED');
+    expect(evt?.recipientPrincipalIds).toEqual([PRIN_SAFETY]);
+  });
+
+  it('rejects an ineligible assignee with actionable reasons', async () => {
+    seedAssignee(db, EMP_SAFETY, { safetySiteIds: [OTHER_SITE] }); // wrong site
+    const svc = makeService(db);
+    const err = (await svc
+      .createSession(actor, COMPANY, { ...CREATE_INPUT, responsibleEmployeeId: EMP_SAFETY })
+      .catch((e: unknown) => e)) as { code?: string; details?: { reasons?: string[] } };
+    expect(err.code).toBe('TVT_ASSIGNEE_INELIGIBLE');
+    expect(err.details?.reasons).toContain('NOT_SAFETY_DEPARTMENT_MEMBER_FOR_SITE');
+    expect(db.sessions.size).toBe(0); // nothing persisted
+  });
+
+  it('rejects inactive employee and missing operations', async () => {
+    seedAssignee(db, EMP_SAFETY, { status: 'INACTIVE' });
+    db.employeeOps = new Map([[EMP_SAFETY, ['SAFETY_TVT_SESSION_CONDUCT']]]); // record op missing
+    const svc = makeService(db);
+    const err = (await svc
+      .createSession(actor, COMPANY, { ...CREATE_INPUT, responsibleEmployeeId: EMP_SAFETY })
+      .catch((e: unknown) => e)) as { details?: { reasons?: string[] } };
+    expect(err.details?.reasons).toEqual(
+      expect.arrayContaining([
+        'EMPLOYEE_INACTIVE',
+        'MISSING_OPERATION:SAFETY_TVT_ATTENDANCE_RECORD',
+      ]),
+    );
+  });
+
+  it('assign / reassign / unassign — history, notifications, version guard', async () => {
+    seedAssignee(db, EMP_SAFETY, { principalId: PRIN_SAFETY });
+    seedAssignee(db, EMP_SAFETY_2, { principalId: PRIN_SAFETY_2 });
+    const svc = makeService(db);
+    const s = seedSession(db);
+
+    const a1 = await svc.assignResponsibility(actor, COMPANY, s.id, {
+      employeeId: EMP_SAFETY,
+      expectedVersion: 0,
+    });
+    expect(a1.assignedToEmployeeId).toBe(EMP_SAFETY);
+    expect(a1.version).toBe(1);
+
+    // Reassignment requires a reason.
+    await expect(
+      svc.assignResponsibility(actor, COMPANY, s.id, {
+        employeeId: EMP_SAFETY_2,
+        expectedVersion: 1,
+      }),
+    ).rejects.toBeInstanceOf(TvtValidationError);
+
+    const a2 = await svc.assignResponsibility(actor, COMPANY, s.id, {
+      employeeId: EMP_SAFETY_2,
+      reason: 'Shift rotation',
+      expectedVersion: 1,
+    });
+    expect(a2.assignedToEmployeeId).toBe(EMP_SAFETY_2);
+    const reassignEvt = db.outboxEvents.find(
+      (e) => e.eventType === 'TVT_RESPONSIBILITY_REASSIGNED',
+    );
+    expect(reassignEvt?.recipientPrincipalIds.sort()).toEqual(
+      [PRIN_SAFETY, PRIN_SAFETY_2].sort(),
+    );
+
+    // Same-target call is an idempotent no-op — no extra history row.
+    const noop = await svc.assignResponsibility(actor, COMPANY, s.id, {
+      employeeId: EMP_SAFETY_2,
+      expectedVersion: 2,
+    });
+    expect(noop.version).toBe(2);
+
+    const a3 = await svc.assignResponsibility(actor, COMPANY, s.id, {
+      employeeId: null,
+      reason: 'Left site',
+      expectedVersion: 2,
+    });
+    expect(a3.assignedToEmployeeId).toBeNull();
+
+    expect(db.assignments.map((a) => a.action)).toEqual([
+      'ASSIGNED',
+      'REASSIGNED',
+      'UNASSIGNED',
+    ]);
+    const history = await svc.listAssignmentHistory(actor, COMPANY, s.id);
+    expect(history).toHaveLength(3);
+
+    // Stale version is a conflict.
+    const s4 = seedSession(db, { id: 'sess-9' });
+    await expect(
+      svc.assignResponsibility(actor, COMPANY, s4.id, {
+        employeeId: EMP_SAFETY,
+        expectedVersion: 5,
+      }),
+    ).rejects.toBeInstanceOf(TvtConflictError);
+
+    // CLOSED sessions are historical — no assignment changes.
+    const closed = seedSession(db, { id: 'sess-closed', status: 'CLOSED' });
+    await expect(
+      svc.assignResponsibility(actor, COMPANY, closed.id, {
+        employeeId: EMP_SAFETY,
+        expectedVersion: 0,
+      }),
+    ).rejects.toBeInstanceOf(TvtTransitionError);
+  });
+
+  it('gates operational actions to the current assignee only', async () => {
+    seedAssignee(db, EMP_SAFETY);
+    seedAssignee(db, ACTOR_EMP, { principalId: PRIN_ACTOR_EMP });
+    const svc = makeService(db);
+    // Assigned to EMP_SAFETY — the actor (ACTOR_EMP, all ops) is not the assignee.
+    const s = seedSession(db, { assignedToEmployeeId: EMP_SAFETY });
+    await expect(svc.startSession(actor, COMPANY, s.id)).rejects.toMatchObject({
+      code: 'TVT_NOT_ASSIGNEE',
+    });
+
+    // Reassign to the actor — now start works.
+    await svc.assignResponsibility(actor, COMPANY, s.id, {
+      employeeId: ACTOR_EMP,
+      reason: 'Takeover',
+      expectedVersion: 0,
+    });
+    const started = await svc.startSession(actor, COMPANY, s.id);
+    expect(started.status).toBe('OPEN');
+  });
+
+  it('blocks the former assignee immediately after reassignment', async () => {
+    seedAssignee(db, EMP_SAFETY);
+    seedAssignee(db, ACTOR_EMP, { principalId: PRIN_ACTOR_EMP });
+    const svc = makeService(db);
+    const s = seedSession(db, {
+      assignedToEmployeeId: ACTOR_EMP,
+      status: 'OPEN',
+      attendanceMethod: 'MANUAL',
+    });
+    db.expectations.set(`${s.id}:${EMP_A}`, {
+      id: 'exp-a',
+      sessionId: s.id,
+      employeeId: EMP_A,
+      expected: true,
+      status: 'PENDING',
+      method: null,
+      markedAt: null,
+      markedByPrincipalId: null,
+      version: 0,
+    });
+    await svc.markManual(actor, COMPANY, s.id, {
+      employeeIds: [EMP_A],
+      idempotencyKey: 'k-before',
+    });
+    // Reassigned away — the same actor loses the action even though ops remain.
+    await svc.assignResponsibility(actor, COMPANY, s.id, {
+      employeeId: EMP_SAFETY,
+      reason: 'Rotation',
+      expectedVersion: 0,
+    });
+    await expect(
+      svc.markManual(actor, COMPANY, s.id, {
+        employeeIds: [EMP_A],
+        idempotencyKey: 'k-after',
+      }),
+    ).rejects.toMatchObject({ code: 'TVT_NOT_ASSIGNEE' });
+  });
+
+  it('rejects a stale assignee and surfaces attention to leadership', async () => {
+    // ACTOR_EMP is assigned but their safety membership ended.
+    seedAssignee(db, ACTOR_EMP, { safetySiteIds: [] });
+    db.leadershipPrincipals = ['lead-principal-1'];
+    const svc = makeService(db);
+    const s = seedSession(db, { assignedToEmployeeId: ACTOR_EMP });
+    await expect(svc.startSession(actor, COMPANY, s.id)).rejects.toMatchObject({
+      code: 'TVT_ASSIGNEE_INELIGIBLE',
+    });
+    const evt = db.outboxEvents.find((e) => e.eventType === 'TVT_ASSIGNMENT_ATTENTION');
+    expect(evt?.recipientPrincipalIds).toEqual(['lead-principal-1']);
+  });
+
+  it('rejects marking after the configured end even while still OPEN', async () => {
+    seedAssignee(db, ACTOR_EMP);
+    const svc = makeService(db, { now: () => new Date('2026-12-10T03:30:00Z') }); // past 03:00 end
+    const s = seedSession(db, { status: 'OPEN', attendanceMethod: 'MANUAL' });
+    await expect(
+      svc.markManual(actor, COMPANY, s.id, {
+        employeeIds: [EMP_A],
+        idempotencyKey: 'k-late',
+      }),
+    ).rejects.toMatchObject({ code: 'TVT_ATTENDANCE_DEADLINE_PASSED' });
+  });
+
+  it('myTasks returns only the caller assignments with safe hints', async () => {
+    seedAssignee(db, ACTOR_EMP);
+    const svc = makeService(db);
+    seedSession(db, { id: 'sess-mine', assignedToEmployeeId: ACTOR_EMP, status: 'OPEN' });
+    seedSession(db, { id: 'sess-other', assignedToEmployeeId: EMP_SAFETY });
+    seedSession(db, { id: 'sess-none' });
+    const page = await svc.myTasks(actor, COMPANY, { limit: 50 });
+    expect(page.items.map((i) => i.sessionId)).toEqual(['sess-mine']);
+    expect(page.items[0]?.actions).toEqual({
+      canStart: false,
+      canMarkAttendance: true,
+      canClose: true,
+    });
+    expect(page.items[0]?.assignmentState).toBe('ASSIGNED');
+  });
+
+  it('recurring default assignee copies into generated sessions; ineligible default surfaces attention', async () => {
+    seedAssignee(db, EMP_SAFETY, { principalId: PRIN_SAFETY });
+    const svc = makeService(db, { now: () => new Date('2026-12-09T01:00:00Z') });
+    const sched = await svc.createSchedule(actor, COMPANY, {
+      ...SCHEDULE_INPUT,
+      defaultAssigneeId: EMP_SAFETY,
+    });
+    expect(sched.defaultAssigneeId).toBe(EMP_SAFETY);
+    await svc.materializeDueSessions();
+    const generated = [...db.sessions.values()];
+    expect(generated.every((g) => g.assignedToEmployeeId === EMP_SAFETY)).toBe(true);
+    expect(db.assignments.every((a) => a.action === 'ASSIGNED')).toBe(true);
+
+    // Ineligible default: session generated unassigned + attention event.
+    db.sessions.clear();
+    db.assignments.length = 0;
+    db.outboxEvents.length = 0;
+    seedAssignee(db, EMP_SAFETY, { principalStatus: 'DEACTIVATED' });
+    db.leadershipPrincipals = ['lead-principal-1'];
+    await svc.materializeDueSessions();
+    const orphan = [...db.sessions.values()];
+    expect(orphan.every((g) => g.assignedToEmployeeId === null)).toBe(true);
+    expect(orphan.length).toBeGreaterThan(0);
+    expect(
+      db.outboxEvents.some((e) => e.eventType === 'TVT_ASSIGNMENT_ATTENTION'),
+    ).toBe(true);
   });
 });

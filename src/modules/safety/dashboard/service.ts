@@ -2227,7 +2227,7 @@ export class SafetyDashboardService {
         const mySessions = await this.prisma.safetyTvtSession.findMany({
           where: {
             companyId,
-            conductedBy: ctx.employeeId,
+            assignedToEmployeeId: ctx.employeeId,
             status: { in: ['SCHEDULED', 'OPEN'] },
             ...(ctx.coverage.allSites ? {} : { siteId: { in: [...ctx.coverage.siteIds] } }),
           },
@@ -2249,6 +2249,37 @@ export class SafetyDashboardService {
               s.status === 'SCHEDULED',
             path: '/api/v1/tvt/sessions/' + s.id,
             hints: s.status === 'SCHEDULED' ? ['START'] : ['MARK_ATTENDANCE', 'CLOSE'],
+          });
+        }
+      }
+      // PI/PD oversight — sessions in scope still awaiting a responsible
+      // Safety employee surface as assign-actions for session managers.
+      if (ctx.ops.has('SAFETY_TVT_SESSION_MANAGE') || ctx.isOwner || ctx.isLeadership) {
+        const unassigned = await this.prisma.safetyTvtSession.findMany({
+          where: {
+            companyId,
+            assignedToEmployeeId: null,
+            status: { in: ['SCHEDULED', 'OPEN'] },
+            ...(ctx.coverage.allSites ? {} : { siteId: { in: [...ctx.coverage.siteIds] } }),
+          },
+          select: { id: true, title: true, siteId: true, status: true, scheduledStartAt: true },
+          take: 100,
+        });
+        for (const s of unassigned) {
+          items.push({
+            type: 'TVT_NEEDS_ASSIGNMENT',
+            id: s.id,
+            title: s.title,
+            siteId: s.siteId,
+            status: s.status,
+            priority: null,
+            dueAt: s.scheduledStartAt?.toISOString() ?? null,
+            overdue:
+              s.scheduledStartAt !== null &&
+              s.scheduledStartAt < ctx.now &&
+              s.status === 'SCHEDULED',
+            path: '/api/v1/tvt/sessions/' + s.id,
+            hints: ['ASSIGN'],
           });
         }
       }

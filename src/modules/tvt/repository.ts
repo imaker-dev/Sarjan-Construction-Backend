@@ -8,6 +8,7 @@ import type {
   TvtRepos,
   TvtRosterEntry,
   TvtSession,
+  TvtSessionAssignment,
   TvtSessionStatus,
   TvtSite,
   TvtUnitOfWork,
@@ -55,9 +56,27 @@ function toSession(row: Prisma.SafetyTvtSessionGetPayload<object>): TvtSession {
     audience: (row.audience as TvtSession['audience']) ?? null,
     expectedCount: row.expectedCount,
     scheduleId: row.scheduleId,
+    assignedToEmployeeId: row.assignedToEmployeeId,
+    assignedAt: row.assignedAt,
+    assignedByPrincipalId: row.assignedByPrincipalId,
     version: row.version,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
+  };
+}
+
+function toAssignment(
+  row: Prisma.SafetyTvtSessionAssignmentGetPayload<object>,
+): TvtSessionAssignment {
+  return {
+    id: row.id,
+    sessionId: row.sessionId,
+    action: row.action as TvtSessionAssignment['action'],
+    fromEmployeeId: row.fromEmployeeId,
+    toEmployeeId: row.toEmployeeId,
+    reason: row.reason,
+    actorPrincipalId: row.actorPrincipalId,
+    createdAt: row.createdAt,
   };
 }
 
@@ -83,6 +102,7 @@ function toSchedule(
     status: row.status,
     effectiveFrom: row.effectiveFrom,
     effectiveUntil: row.effectiveUntil,
+    defaultAssigneeId: row.defaultAssigneeId,
     createdByPrincipalId: row.createdByPrincipalId,
     version: row.version,
     createdAt: row.createdAt,
@@ -249,6 +269,47 @@ function buildRepos(tx: Tx): TvtRepos {
           map.set(r.id, { employeeCode: r.employeeCode, displayName: r.displayName });
         return map;
       },
+      findAssignees: async (companyId, employeeIds) => {
+        const map = new Map<
+          string,
+          { status: string; principalId: string | null; principalStatus: string | null }
+        >();
+        if (employeeIds.length === 0) return map;
+        const rows = await tx.employee.findMany({
+          where: { companyId, id: { in: [...employeeIds] } },
+          select: {
+            id: true,
+            status: true,
+            principalId: true,
+            principal: { select: { status: true } },
+          },
+        });
+        for (const r of rows) {
+          map.set(r.id, {
+            status: r.status,
+            principalId: r.principalId,
+            principalStatus: r.principal?.status ?? null,
+          });
+        }
+        return map;
+      },
+      principalIdsFor: async (companyId, employeeIds) => {
+        const map = new Map<string, string>();
+        if (employeeIds.length === 0) return map;
+        const rows = await tx.employee.findMany({
+          where: {
+            companyId,
+            id: { in: [...employeeIds] },
+            principalId: { not: null },
+            principal: { status: 'ACTIVE' },
+          },
+          select: { id: true, principalId: true },
+        });
+        for (const r of rows) {
+          if (r.principalId !== null) map.set(r.id, r.principalId);
+        }
+        return map;
+      },
     },
     departments: {
       filterSiteDepartments: async (companyId, siteId, departmentIds) => {
@@ -258,6 +319,38 @@ function buildRepos(tx: Tx): TvtRepos {
           select: { id: true },
         });
         return new Set(rows.map((r) => r.id));
+      },
+      safetyMembershipScopes: async (companyId, employeeIds) => {
+        const map = new Map<
+          string,
+          { siteIds: Set<string>; projectIds: Set<string>; companyWide: boolean }
+        >();
+        if (employeeIds.length === 0) return map;
+        const at = now();
+        const rows = await tx.departmentMembership.findMany({
+          where: {
+            companyId,
+            employeeId: { in: [...employeeIds] },
+            endedAt: null,
+            OR: [{ suspendUntil: null }, { suspendUntil: { lte: at } }],
+            department: { companyId, status: 'ACTIVE', category: 'SAFETY' },
+          },
+          select: {
+            employeeId: true,
+            department: { select: { scopeType: true, projectId: true, siteId: true } },
+          },
+        });
+        for (const r of rows) {
+          let entry = map.get(r.employeeId);
+          if (entry === undefined) {
+            entry = { siteIds: new Set(), projectIds: new Set(), companyWide: false };
+            map.set(r.employeeId, entry);
+          }
+          if (r.department.scopeType === 'COMPANY') entry.companyWide = true;
+          if (r.department.projectId !== null) entry.projectIds.add(r.department.projectId);
+          if (r.department.siteId !== null) entry.siteIds.add(r.department.siteId);
+        }
+        return map;
       },
     },
     contractors: {
@@ -297,6 +390,9 @@ function buildRepos(tx: Tx): TvtRepos {
             conductedBy: data.conductedBy,
             createdByPrincipalId: data.createdByPrincipalId,
             scheduleId: data.scheduleId ?? null,
+            assignedToEmployeeId: data.assignedToEmployeeId ?? null,
+            assignedAt: data.assignedToEmployeeId !== undefined && data.assignedToEmployeeId !== null ? new Date() : null,
+            assignedByPrincipalId: data.assignedByPrincipalId ?? null,
           },
         });
         return toSession(row);
@@ -329,6 +425,11 @@ function buildRepos(tx: Tx): TvtRepos {
             ...(filter.dateTo !== undefined ? { lte: filter.dateTo } : {}),
           };
         }
+        if (filter.assignedToEmployeeId !== undefined) {
+          where.assignedToEmployeeId = filter.assignedToEmployeeId;
+        }
+        if (filter.unassignedOnly === true) where.assignedToEmployeeId = null;
+        if (filter.assignedOnly === true) where.assignedToEmployeeId = { not: null };
         const orClauses: Record<string, unknown>[] = [];
         if (filter.allowedProjectIds !== undefined) {
           orClauses.push({ projectId: { in: [...filter.allowedProjectIds] } });
@@ -442,6 +543,7 @@ function buildRepos(tx: Tx): TvtRepos {
             expectedCount: data.expectedCount,
             effectiveFrom: data.effectiveFrom,
             effectiveUntil: data.effectiveUntil,
+            defaultAssigneeId: data.defaultAssigneeId ?? null,
             createdByPrincipalId: data.createdByPrincipalId,
           },
         });
@@ -590,6 +692,31 @@ function buildRepos(tx: Tx): TvtRepos {
             labourId: cardMap.get(r.employeeId) ?? null,
           };
         });
+      },
+      countsForSessions: async (companyId, sessionIds) => {
+        const map = new Map<
+          string,
+          { total: number; pending: number; present: number; absent: number }
+        >();
+        if (sessionIds.length === 0) return map;
+        const grouped = await tx.safetyTvtExpectation.groupBy({
+          by: ['sessionId', 'status'],
+          where: { companyId, sessionId: { in: [...sessionIds] } },
+          _count: { _all: true },
+        });
+        for (const g of grouped) {
+          let entry = map.get(g.sessionId);
+          if (entry === undefined) {
+            entry = { total: 0, pending: 0, present: 0, absent: 0 };
+            map.set(g.sessionId, entry);
+          }
+          const n = g._count._all;
+          entry.total += n;
+          if (g.status === 'PENDING') entry.pending = n;
+          else if (g.status === 'PRESENT') entry.present = n;
+          else entry.absent = n;
+        }
+        return map;
       },
       counts: async (companyId, sessionId) => {
         const grouped = await tx.safetyTvtExpectation.groupBy({
@@ -965,6 +1092,54 @@ function buildRepos(tx: Tx): TvtRepos {
           select: { projectId: true },
         });
         return rows.map((r) => r.projectId).filter((id): id is string => id !== null);
+      },
+      listLeadershipPrincipalIds: async (companyId, scope, at) => {
+        const rows = await tx.roleAssignment.findMany({
+          where: {
+            companyId,
+            revokedAt: null,
+            AND: [
+              { OR: [{ effectiveFrom: null }, { effectiveFrom: { lte: at } }] },
+              { OR: [{ effectiveTo: null }, { effectiveTo: { gt: at } }] },
+            ],
+            role: { key: { in: ['PROJECT_DIRECTOR', 'PROJECT_INCHARGE'] } },
+            OR: [
+              { scopeType: 'COMPANY' },
+              { scopeType: 'HEAD_OFFICE' },
+              { scopeType: 'SITE', siteId: scope.siteId },
+              ...(scope.projectId !== null
+                ? [{ scopeType: 'PROJECT' as const, projectId: scope.projectId }]
+                : []),
+            ],
+          },
+          select: { principalId: true },
+          distinct: ['principalId'],
+        });
+        return rows.map((r) => r.principalId);
+      },
+    },
+    assignments: {
+      create: async (data) => {
+        const row = await tx.safetyTvtSessionAssignment.create({
+          data: {
+            id: randomUUID(),
+            companyId: data.companyId,
+            sessionId: data.sessionId,
+            action: data.action,
+            fromEmployeeId: data.fromEmployeeId,
+            toEmployeeId: data.toEmployeeId,
+            reason: data.reason,
+            actorPrincipalId: data.actorPrincipalId,
+          },
+        });
+        return toAssignment(row);
+      },
+      list: async (companyId, sessionId) => {
+        const rows = await tx.safetyTvtSessionAssignment.findMany({
+          where: { companyId, sessionId },
+          orderBy: { createdAt: 'asc' },
+        });
+        return rows.map(toAssignment);
       },
     },
     audit: {
