@@ -3305,6 +3305,12 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   const fuelOpsClosure = {
     assertOperationAtDepartment: (actor: never, cid: string, deptId: string, opKey: string) =>
       opAssignment.assertOperationAtDepartment(actor, cid, deptId, opKey),
+    departmentsWhereOperationEffective: (
+      actor: never,
+      cid: string,
+      opKey: string,
+      deptIds: string[],
+    ) => opAssignment.departmentsWhereActorOperationEffective(actor, cid, opKey, deptIds),
     resolveReadableScopes: (pid: string, key: string, cid: string) =>
       accessControl.resolveReadableScopes(pid, key, cid),
   };

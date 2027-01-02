@@ -54,6 +54,12 @@ interface OpsService {
     departmentId: string,
     opKey: string,
   ) => Promise<void>;
+  departmentsWhereOperationEffective: (
+    actor: ActorContext,
+    companyId: string,
+    opKey: string,
+    candidateDeptIds: string[],
+  ) => Promise<Set<string>>;
   resolveReadableScopes: (
     principalId: string,
     permissionKey: string,

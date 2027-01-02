@@ -2729,7 +2729,7 @@ export class SafetyDashboardService {
         const satisfied = new Set(
           submitted.map(
             (r) =>
-              `${r.siteId}:${r.recordTypeId}:${localDateFor(r.workDate, tzBySite.get(r.siteId) ?? null)}`,
+              `${r.siteId}:${r.recordTypeId}:${localDateFor(r.workDate, tzBySite.get(r.siteId) ?? 'Asia/Kolkata')}`,
           ),
         );
         const typeIds = [...new Set(obligations.map((o) => o.recordTypeId))];

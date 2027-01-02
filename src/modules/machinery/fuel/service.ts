@@ -210,6 +210,7 @@ interface StorageRow {
   siteId: string;
   code: string;
   name: string;
+  fuelType: string;
   departmentId: string;
   active: boolean;
   initializedAt: Date | null;
