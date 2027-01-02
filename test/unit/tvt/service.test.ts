@@ -1652,7 +1652,7 @@ describe('responsibility assignment', () => {
     seedAssignee(db, ACTOR_EMP, { principalId: PRIN_ACTOR_EMP });
     const svc = makeService(db);
     // Assigned to EMP_SAFETY — the actor (ACTOR_EMP, all ops) is not the assignee.
-    const s = seedSession(db, { assignedToEmployeeId: EMP_SAFETY });
+    const s = seedSession(db, { assignedToEmployeeId: EMP_SAFETY, startMode: 'MANUAL' });
     await expect(svc.startSession(actor, COMPANY, s.id)).rejects.toMatchObject({
       code: 'TVT_NOT_ASSIGNEE',
     });
