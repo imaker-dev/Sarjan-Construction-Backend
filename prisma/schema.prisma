@@ -118,6 +118,7 @@ model Company {
   leaveBalances                         LeaveBalance[]
   leaveRequests                         LeaveRequest[]
   safetyTvtSessions                     SafetyTvtSession[]
+  safetyTvtSessionAssignments           SafetyTvtSessionAssignment[]
   safetyTvtAttendees                    SafetyTvtAttendee[]
   holidayCalendars                      HolidayCalendar[]
   holidays                              Holiday[]
@@ -827,6 +828,7 @@ model Employee {
   leaveRequests                    LeaveRequest[]
   safetyTvtAttendees               SafetyTvtAttendee[]
   safetyTvtExpectations            SafetyTvtExpectation[]
+  tvtSessionAssignments            SafetyTvtSession[]            @relation("TvtSessionAssignee")
   workSchedules                    WorkSchedule[]
   dsrSubmissions                   DailySiteReport[]                @relation("DsrSubmittedBy")
   dsrApprovals                     DailySiteReport[]                @relation("DsrApprovedBy")
@@ -2954,14 +2956,23 @@ model SafetyTvtSession {
   createdByPrincipalId   String?              @db.Uuid
   // Set when the session was materialized by a recurring schedule.
   scheduleId             String?              @db.Uuid
+  // Responsible Safety-department employee — the scheduled conductor.
+  // NULL = unassigned (valid state: legacy rows and sessions awaiting
+  // assignment). Distinct from conductedBy (creator), trainerName (free
+  // text), and the actual start/close/attendance actors.
+  assignedToEmployeeId   String?              @db.Uuid
+  assignedAt             DateTime?            @db.Timestamptz
+  assignedByPrincipalId  String?              @db.Uuid
 
   company            Company                     @relation(fields: [companyId], references: [id], onDelete: Restrict)
   site               Site                        @relation(fields: [siteId, companyId], references: [id, companyId], onDelete: Restrict)
   schedule           SafetyTvtRecurringSchedule? @relation(fields: [scheduleId], references: [id], onDelete: Restrict)
+  assignee           Employee?                   @relation("TvtSessionAssignee", fields: [assignedToEmployeeId, companyId], references: [id, companyId], onDelete: Restrict)
   attendees          SafetyTvtAttendee[]
   expectations       SafetyTvtExpectation[]
   corrections        SafetyTvtCorrection[]
   reminderDispatches SafetyTvtReminderDispatch[]
+  assignments        SafetyTvtSessionAssignment[]
 
   @@unique([id, companyId])
   // One materialized session per schedule per local business date; NULL
@@ -2969,8 +2980,31 @@ model SafetyTvtSession {
   @@unique([scheduleId, businessDate])
   @@index([companyId, siteId, businessDate])
   @@index([companyId, siteId, status, id])
+  @@index([companyId, assignedToEmployeeId, status, id])
   @@index([status, scheduledStartAt])
   @@index([status, scheduledEndAt])
+}
+
+// Immutable assignment ledger — one row per assign/reassign/unassign.
+// History is never rewritten: a row records who the session was assigned
+// TO at that moment, not who actually conducted it (that's the audit log
+// plus startedBy/closedBy/markedBy principals).
+model SafetyTvtSessionAssignment {
+  id               String   @id @default(uuid()) @db.Uuid
+  companyId        String   @db.Uuid
+  sessionId        String   @db.Uuid
+  action           String   @db.VarChar(12) // ASSIGNED | REASSIGNED | UNASSIGNED
+  fromEmployeeId   String?  @db.Uuid
+  toEmployeeId     String?  @db.Uuid // null on UNASSIGNED
+  reason           String?  @db.VarChar(500)
+  actorPrincipalId String   @db.Uuid // SYSTEM_PRINCIPAL_ID for materialization
+  createdAt        DateTime @default(now()) @db.Timestamptz
+
+  company Company          @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  session SafetyTvtSession @relation(fields: [sessionId, companyId], references: [id, companyId], onDelete: Cascade)
+
+  @@unique([id, companyId])
+  @@index([companyId, sessionId, createdAt])
 }
 
 // Frozen expected-attendee roster, materialized at creation (and re-
@@ -3060,6 +3094,11 @@ model SafetyTvtRecurringSchedule {
   status               TvtScheduleStatus   @default(ACTIVE)
   effectiveFrom        String?             @db.VarChar(10) // first local date to generate, YYYY-MM-DD
   effectiveUntil       String?             @db.VarChar(10) // last local date to generate
+  // Default responsible Safety employee copied into each generated
+  // session. Validated at generation time — an ineligible default leaves
+  // the session unassigned and flagged for attention, never silently
+  // substituted.
+  defaultAssigneeId    String?             @db.Uuid
   createdByPrincipalId String?             @db.Uuid
   version              Int                 @default(0)
   createdAt            DateTime            @default(now()) @db.Timestamptz

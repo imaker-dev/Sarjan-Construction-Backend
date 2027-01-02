@@ -51,9 +51,28 @@ export interface TvtSession {
   audience: TvtAudienceSpec | null;
   expectedCount: number;
   scheduleId: string | null;
+  /** Scheduled responsible Safety employee — distinct from conductedBy
+   *  (creator), trainerName, and actual start/close/mark actors.
+   *  null = unassigned (valid state). */
+  assignedToEmployeeId: string | null;
+  assignedAt: Date | null;
+  assignedByPrincipalId: string | null;
   version: number;
   createdAt: Date;
   updatedAt: Date;
+}
+
+export type TvtAssignmentAction = 'ASSIGNED' | 'REASSIGNED' | 'UNASSIGNED';
+
+export interface TvtSessionAssignment {
+  id: string;
+  sessionId: string;
+  action: TvtAssignmentAction;
+  fromEmployeeId: string | null;
+  toEmployeeId: string | null;
+  reason: string | null;
+  actorPrincipalId: string;
+  createdAt: Date;
 }
 
 export type TvtScheduleStatus = 'ACTIVE' | 'PAUSED';
@@ -77,6 +96,8 @@ export interface TvtRecurringSchedule {
   status: TvtScheduleStatus;
   effectiveFrom: string | null;
   effectiveUntil: string | null;
+  /** Default responsible employee copied into generated sessions. */
+  defaultAssigneeId: string | null;
   createdByPrincipalId: string | null;
   version: number;
   createdAt: Date;
@@ -100,6 +121,7 @@ export interface CreateTvtScheduleRecord {
   expectedCount: number;
   effectiveFrom: string | null;
   effectiveUntil: string | null;
+  defaultAssigneeId?: string | null;
   createdByPrincipalId: string;
 }
 
@@ -160,6 +182,10 @@ export interface TvtListFilter {
   status?: TvtSessionStatus;
   dateFrom?: string;
   dateTo?: string;
+  /** Assignment-state filters for oversight / inbox queries. */
+  assignedToEmployeeId?: string;
+  unassignedOnly?: boolean;
+  assignedOnly?: boolean;
   allowedProjectIds?: readonly string[];
   allowedSiteIds?: readonly string[];
   cursor?: string;
@@ -189,6 +215,8 @@ export interface CreateTvtSessionRecord {
   conductedBy: string;
   createdByPrincipalId: string;
   scheduleId?: string;
+  assignedToEmployeeId?: string | null;
+  assignedByPrincipalId?: string | null;
 }
 
 export interface TvtSite {
@@ -232,6 +260,22 @@ export interface TvtRepos {
       companyId: string,
       principalIds: readonly string[],
     ) => Promise<Map<string, { employeeCode: string; displayName: string }>>;
+    /** Assignee-candidate lookup: employee status plus linked-principal
+     *  status in one read (null principalId = no login account). */
+    findAssignees(
+      companyId: string,
+      employeeIds: readonly string[],
+    ): Promise<
+      Map<
+        string,
+        { status: string; principalId: string | null; principalStatus: string | null }
+      >
+    >;
+    /** employeeId → ACTIVE principalId, for notification fan-out. */
+    principalIdsFor(
+      companyId: string,
+      employeeIds: readonly string[],
+    ): Promise<Map<string, string>>;
   };
   projects?: {
     findById(
@@ -247,6 +291,15 @@ export interface TvtRepos {
       siteId: string,
       departmentIds: string[],
     ): Promise<Set<string>>;
+    /** Coverage map: which ACTIVE SAFETY-category departments each
+     *  employee actively belongs to (non-suspended, windowed membership).
+     *  Used for assignee eligibility — batched, never per-session. */
+    safetyMembershipScopes(
+      companyId: string,
+      employeeIds: readonly string[],
+    ): Promise<
+      Map<string, { siteIds: Set<string>; projectIds: Set<string>; companyWide: boolean }>
+    >;
   };
   contractors: {
     filterActive(companyId: string, contractorIds: string[]): Promise<Set<string>>;
@@ -318,6 +371,11 @@ export interface TvtRepos {
       companyId: string,
       sessionId: string,
     ): Promise<{ total: number; pending: number; present: number; absent: number }>;
+    /** Batched counts for inbox/oversight lists — one groupBy, not a loop. */
+    countsForSessions(
+      companyId: string,
+      sessionIds: readonly string[],
+    ): Promise<Map<string, { total: number; pending: number; present: number; absent: number }>>;
     findByEmployee(
       companyId: string,
       sessionId: string,
@@ -446,6 +504,26 @@ export interface TvtRepos {
       roleKeys: readonly string[],
       at: Date,
     ): Promise<string[]>;
+    /** Active PI/PD principals scoped to the site (or its project, or
+     *  company-wide) — recipients for assignment-attention notices. */
+    listLeadershipPrincipalIds(
+      companyId: string,
+      scope: { siteId: string; projectId: string | null },
+      at: Date,
+    ): Promise<string[]>;
+  };
+  /** Immutable assignment ledger — append-only per session. */
+  assignments: {
+    create(data: {
+      companyId: string;
+      sessionId: string;
+      action: TvtAssignmentAction;
+      fromEmployeeId: string | null;
+      toEmployeeId: string | null;
+      reason: string | null;
+      actorPrincipalId: string;
+    }): Promise<TvtSessionAssignment>;
+    list(companyId: string, sessionId: string): Promise<TvtSessionAssignment[]>;
   };
   audit: {
     record(entry: AuditRecord): Promise<unknown>;

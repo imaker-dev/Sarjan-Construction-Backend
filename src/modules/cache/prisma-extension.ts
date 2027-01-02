@@ -275,6 +275,7 @@ const DOMAIN_MODELS: Record<string, string> = {
   safetyTvtRecurringSchedule: 'tvt',
   safetyTvtReminderDispatch: 'tvt',
   safetyTvtSession: 'tvt',
+  safetyTvtSessionAssignment: 'tvt',
   tvtReminder: 'tvt',
   tvtReminderDispatch: 'tvt',
   // attendance

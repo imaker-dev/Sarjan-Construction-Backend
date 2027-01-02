@@ -54,6 +54,9 @@ function makeSession(overrides: Partial<TvtSession> = {}): TvtSession {
     audience: { allSiteWorkforce: true },
     expectedCount: 2,
     scheduleId: null,
+    assignedToEmployeeId: null,
+    assignedAt: null,
+    assignedByPrincipalId: null,
     version: 2,
     createdAt: new Date('2026-12-09T10:00:00.000Z'),
     updatedAt: new Date('2026-12-10T04:01:00.000Z'),
@@ -163,8 +166,13 @@ function makeStubUow(opts?: {
       displayInfo: async () => new Map(),
       findNamesByPrincipalIds: async () =>
         new Map([[ACTOR_ID, { employeeCode: 'SAF-01', displayName: 'Amit Patel' }]]),
+      findAssignees: async () => new Map(),
+      principalIdsFor: async () => new Map(),
     },
-    departments: { filterSiteDepartments: async () => new Set() },
+    departments: {
+      filterSiteDepartments: async () => new Set(),
+      safetyMembershipScopes: async () => new Map(),
+    },
     contractors: { filterActive: async () => new Set() },
     sessions: {
       create: async () => makeSession(),
@@ -184,6 +192,7 @@ function makeStubUow(opts?: {
       list: async () => ({ items: roster, nextCursor: null }),
       listAllForExport: async () => roster,
       counts: async () => ({ total: 3, pending: 0, present: 2, absent: 1 }),
+      countsForSessions: async () => new Map(),
       findByEmployee: async () => null,
       findForEmployees: async () => new Map(),
       findById: async () => null,
@@ -205,6 +214,11 @@ function makeStubUow(opts?: {
     access: {
       hasRoleAssignment: async () => opts?.isOwner ?? false,
       listAssignedProjectIds: async () => [],
+      listLeadershipPrincipalIds: async () => [],
+    },
+    assignments: {
+      create: async () => ({}) as never,
+      list: async () => [],
     },
     audit: { record: async () => undefined },
   };

@@ -3,8 +3,11 @@ import type { ScopeTarget } from '../access-control/service.js';
 import { auditEntry } from '../organization/service.js';
 import type { ActorContext } from '../organization/types.js';
 import {
+  TvtAssigneeIneligibleError,
+  TvtAttendanceDeadlineError,
   TvtConflictError,
   TvtEntityNotFoundError,
+  TvtNotAssigneeError,
   TvtSessionNotOpenError,
   TvtTransitionError,
   TvtValidationError,
@@ -16,6 +19,7 @@ import {
   renderTvtExportPdf,
 } from './tvt-exporter.js';
 import type {
+  TvtAssignmentAction,
   TvtAudienceSpec,
   TvtCorrection,
   TvtExpectationStatus,
@@ -30,6 +34,7 @@ import type {
   TvtRosterEntry,
   TvtScheduleStatus,
   TvtSession,
+  TvtSessionAssignment,
   TvtSite,
   TvtUnitOfWork,
 } from './types.js';
@@ -67,7 +72,40 @@ export interface CreateTvtSessionInput {
   attendanceMethod: 'QR' | 'MANUAL' | 'BOTH';
   reminderOffsetsMin: number[];
   audience: TvtAudienceSpec;
+  /** Optional responsible Safety employee — validated server-side. */
+  responsibleEmployeeId?: string;
   idempotencyKey: string;
+}
+
+export interface AssignResponsibilityInput {
+  /** Target employee; null clears the assignment (unassign). */
+  employeeId: string | null;
+  /** Required whenever an existing assignment is replaced or cleared. */
+  reason?: string;
+  expectedVersion: number;
+  idempotencyKey?: string;
+}
+
+/** Safe per-item payload for the assignee's personal inbox. */
+export interface TvtMyTaskItem {
+  sessionId: string;
+  title: string;
+  topic: string;
+  siteId: string;
+  meetingPoint: string | null;
+  businessDate: string;
+  timezone: string | null;
+  scheduledStartAt: Date | null;
+  scheduledEndAt: Date | null;
+  startMode: 'AUTOMATIC' | 'MANUAL' | null;
+  attendanceMethod: 'QR' | 'MANUAL' | 'BOTH' | null;
+  assignedToEmployeeId: string;
+  assignedAt: Date | null;
+  assignmentState: 'ASSIGNED' | 'NEEDS_ATTENTION';
+  status: TvtSession['status'];
+  counts: { total: number; pending: number; present: number; absent: number };
+  actions: { canStart: boolean; canMarkAttendance: boolean; canClose: boolean };
+  version: number;
 }
 
 export interface PatchTvtSessionInput {
@@ -210,6 +248,273 @@ export class TvtService {
     if (session === null) throw new TvtEntityNotFoundError('TVT session');
     await this.assertSessionInBoundary(repos, actor, companyId, session, access);
     return session;
+  }
+
+  // --------------------------------------------------- responsibility assignment
+  /**
+   * Server-side eligibility for the responsible Safety employee:
+   * same company, ACTIVE employee, ACTIVE linked principal (login),
+   * an in-window membership of an ACTIVE SAFETY-category department that
+   * covers the session site, and the conduct + attendance operations in the
+   * employee's effective operation set. Returns reasons, never throws.
+   */
+  private async checkAssigneeEligibility(
+    repos: TvtRepos,
+    companyId: string,
+    scope: { siteId: string; projectId: string | null },
+    employeeId: string,
+  ): Promise<{ ok: boolean; reasons: string[] }> {
+    const reasons: string[] = [];
+    const [candidates, scopes] = await Promise.all([
+      repos.employees.findAssignees(companyId, [employeeId]),
+      repos.departments.safetyMembershipScopes(companyId, [employeeId]),
+    ]);
+    const candidate = candidates.get(employeeId);
+    if (candidate === undefined) {
+      reasons.push('EMPLOYEE_NOT_FOUND_OR_WRONG_COMPANY');
+    } else {
+      if (candidate.status !== 'ACTIVE') reasons.push('EMPLOYEE_INACTIVE');
+      if (candidate.principalId === null || candidate.principalStatus !== 'ACTIVE') {
+        reasons.push('NO_ACTIVE_LOGIN_IDENTITY');
+      }
+    }
+    const cover = scopes.get(employeeId);
+    const covered =
+      cover !== undefined &&
+      (cover.companyWide ||
+        cover.siteIds.has(scope.siteId) ||
+        (scope.projectId !== null && cover.projectIds.has(scope.projectId)));
+    if (!covered) reasons.push('NOT_SAFETY_DEPARTMENT_MEMBER_FOR_SITE');
+    const ops =
+      candidate === undefined ? [] : await this.resolveOperations(companyId, employeeId);
+    for (const op of [OP_TVT_SESSION_CONDUCT, OP_TVT_ATTENDANCE_RECORD]) {
+      if (!ops.includes(op)) reasons.push(`MISSING_OPERATION:${op}`);
+    }
+    return { ok: reasons.length === 0, reasons };
+  }
+
+  /** Throwing variant — actionable 422 with a structured reasons list. */
+  private async requireAssigneeEligible(
+    repos: TvtRepos,
+    companyId: string,
+    scope: { siteId: string; projectId: string | null },
+    employeeId: string,
+  ): Promise<void> {
+    const eligibility = await this.checkAssigneeEligibility(repos, companyId, scope, employeeId);
+    if (!eligibility.ok) throw new TvtAssigneeIneligibleError(eligibility.reasons);
+  }
+
+  /**
+   * Operational gate for assigned sessions: only the currently assigned
+   * employee may start/mark/close, and only while still eligible.
+   * Unassigned sessions keep the legacy rule (operation + scope alone).
+   */
+  private async assertSessionOperator(
+    repos: TvtRepos,
+    companyId: string,
+    session: TvtSession,
+    access: ActorAccess,
+  ): Promise<void> {
+    if (session.assignedToEmployeeId === null) return;
+    if (access.employeeId === null || access.employeeId !== session.assignedToEmployeeId) {
+      throw new TvtNotAssigneeError();
+    }
+    const eligibility = await this.checkAssigneeEligibility(
+      repos,
+      companyId,
+      { siteId: session.siteId, projectId: session.projectId },
+      session.assignedToEmployeeId,
+    );
+    if (!eligibility.ok) {
+      throw new ForbiddenError(
+        'TVT_ASSIGNEE_INELIGIBLE',
+        `Assigned employee no longer eligible: ${eligibility.reasons.join(', ')}`,
+      );
+    }
+  }
+
+  /**
+   * Wrap an operational mutation: when it fails because the assignee went
+   * stale, emit the assignment-attention outbox intent in a follow-up
+   * transaction (the failing tx rolled back) — deduped by eventKey.
+   * A stale assignee trips different gates depending on what was lost
+   * (ops vanish → OPERATION_NOT_ASSIGNED; site cover lost → the operator
+   * check) — normalize every such denial to TVT_ASSIGNEE_INELIGIBLE so the
+   * caller always gets the actionable code.
+   */
+  private async withStaleAssigneeAttention<T>(
+    companyId: string,
+    sessionId: string,
+    work: (repos: TvtRepos) => Promise<T>,
+  ): Promise<T> {
+    try {
+      return await this.uow.run(work);
+    } catch (err) {
+      if (!(err instanceof ForbiddenError)) throw err;
+      const code = (err as { code?: string }).code;
+      if (code !== 'TVT_ASSIGNEE_INELIGIBLE' && code !== 'OPERATION_NOT_ASSIGNED') {
+        throw err;
+      }
+      const stale = await this.uow.run(async (repos) => {
+        const session = await repos.sessions.findById(companyId, sessionId);
+        if (session === null) return null;
+        const assigneeId = session.assignedToEmployeeId;
+        if (assigneeId === null) return null;
+        const eligibility = await this.checkAssigneeEligibility(
+          repos,
+          companyId,
+          { siteId: session.siteId, projectId: session.projectId },
+          assigneeId,
+        );
+        return eligibility.ok ? null : { session, reasons: eligibility.reasons };
+      });
+      if (stale === null) throw err;
+      await this.emitAssignmentAttention(companyId, stale.session, [
+        'STALE_ASSIGNMENT_OPERATION_BLOCKED',
+      ]);
+      throw new ForbiddenError(
+        'TVT_ASSIGNEE_INELIGIBLE',
+        `Assigned employee no longer eligible: ${stale.reasons.join(', ')}`,
+      );
+    }
+  }
+
+  /** PI/PD notification that a session's assignment needs intervention.
+   *  Best-effort and eventKey-deduped — a repeat detection is a no-op. */
+  private async emitAssignmentAttention(
+    companyId: string,
+    session: TvtSession,
+    reasons: string[],
+    reposOverride?: TvtRepos,
+  ): Promise<void> {
+    const emit = async (repos: TvtRepos) => {
+      const recipients = await repos.access.listLeadershipPrincipalIds(
+        companyId,
+        { siteId: session.siteId, projectId: session.projectId },
+        this.now(),
+      );
+      if (recipients.length === 0) return;
+      const title = `TVT assignment needs attention: ${session.title ?? session.topic}`;
+      const titles: Record<string, string> = {};
+      const emails: Record<string, { subject: string; bodyText: string; appPath: string }> = {};
+      for (const pid of recipients) {
+        titles[pid] = title;
+        emails[pid] = {
+          subject: `TVT responsibility requires reassignment — ${session.title ?? session.topic}`,
+          bodyText:
+            `Session "${session.title ?? session.topic}" on ${session.businessDate} ` +
+            `requires attention (${reasons.join(', ')}). Open the session and reassign responsibility.`,
+          appPath: `/tvt/sessions/${session.id}`,
+        };
+      }
+      await repos.outbox.record({
+        companyId,
+        eventType: 'TVT_ASSIGNMENT_ATTENTION',
+        aggregateType: 'SAFETY_TVT_SESSION',
+        aggregateId: session.id,
+        eventKey: `tvt-assignment-attention:${session.id}:${session.assignedToEmployeeId ?? 'unassigned'}:${reasons.join('+')}`,
+        recipientPrincipalIds: recipients,
+        summary: {
+          title: session.title ?? session.topic,
+          businessDate: session.businessDate,
+          reasons: reasons.join(','),
+          assigneeEmployeeId: session.assignedToEmployeeId ?? '',
+        },
+        titles,
+        emails,
+      });
+    };
+    try {
+      if (reposOverride !== undefined) {
+        await emit(reposOverride);
+      } else {
+        await this.uow.run(emit);
+      }
+    } catch {
+      // Deduped eventKey or transient failure — attention surfacing must
+      // never fail the calling operation.
+    }
+  }
+
+  /** Durable notification for an assignment change — new + previous
+   *  assignee, distinct principals, per-recipient titles. Emitted inside
+   *  the mutation transaction so it commits atomically. */
+  private async emitAssignmentNotice(
+    repos: TvtRepos,
+    companyId: string,
+    session: TvtSession,
+    assignmentId: string,
+    action: TvtAssignmentAction,
+    fromEmployeeId: string | null,
+    toEmployeeId: string | null,
+  ): Promise<void> {
+    const employeeIds = [toEmployeeId, fromEmployeeId].filter(
+      (id): id is string => id !== null,
+    );
+    if (employeeIds.length === 0) return;
+    const principals = await repos.employees.principalIdsFor(companyId, employeeIds);
+    const names = await repos.employees.displayInfo(companyId, employeeIds);
+    const site = await repos.sites.findById(companyId, session.siteId);
+    const titles: Record<string, string> = {};
+    const emails: Record<string, { subject: string; bodyText: string; appPath: string }> = {};
+    const startTime =
+      session.startMinutes !== null ? minutesToHhmm(session.startMinutes) : '';
+    const label = session.title ?? session.topic;
+    const at = `${site?.name ?? 'site'} on ${session.businessDate}${startTime !== '' ? ` at ${startTime}` : ''}`;
+    const toPrincipal = toEmployeeId !== null ? principals.get(toEmployeeId) : undefined;
+    const fromPrincipal = fromEmployeeId !== null ? principals.get(fromEmployeeId) : undefined;
+    if (toPrincipal !== undefined) {
+      titles[toPrincipal] =
+        action === 'REASSIGNED'
+          ? `TVT reassigned to you: ${label}`
+          : `TVT assigned to you: ${label}`;
+      emails[toPrincipal] = {
+        subject: `You are responsible for Toolbox Talk "${label}"`,
+        bodyText: `You are the assigned responsible Safety employee for "${label}" at ${at}. Open My TVT Tasks to conduct it and record attendance.`,
+        appPath: `/tvt/my-tasks`,
+      };
+    }
+    if (action !== 'ASSIGNED' && fromPrincipal !== undefined) {
+      const fromName = names.get(fromEmployeeId ?? '')?.displayName ?? 'the previous assignee';
+      titles[fromPrincipal] =
+        action === 'UNASSIGNED'
+          ? `TVT assignment removed: ${label}`
+          : `TVT reassigned: ${label}`;
+      emails[fromPrincipal] = {
+        subject: `Toolbox Talk "${label}" — responsibility changed`,
+        bodyText:
+          action === 'UNASSIGNED'
+            ? `Your responsibility for "${label}" at ${at} was removed.`
+            : `"${label}" at ${at} was reassigned — you are no longer responsible (${fromName} → new assignee).`,
+        appPath: `/tvt/sessions/${session.id}`,
+      };
+    }
+    const recipientPrincipalIds = [toPrincipal, fromPrincipal].filter(
+      (pid): pid is string => pid !== undefined,
+    );
+    if (recipientPrincipalIds.length === 0) return;
+    await repos.outbox.record({
+      companyId,
+      eventType:
+        action === 'ASSIGNED'
+          ? 'TVT_RESPONSIBILITY_ASSIGNED'
+          : action === 'REASSIGNED'
+            ? 'TVT_RESPONSIBILITY_REASSIGNED'
+            : 'TVT_RESPONSIBILITY_UNASSIGNED',
+      aggregateType: 'SAFETY_TVT_SESSION',
+      aggregateId: session.id,
+      eventKey: `tvt-assignment:${assignmentId}`,
+      recipientPrincipalIds: [...new Set(recipientPrincipalIds)],
+      summary: {
+        title: label,
+        businessDate: session.businessDate,
+        action,
+        toEmployeeId: toEmployeeId ?? '',
+        fromEmployeeId: fromEmployeeId ?? '',
+      },
+      titles,
+      emails,
+    });
   }
 
   /** Route-scope resolution — a session anchor resolves to its SITE target. */
@@ -416,6 +721,14 @@ export class TvtService {
       const offsets = this.requireOffsets(input.reminderOffsetsMin);
       const spec = this.requireAudience(input.audience);
       const roster = await this.materializeRoster(repos, companyId, site, spec);
+      if (input.responsibleEmployeeId !== undefined) {
+        await this.requireAssigneeEligible(
+          repos,
+          companyId,
+          { siteId: site.id, projectId: site.projectId },
+          input.responsibleEmployeeId,
+        );
+      }
 
       const session = await repos.sessions.create({
         companyId,
@@ -439,6 +752,9 @@ export class TvtService {
         expectedCount: roster.length,
         conductedBy: access.employeeId ?? actor.actorId,
         createdByPrincipalId: actor.actorId,
+        assignedToEmployeeId: input.responsibleEmployeeId ?? null,
+        assignedByPrincipalId:
+          input.responsibleEmployeeId !== undefined ? actor.actorId : null,
       });
       await repos.expectations.replaceForSession(companyId, session.id, roster);
       await repos.audit.record(
@@ -448,9 +764,33 @@ export class TvtService {
           entityId: session.id,
           companyId,
           statusAfter: session.status,
-          metadata: { expectedCount: roster.length, startMode: input.startMode },
+          metadata: {
+            expectedCount: roster.length,
+            startMode: input.startMode,
+            assignedToEmployeeId: session.assignedToEmployeeId,
+          },
         }),
       );
+      if (session.assignedToEmployeeId !== null) {
+        const row = await repos.assignments.create({
+          companyId,
+          sessionId: session.id,
+          action: 'ASSIGNED',
+          fromEmployeeId: null,
+          toEmployeeId: session.assignedToEmployeeId,
+          reason: null,
+          actorPrincipalId: actor.actorId,
+        });
+        await this.emitAssignmentNotice(
+          repos,
+          companyId,
+          session,
+          row.id,
+          'ASSIGNED',
+          null,
+          session.assignedToEmployeeId,
+        );
+      }
       return session;
     });
   }
@@ -477,6 +817,7 @@ export class TvtService {
       audience: TvtAudienceSpec;
       effectiveFrom?: string;
       effectiveUntil?: string;
+      defaultAssigneeId?: string;
     },
   ): Promise<TvtRecurringSchedule> {
     return this.uow.run(async (repos) => {
@@ -510,6 +851,14 @@ export class TvtService {
       ) {
         throw new TvtValidationError('effectiveUntil', 'must not be before effectiveFrom');
       }
+      if (input.defaultAssigneeId !== undefined) {
+        await this.requireAssigneeEligible(
+          repos,
+          companyId,
+          { siteId: site.id, projectId: site.projectId },
+          input.defaultAssigneeId,
+        );
+      }
       const schedule = await repos.schedules.create({
         companyId,
         siteId: site.id,
@@ -527,6 +876,7 @@ export class TvtService {
         expectedCount: roster.length,
         effectiveFrom: input.effectiveFrom ?? null,
         effectiveUntil: input.effectiveUntil ?? null,
+        defaultAssigneeId: input.defaultAssigneeId ?? null,
         createdByPrincipalId: actor.actorId,
       });
       await repos.audit.record(
@@ -586,6 +936,8 @@ export class TvtService {
       status?: TvtScheduleStatus;
       effectiveFrom?: string;
       effectiveUntil?: string;
+      /** Present = change the default; null clears it. */
+      defaultAssigneeId?: string | null;
       expectedVersion: number;
     },
   ): Promise<TvtRecurringSchedule> {
@@ -629,6 +981,17 @@ export class TvtService {
       if (input.status !== undefined) data.status = input.status;
       if (input.effectiveFrom !== undefined) data.effectiveFrom = input.effectiveFrom;
       if (input.effectiveUntil !== undefined) data.effectiveUntil = input.effectiveUntil;
+      if (input.defaultAssigneeId !== undefined) {
+        if (input.defaultAssigneeId !== null) {
+          await this.requireAssigneeEligible(
+            repos,
+            companyId,
+            { siteId: schedule.siteId, projectId: schedule.projectId },
+            input.defaultAssigneeId,
+          );
+        }
+        data.defaultAssigneeId = input.defaultAssigneeId;
+      }
       if (Object.keys(data).length === 0) return schedule;
       const updated = await repos.schedules.update(companyId, id, input.expectedVersion, data);
       if (updated === null) {
@@ -683,6 +1046,22 @@ export class TvtService {
           const site = await repos.sites.findById(sched.companyId, sched.siteId);
           if (site === null) return null;
           const roster = await this.materializeRoster(repos, sched.companyId, site, sched.audience);
+          // Copy the schedule's default assignee only while they remain
+          // eligible — an ineligible default never silently substitutes
+          // another employee; the session is generated unassigned and
+          // flagged for PI/PD attention instead.
+          let assignedTo: string | null = null;
+          let ineligibleReasons: string[] = [];
+          if (sched.defaultAssigneeId !== null) {
+            const eligibility = await this.checkAssigneeEligibility(
+              repos,
+              sched.companyId,
+              { siteId: sched.siteId, projectId: sched.projectId ?? site.projectId },
+              sched.defaultAssigneeId,
+            );
+            if (eligibility.ok) assignedTo = sched.defaultAssigneeId;
+            else ineligibleReasons = eligibility.reasons;
+          }
           const session = await repos.sessions.create({
             companyId: sched.companyId,
             siteId: sched.siteId,
@@ -706,6 +1085,8 @@ export class TvtService {
             conductedBy: sched.createdByPrincipalId ?? SYSTEM_PRINCIPAL_ID,
             createdByPrincipalId: sched.createdByPrincipalId ?? SYSTEM_PRINCIPAL_ID,
             scheduleId: sched.id,
+            assignedToEmployeeId: assignedTo,
+            assignedByPrincipalId: assignedTo !== null ? SYSTEM_PRINCIPAL_ID : null,
           });
           await repos.expectations.replaceForSession(sched.companyId, session.id, roster);
           await repos.audit.record(
@@ -717,10 +1098,46 @@ export class TvtService {
                 entityId: session.id,
                 companyId: sched.companyId,
                 statusAfter: session.status,
-                metadata: { automatic: true, scheduleId: sched.id, localDate },
+                metadata: {
+                  automatic: true,
+                  scheduleId: sched.id,
+                  localDate,
+                  assignedToEmployeeId: assignedTo,
+                  assigneeSkipped:
+                    sched.defaultAssigneeId !== null && assignedTo === null
+                      ? { defaultAssigneeId: sched.defaultAssigneeId, reasons: ineligibleReasons }
+                      : undefined,
+                },
               },
             ),
           );
+          if (assignedTo !== null) {
+            const row = await repos.assignments.create({
+              companyId: sched.companyId,
+              sessionId: session.id,
+              action: 'ASSIGNED',
+              fromEmployeeId: null,
+              toEmployeeId: assignedTo,
+              reason: 'recurring schedule default',
+              actorPrincipalId: SYSTEM_PRINCIPAL_ID,
+            });
+            await this.emitAssignmentNotice(
+              repos,
+              sched.companyId,
+              session,
+              row.id,
+              'ASSIGNED',
+              null,
+              assignedTo,
+            );
+          } else if (sched.defaultAssigneeId !== null) {
+            await this.emitAssignmentAttention(
+              sched.companyId,
+              session,
+              ['DEFAULT_ASSIGNEE_INELIGIBLE', ...ineligibleReasons],
+              repos,
+            );
+          }
           return session;
         });
         if (created !== null) materialized += 1;
@@ -730,10 +1147,61 @@ export class TvtService {
   }
 
   // ------------------------------------------------------------------- read
+  /**
+   * Batched assignment-state computation for a page of sessions:
+   * ASSIGNED (currently eligible) or NEEDS_ATTENTION (assignee stale).
+   */
+  private async assignmentStates(
+    repos: TvtRepos,
+    companyId: string,
+    sessions: readonly TvtSession[],
+  ): Promise<Map<string, 'ASSIGNED' | 'NEEDS_ATTENTION'>> {
+    const states = new Map<string, 'ASSIGNED' | 'NEEDS_ATTENTION'>();
+    const assigneeIds = [
+      ...new Set(
+        sessions
+          .map((s) => s.assignedToEmployeeId)
+          .filter((id): id is string => id !== null),
+      ),
+    ];
+    if (assigneeIds.length === 0) return states;
+    const [candidates, scopes] = await Promise.all([
+      repos.employees.findAssignees(companyId, assigneeIds),
+      repos.departments.safetyMembershipScopes(companyId, assigneeIds),
+    ]);
+    // Effective ops are resolved per distinct assignee (batched map, never
+    // per session) — suppression-aware via the shared operation resolver.
+    const opsByEmployee = new Map<string, string[]>();
+    await Promise.all(
+      assigneeIds.map(async (employeeId) => {
+        opsByEmployee.set(employeeId, await this.resolveOperations(companyId, employeeId));
+      }),
+    );
+    for (const session of sessions) {
+      const assigneeId = session.assignedToEmployeeId;
+      if (assigneeId === null) continue;
+      const candidate = candidates.get(assigneeId);
+      const cover = scopes.get(assigneeId);
+      const ops = opsByEmployee.get(assigneeId) ?? [];
+      const eligible =
+        candidate?.status === 'ACTIVE' &&
+        candidate.principalId !== null &&
+        candidate.principalStatus === 'ACTIVE' &&
+        cover !== undefined &&
+        (cover.companyWide ||
+          cover.siteIds.has(session.siteId) ||
+          (session.projectId !== null && cover.projectIds.has(session.projectId))) &&
+        ops.includes(OP_TVT_SESSION_CONDUCT) &&
+        ops.includes(OP_TVT_ATTENDANCE_RECORD);
+      states.set(session.id, eligible ? 'ASSIGNED' : 'NEEDS_ATTENTION');
+    }
+    return states;
+  }
+
   async listSessions(
     actor: ActorContext,
     companyId: string,
-    filter: TvtListFilter,
+    filter: TvtListFilter & { needsAttention?: boolean },
   ): Promise<TvtPage<TvtSession>> {
     return this.uow.run(async (repos) => {
       const access = await this.assertAnyOperation(repos, actor, companyId, [OP_TVT_SESSION_VIEW]);
@@ -756,7 +1224,104 @@ export class TvtService {
           }
         }
       }
-      return repos.sessions.list(companyId, filter);
+      const { needsAttention, ...repoFilter } = filter;
+      if (needsAttention !== true) return repos.sessions.list(companyId, repoFilter);
+      // Assignment staleness can't be expressed in one WHERE (it correlates
+      // assignee state to the session's own site) — scan assigned sessions
+      // in-scope (bounded), compute states in batch, filter in memory.
+      const scanned: TvtSession[] = [];
+      let cursor = repoFilter.cursor;
+      while (scanned.length < 500) {
+        const page = await repos.sessions.list(companyId, {
+          ...repoFilter,
+          assignedOnly: true,
+          limit: 100,
+          ...(cursor !== undefined ? { cursor } : {}),
+        });
+        scanned.push(...page.items);
+        cursor = page.nextCursor ?? undefined;
+        if (page.nextCursor === null) break;
+      }
+      const states = await this.assignmentStates(repos, companyId, scanned);
+      const attention = scanned.filter((s) => states.get(s.id) === 'NEEDS_ATTENTION');
+      const limited = attention.slice(0, repoFilter.limit);
+      return {
+        items: limited,
+        nextCursor:
+          attention.length > repoFilter.limit || cursor !== undefined
+            ? (limited.at(-1)?.id ?? null)
+            : null,
+      };
+    });
+  }
+
+  /**
+   * "My TVT Tasks" — the assignee's personal inbox. Identity is derived
+   * from the authenticated principal only; a client-supplied employeeId is
+   * never consulted. Unassigned and other people's sessions are invisible.
+   */
+  async myTasks(
+    actor: ActorContext,
+    companyId: string,
+    filter: {
+      siteId?: string;
+      status?: TvtSession['status'];
+      dateFrom?: string;
+      dateTo?: string;
+      cursor?: string;
+      limit: number;
+    },
+  ): Promise<TvtPage<TvtMyTaskItem>> {
+    return this.uow.run(async (repos) => {
+      const employee = await repos.employees.findByPrincipal(companyId, actor.actorId);
+      if (employee === null) return { items: [], nextCursor: null };
+      const page = await repos.sessions.list(companyId, {
+        assignedToEmployeeId: employee.id,
+        ...(filter.siteId !== undefined ? { siteId: filter.siteId } : {}),
+        ...(filter.status !== undefined ? { status: filter.status } : {}),
+        ...(filter.dateFrom !== undefined ? { dateFrom: filter.dateFrom } : {}),
+        ...(filter.dateTo !== undefined ? { dateTo: filter.dateTo } : {}),
+        ...(filter.cursor !== undefined ? { cursor: filter.cursor } : {}),
+        limit: filter.limit,
+      });
+      const [counts, states] = await Promise.all([
+        repos.expectations.countsForSessions(companyId, page.items.map((s) => s.id)),
+        this.assignmentStates(repos, companyId, page.items),
+      ]);
+      const now = this.now();
+      const items = page.items.map((s): TvtMyTaskItem => {
+        const state = states.get(s.id) ?? 'NEEDS_ATTENTION';
+        const eligible = state === 'ASSIGNED';
+        const windowOpen =
+          s.scheduledEndAt === null || now.getTime() < s.scheduledEndAt.getTime();
+        return {
+          sessionId: s.id,
+          title: s.title ?? s.topic,
+          topic: s.topic,
+          siteId: s.siteId,
+          meetingPoint: s.meetingPoint,
+          businessDate: s.businessDate,
+          timezone: s.timezone,
+          scheduledStartAt: s.scheduledStartAt,
+          scheduledEndAt: s.scheduledEndAt,
+          startMode: s.startMode,
+          attendanceMethod: s.attendanceMethod,
+          assignedToEmployeeId: s.assignedToEmployeeId ?? employee.id,
+          assignedAt: s.assignedAt,
+          assignmentState: state,
+          status: s.status,
+          counts: counts.get(s.id) ?? { total: 0, pending: 0, present: 0, absent: 0 },
+          // Safe action hints — the server re-validates on every mutation;
+          // a stale hint can never grant authority.
+          actions: {
+            canStart: eligible && s.status === 'SCHEDULED' && windowOpen,
+            canMarkAttendance: eligible && s.status === 'OPEN' && windowOpen,
+            canClose: eligible && s.status === 'OPEN',
+          },
+          version: s.version,
+        };
+      });
+      return { items, nextCursor: page.nextCursor };
     });
   }
 
@@ -1035,6 +1600,36 @@ export class TvtService {
           metadata: { audienceReMaterialized: spec !== null, expectedCount: rosterCount },
         }),
       );
+      if (scheduleTouched && updated.assignedToEmployeeId !== null) {
+        const principals = await repos.employees.principalIdsFor(companyId, [
+          updated.assignedToEmployeeId,
+        ]);
+        const pid = principals.get(updated.assignedToEmployeeId);
+        if (pid !== undefined) {
+          const label = updated.title ?? updated.topic;
+          await repos.outbox.record({
+            companyId,
+            eventType: 'TVT_SESSION_RESCHEDULED',
+            aggregateType: 'SAFETY_TVT_SESSION',
+            aggregateId: updated.id,
+            eventKey: `tvt-session-rescheduled:${updated.id}:${updated.version}`,
+            recipientPrincipalIds: [pid],
+            summary: {
+              title: label,
+              businessDate: updated.businessDate,
+              startTime: updated.startMinutes !== null ? minutesToHhmm(updated.startMinutes) : '',
+            },
+            titles: { [pid]: `TVT rescheduled: ${label}` },
+            emails: {
+              [pid]: {
+                subject: `Toolbox Talk "${label}" was rescheduled`,
+                bodyText: `"${label}" now runs on ${updated.businessDate} at ${updated.startMinutes !== null ? minutesToHhmm(updated.startMinutes) : 'the scheduled time'} (${updated.timezone ?? 'site time'}).`,
+                appPath: `/tvt/sessions/${updated.id}`,
+              },
+            },
+          });
+        }
+      }
       return updated;
     });
   }
@@ -1078,7 +1673,139 @@ export class TvtService {
           metadata: { reason: input.reason.trim() },
         }),
       );
+      if (updated.assignedToEmployeeId !== null) {
+        const principals = await repos.employees.principalIdsFor(companyId, [
+          updated.assignedToEmployeeId,
+        ]);
+        const pid = principals.get(updated.assignedToEmployeeId);
+        if (pid !== undefined) {
+          const label = updated.title ?? updated.topic;
+          await repos.outbox.record({
+            companyId,
+            eventType: 'TVT_SESSION_CANCELLED',
+            aggregateType: 'SAFETY_TVT_SESSION',
+            aggregateId: updated.id,
+            eventKey: `tvt-session-cancelled:${updated.id}`,
+            recipientPrincipalIds: [pid],
+            summary: { title: label, businessDate: updated.businessDate },
+            titles: { [pid]: `TVT cancelled: ${label}` },
+            emails: {
+              [pid]: {
+                subject: `Toolbox Talk "${label}" was cancelled`,
+                bodyText: `"${label}" scheduled for ${updated.businessDate} was cancelled. You are no longer required to conduct it.`,
+                appPath: `/tvt/my-tasks`,
+              },
+            },
+          });
+        }
+      }
       return updated;
+    });
+  }
+
+  // -------------------------------------------------- assign / reassign
+  /**
+   * Single command covering assign (null → employee), reassign
+   * (employee → employee) and unassign (employee → null). Only
+   * SCHEDULED/OPEN sessions accept responsibility changes — CLOSED and
+   * CANCELLED sessions are historical and never rewritten. A reason is
+   * mandatory whenever an existing assignment is replaced or cleared.
+   * Same-target calls are idempotent no-ops (safe retry).
+   */
+  async assignResponsibility(
+    actor: ActorContext,
+    companyId: string,
+    sessionId: string,
+    input: AssignResponsibilityInput,
+  ): Promise<TvtSession> {
+    return this.uow.run(async (repos) => {
+      const access = await this.assertAnyOperation(repos, actor, companyId, [
+        OP_TVT_SESSION_MANAGE,
+      ]);
+      const session = await this.loadSession(repos, actor, companyId, sessionId, access);
+      if (session.status !== 'SCHEDULED' && session.status !== 'OPEN') {
+        throw new TvtTransitionError(session.status, 'ASSIGNMENT_CHANGE');
+      }
+      if (session.version !== input.expectedVersion) throw new TvtConflictError();
+      const reason = input.reason?.trim() ?? null;
+      const target = input.employeeId;
+      if (target === session.assignedToEmployeeId) return session; // retry-safe no-op
+      if (session.assignedToEmployeeId !== null && reason === null) {
+        throw new TvtValidationError('reason', 'required when replacing or clearing an assignment');
+      }
+      if (target !== null) {
+        await this.requireAssigneeEligible(
+          repos,
+          companyId,
+          { siteId: session.siteId, projectId: session.projectId },
+          target,
+        );
+      }
+      const action: TvtAssignmentAction =
+        session.assignedToEmployeeId === null
+          ? 'ASSIGNED'
+          : target === null
+            ? 'UNASSIGNED'
+            : 'REASSIGNED';
+      const updated = await repos.sessions.transition(
+        companyId,
+        sessionId,
+        ['SCHEDULED', 'OPEN'],
+        {
+          assignedToEmployeeId: target,
+          assignedAt: target === null ? null : this.now(),
+          assignedByPrincipalId: target === null ? null : actor.actorId,
+        },
+        input.expectedVersion,
+      );
+      if (updated === null) throw new TvtConflictError();
+      const row = await repos.assignments.create({
+        companyId,
+        sessionId,
+        action,
+        fromEmployeeId: session.assignedToEmployeeId,
+        toEmployeeId: target,
+        reason,
+        actorPrincipalId: actor.actorId,
+      });
+      await repos.audit.record(
+        auditEntry(actor, {
+          action: `TVT_RESPONSIBILITY_${action}`,
+          entityType: 'SAFETY_TVT_SESSION',
+          entityId: sessionId,
+          companyId,
+          statusBefore: session.status,
+          statusAfter: updated.status,
+          metadata: {
+            fromEmployeeId: session.assignedToEmployeeId,
+            toEmployeeId: target,
+            reason,
+          },
+        }),
+      );
+      await this.emitAssignmentNotice(
+        repos,
+        companyId,
+        updated,
+        row.id,
+        action,
+        session.assignedToEmployeeId,
+        target,
+      );
+      return updated;
+    });
+  }
+
+  /** Assignment ledger for a session — PI/PD oversight + audit trail. */
+  async listAssignmentHistory(
+    actor: ActorContext,
+    companyId: string,
+    sessionId: string,
+  ): Promise<TvtSessionAssignment[]> {
+    return this.uow.run(async (repos) => {
+      const access = await this.assertAnyOperation(repos, actor, companyId, [OP_TVT_SESSION_VIEW]);
+      await this.loadSession(repos, actor, companyId, sessionId, access);
+      return repos.assignments.list(companyId, sessionId);
     });
   }
 
@@ -1093,11 +1820,12 @@ export class TvtService {
     companyId: string,
     sessionId: string,
   ): Promise<TvtSession> {
-    return this.uow.run(async (repos) => {
+    return this.withStaleAssigneeAttention(companyId, sessionId, async (repos) => {
       const access = await this.assertAnyOperation(repos, actor, companyId, [
         OP_TVT_SESSION_CONDUCT,
       ]);
       const session = await this.loadSession(repos, actor, companyId, sessionId, access);
+      await this.assertSessionOperator(repos, companyId, session, access);
       if (session.status !== 'SCHEDULED') {
         throw new TvtTransitionError(session.status, 'OPEN');
       }
@@ -1170,18 +1898,22 @@ export class TvtService {
     walkIns: { employeeId: string }[];
     rejected: { employeeId: string; reason: string }[];
   }> {
-    return this.uow.run(async (repos) => {
+    return this.withStaleAssigneeAttention(companyId, sessionId, async (repos) => {
       const access = await this.assertAnyOperation(repos, actor, companyId, [
         OP_TVT_ATTENDANCE_RECORD,
       ]);
       const session = await this.loadSession(repos, actor, companyId, sessionId, access);
+      await this.assertSessionOperator(repos, companyId, session, access);
       if (session.status !== 'OPEN') {
         throw new TvtSessionNotOpenError(session.status);
+      }
+      const now = this.now();
+      if (session.scheduledEndAt !== null && now.getTime() >= session.scheduledEndAt.getTime()) {
+        throw new TvtAttendanceDeadlineError();
       }
       if (session.attendanceMethod === 'QR') {
         throw new TvtValidationError('attendanceMethod', 'session does not allow manual marking');
       }
-      const now = this.now();
       const uniqueIds = [...new Set(input.employeeIds)];
       const bound = await repos.employees.filterSiteBoundIds(companyId, session.siteId, uniqueIds);
       const rejected = uniqueIds
@@ -1293,13 +2025,24 @@ export class TvtService {
       expected: boolean;
     }
 
-    const result: Denied | Ok = await this.uow.run(async (repos) => {
+    const result: Denied | Ok = await this.withStaleAssigneeAttention(
+      companyId,
+      sessionId,
+      async (repos) => {
       const access = await this.assertAnyOperation(repos, actor, companyId, [
         OP_TVT_ATTENDANCE_RECORD,
       ]);
       const session = await this.loadSession(repos, actor, companyId, sessionId, access);
+      await this.assertSessionOperator(repos, companyId, session, access);
       if (session.status !== 'OPEN') {
         throw new TvtSessionNotOpenError(session.status);
+      }
+      const nowEarly = this.now();
+      if (
+        session.scheduledEndAt !== null &&
+        nowEarly.getTime() >= session.scheduledEndAt.getTime()
+      ) {
+        throw new TvtAttendanceDeadlineError();
       }
       if (session.attendanceMethod === 'MANUAL') {
         throw new TvtValidationError('attendanceMethod', 'session does not allow QR attendance');
@@ -1391,7 +2134,8 @@ export class TvtService {
         markedAt: outcome === 'ALREADY_MARKED' ? null : now,
         expected,
       };
-    });
+      },
+    );
 
     if (result.denied) {
       // Denial audit lands in a second transaction — writing it inside the
@@ -1438,7 +2182,7 @@ export class TvtService {
     sessionId: string,
     opts: { expectedVersion?: number } = {},
   ): Promise<TvtSession> {
-    return this.uow.run(async (repos) => {
+    return this.withStaleAssigneeAttention(companyId, sessionId, async (repos) => {
       let access: ActorAccess | null = null;
       if (actor !== null) {
         access = await this.assertAnyOperation(repos, actor, companyId, [OP_TVT_SESSION_CONDUCT]);
@@ -1447,6 +2191,7 @@ export class TvtService {
       if (session === null) throw new TvtEntityNotFoundError('TVT session');
       if (actor !== null && access !== null) {
         await this.assertSessionInBoundary(repos, actor, companyId, session, access);
+        await this.assertSessionOperator(repos, companyId, session, access);
       }
       const now = this.now();
       const updated = await repos.sessions.transition(
@@ -1622,6 +2367,18 @@ export class TvtService {
             session.siteId,
             now,
           );
+          // The responsible employee always gets the session reminder too —
+          // deduped against attendee recipients via the principal-id set.
+          if (session.assignedToEmployeeId !== null) {
+            const assigneePrincipals = await repos.employees.principalIdsFor(
+              session.companyId,
+              [session.assignedToEmployeeId],
+            );
+            const pid = assigneePrincipals.get(session.assignedToEmployeeId);
+            if (pid !== undefined && !recipientPrincipalIds.includes(pid)) {
+              recipientPrincipalIds.push(pid);
+            }
+          }
           const site = await repos.sites.findById(session.companyId, session.siteId);
           const status = recipientPrincipalIds.length > 0 ? 'SENT' : 'SKIPPED_NO_RECIPIENTS';
 
